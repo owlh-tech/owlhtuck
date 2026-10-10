@@ -52,6 +52,7 @@ public:
         std::function<void(HWND)> foreground, minimized, maximized;
         std::function<void(HWND, const QString &)> title;
         std::function<void(const QString &)> fullscreen;          // monitor with a fullscreen foreground, or ""
+        std::function<void()> taskbarShown;                       // Explorer showed a taskbar
         std::function<void(const QString &)> log;
     };
 

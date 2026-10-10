@@ -11,6 +11,7 @@
 #include <QUrl>
 #include <QWindow>
 #include <dwmapi.h>
+#include <shellapi.h>
 
 namespace {
 
@@ -86,6 +87,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
     ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };
     ev.fullscreen = [=](const QString &m) { post([=] { emit fullscreen(m); }); };
+    ev.taskbarShown = [=] { post([=] { if (m_taskbarHidden) showTaskbars(false); }); };
     ev.log = [=](const QString &s) { post([=] { qWarning("[hooks] %s", qPrintable(s)); }); };
     m_hooks.start(std::move(ev));
 
@@ -95,6 +97,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
 Backend::~Backend()
 {
     suppressSnap(false);
+    suppressTaskbar(false);
     m_hooks.stop();
     m_bars.reset();
     qApp->removeNativeEventFilter(this);
@@ -201,6 +204,46 @@ void Backend::suppressSnap(bool on)
         SystemParametersInfoW(SPI_SETWINARRANGING, saved.value("winArranging").toBool(), nullptr,
                               SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
         m_store.remove(name);
+    }
+}
+
+void Backend::showTaskbars(bool show)
+{
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        wchar_t cls[32];
+        if (GetClassNameW(h, cls, 32) && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd"))) {
+            bool show = lp != 0;
+            if (bool(IsWindowVisible(h)) != show) ShowWindow(h, show ? SW_SHOWNA : SW_HIDE);
+        }
+        return TRUE;
+    }, LPARAM(show));
+}
+
+void Backend::suppressTaskbar(bool on)
+{
+    const QString name = QStringLiteral("taskbar.json");
+    QVariantMap saved = m_store.read(name).toMap();
+    APPBARDATA abd{ sizeof(abd) };
+    abd.hWnd = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (on) {
+        if (!saved.contains("state")) {
+            UINT state = UINT(SHAppBarMessage(ABM_GETSTATE, &abd));
+            m_store.write(name, QVariantMap{ { "state", int(state) } });
+        }
+        abd.lParam = ABS_AUTOHIDE;
+        SHAppBarMessage(ABM_SETSTATE, &abd);
+        m_taskbarHidden = true;
+        showTaskbars(false);
+    } else {
+        bool was = m_taskbarHidden;
+        m_taskbarHidden = false;
+        if (saved.contains("state")) {
+            abd.lParam = saved.value("state").toInt();
+            SHAppBarMessage(ABM_SETSTATE, &abd);
+            m_store.remove(name);
+            was = true;
+        }
+        if (was) showTaskbars(true);
     }
 }
 

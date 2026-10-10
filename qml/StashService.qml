@@ -43,6 +43,9 @@ QtObject {
     property int    stageMargin: 100
     // Windows travel to their places on one long ease-out (off: they jump).
     property bool   motion:      true
+    // The taskbar is hidden outright while the mode is on (a top bar such as
+    // PowerToys' carries what it held). Off: Windows' own setting stands.
+    property bool   hideTaskbar: false
     // Process names (regular expressions, case-insensitive) never stashed.
     property var    exclude:     ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
                                   "textinputhost\\.exe", "lockapp\\.exe"]
@@ -117,7 +120,7 @@ QtObject {
     }
 
     function setValue(key, v) {
-        if (["sides", "ratio", "gutterTint", "clickHold", "minHeight", "stageMargin", "motion"].indexOf(key) < 0) return
+        if (["sides", "ratio", "gutterTint", "clickHold", "minHeight", "stageMargin", "motion", "hideTaskbar"].indexOf(key) < 0) return
         if (typeof root[key] === "number") {
             v = Number(v)
             if (isNaN(v)) return
@@ -132,6 +135,7 @@ QtObject {
         if (!enabled) return
         if (key === "ratio" || key === "sides" || key === "minHeight" || key === "stageMargin") _relayoutSoon()
         else if (key === "clickHold" && !v) released()
+        else if (key === "hideTaskbar") Backend.suppressTaskbar(v)
     }
 
     function isStashed(addr) { return records[addr] !== undefined }
@@ -331,6 +335,7 @@ QtObject {
     // ── Enable / disable ──────────────────────────────────────────
     function _enable(st) {
         Backend.suppressSnap(true)
+        Backend.suppressTaskbar(hideTaskbar)
         _computeZones(st)
         _applyGutters()
         _adopt(st)
@@ -350,6 +355,7 @@ QtObject {
         spines = []
         _pushTracking()
         Backend.suppressSnap(false)
+        Backend.suppressTaskbar(false)
         _save()
     }
 
@@ -907,7 +913,7 @@ QtObject {
         if (!d) return
         var strs = { sides: ["both", "left", "right"] }
         for (var k in strs) if (strs[k].indexOf(d[k]) >= 0) root[k] = d[k]
-        var bools = ["gutterTint", "clickHold", "motion"]
+        var bools = ["gutterTint", "clickHold", "motion", "hideTaskbar"]
         for (var i = 0; i < bools.length; i++) if (d[bools[i]] !== undefined) root[bools[i]] = !!d[bools[i]]
         for (var key in limits) {
             var v = d[key]
@@ -929,7 +935,7 @@ QtObject {
         onChangedOutside: (d) => {
             root._readSettings(d)
             if (d.enabled !== undefined && !!d.enabled !== root.enabled) root.setEnabled(!!d.enabled)
-            else if (root.enabled) root._relayoutSoon()
+            else if (root.enabled) { Backend.suppressTaskbar(root.hideTaskbar); root._relayoutSoon() }
         }
     }
 
@@ -941,6 +947,7 @@ QtObject {
         _query(function(st) {
             if (enabled) { _enable(st); return }
             Backend.suppressSnap(false)          // a crash left Snap off
+            Backend.suppressTaskbar(false)       // ... or the taskbar hidden
             _adopt(st)
             if (count > 0) _unstash(st, Object.keys(records), null)
         })
@@ -950,7 +957,7 @@ QtObject {
         if (!_loaded) return
         _store.save({
             enabled: enabled, sides: sides, ratio: ratio, gutterTint: gutterTint, clickHold: clickHold,
-            motion: motion, minHeight: minHeight, stageMargin: stageMargin, exclude: exclude, sizes: sizeMemory
+            motion: motion, hideTaskbar: hideTaskbar, minHeight: minHeight, stageMargin: stageMargin, exclude: exclude, sizes: sizeMemory
         })
     }
 }

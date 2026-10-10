@@ -442,6 +442,14 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_SYSTEM_MINIMIZESTART:
         if (isStash(h) && m_ev.minimized) m_ev.minimized(h);
         break;
+    case EVENT_OBJECT_SHOW:
+        if (m_ev.taskbarShown) {
+            wchar_t cls[32];
+            if (GetClassNameW(h, cls, 32)
+                && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd")))
+                m_ev.taskbarShown();
+        }
+        break;
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
         if (isStash(h)) {

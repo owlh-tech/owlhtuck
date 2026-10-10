@@ -62,6 +62,11 @@ public:
     // is on. The user's own setting is kept in snap.json until it is put
     // back (mode off, quit, or the next start after a crash).
     Q_INVOKABLE void suppressSnap(bool on);
+    // The taskbar, gone while the mode is on (setting `hideTaskbar`): set to
+    // auto-hide so its space goes to the work area, then hidden outright and
+    // hidden again whenever Explorer shows it, so it never slides up. The
+    // user's auto-hide state is kept in taskbar.json until it is put back.
+    Q_INVOKABLE void suppressTaskbar(bool on);
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 
@@ -103,4 +108,6 @@ private:
     QTimer m_displayT;
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_enableAct = nullptr;
+    bool m_taskbarHidden = false;
+    void showTaskbars(bool show);
 };
