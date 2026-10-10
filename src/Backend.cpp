@@ -1,0 +1,239 @@
+#include "Backend.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QDesktopServices>
+#include <QJSValue>
+#include <QMenu>
+#include <QPainter>
+#include <QScreen>
+#include <QSystemTrayIcon>
+#include <QUrl>
+#include <QWindow>
+#include <dwmapi.h>
+
+namespace {
+
+// Tray icon: a stage between two gutter bars, drawn so there is no asset.
+QIcon trayIcon(bool on)
+{
+    QPixmap pm(32, 32);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    QColor ink = on ? QColor(255, 255, 255) : QColor(255, 255, 255, 140);
+    p.setPen(Qt::NoPen);
+    p.setBrush(ink);
+    p.drawRoundedRect(QRectF(2, 7, 5, 18), 2, 2);
+    p.drawRoundedRect(QRectF(25, 7, 5, 18), 2, 2);
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(ink, 2));
+    p.drawRoundedRect(QRectF(10, 5, 12, 22), 3, 3);
+    return QIcon(pm);
+}
+
+} // namespace
+
+Backend::Backend(QObject *parent) : QObject(parent)
+{
+    qApp->installNativeEventFilter(this);
+
+    m_displayT.setSingleShot(true);
+    m_displayT.setInterval(150);
+    connect(&m_displayT, &QTimer::timeout, this, [this] {
+        QVariantList m = m_win.monitors();
+        if (m != m_monitors) { m_monitors = m; emit monitorsChanged(); }
+        emit displaysChanged();
+    });
+    auto displays = [this] { m_displayT.start(); };
+    connect(qApp, &QGuiApplication::screenAdded, this, displays);
+    connect(qApp, &QGuiApplication::screenRemoved, this, displays);
+    connect(qApp, &QGuiApplication::primaryScreenChanged, this, displays);
+
+    m_bars = std::make_unique<AppBars>(AppBars::Events{
+        [this] { m_displayT.start(); },
+        [this](const QString &cmd) {
+            QStringList parts = cmd.split(' ', Qt::SkipEmptyParts);
+            if (!parts.isEmpty()) emit command(parts.takeFirst(), parts);
+        },
+    });
+    m_monitors = m_win.monitors();
+
+    connect(&m_store, &Store::changed, this, &Backend::fileChanged);
+
+    auto H = [](HWND h) { return h ? Windows::hex(h) : QString(); };
+    Hooks::Events ev;
+    ev.pointer = [=](HWND h, const QString &w) { post([=] { emit pointer(H(h), w); }); };
+    ev.pressed = [=](HWND h) { post([=] { emit pressed(H(h)); }); };
+    ev.released = [=] { post([=] { emit released(); }); };
+    ev.dragHover = [=](const QString &z, int x, int y, HWND h, int cx, int cy, bool armed) {
+        post([=] { emit dragHover(z, x, y, H(h), cx, cy, armed); });
+    };
+    ev.dragBegin = [=](HWND h) { post([=] { m_motion.cancel(h); }); };   // in the hand now
+    ev.dragIdle = [=] { post([=] { emit dragIdle(); }); };
+    ev.dropped = [=](const Hooks::Drop &d) {
+        QVariantMap m{ { "addr", H(d.hwnd) }, { "x", d.x }, { "y", d.y }, { "moved", d.moved },
+                       { "cx", d.cx }, { "cy", d.cy }, { "maxd", d.maxd }, { "ax", d.ax }, { "ay", d.ay },
+                       { "w0", d.w0 }, { "h0", d.h0 }, { "armed", d.armed }, { "resized", d.resized },
+                       { "maximized0", d.maximized0 } };
+        post([=] { emit dropped(m); });
+    };
+    ev.hotkey = [=](const QString &n) { post([=] { emit hotkey(n); }); };
+    ev.swap = [=](HWND h) { post([=] { emit swap(H(h)); }); };
+    ev.gone = [=](HWND h, bool destroyed) { post([=] { emit windowGone(H(h), destroyed); }); };
+    ev.foreground = [=](HWND h) { post([=] { emit foreground(H(h)); }); };
+    ev.minimized = [=](HWND h) { post([=] { emit minimized(H(h)); }); };
+    ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
+    ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };
+    ev.fullscreen = [=](const QString &m) { post([=] { emit fullscreen(m); }); };
+    ev.log = [=](const QString &s) { post([=] { qWarning("[hooks] %s", qPrintable(s)); }); };
+    m_hooks.start(std::move(ev));
+
+    buildTray();
+}
+
+Backend::~Backend()
+{
+    suppressSnap(false);
+    m_hooks.stop();
+    m_bars.reset();
+    qApp->removeNativeEventFilter(this);
+}
+
+void Backend::post(std::function<void()> fn)
+{
+    QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
+}
+
+QVariantMap Backend::snapshot() { return m_win.snapshot(m_stashes); }
+
+void Backend::apply(const QVariantList &ops)
+{
+    m_motion.cancelMoves(ops);
+    m_win.apply(ops);
+}
+
+void Backend::animate(const QVariantList &ops, int ms) { m_motion.animate(ops, ms); }
+
+void Backend::setGutters(int left, int right)
+{
+    m_bars->set(left, right);
+    m_win.setAppBarRects(m_bars->rect(0), m_bars->rect(1));
+    QVariantList m = m_win.monitors();
+    if (m != m_monitors) { m_monitors = m; emit monitorsChanged(); }
+}
+
+void Backend::setTracking(const QVariantMap &t)
+{
+    Hooks::Tracking k;
+    k.enabled = t.value("enabled").toBool();
+    k.byCenter = t.value("byCenter", true).toBool();
+    k.scale = t.value("scale", 1.0).toDouble();
+    for (const QVariant &v : t.value("zones").toList()) {
+        QVariantMap z = v.toMap();
+        k.zones.push_back({ z["x0"].toInt(), z["x1"].toInt(), z["y0"].toInt(), z["y1"].toInt(), z["uy"].toInt(),
+                            z["fl"].toInt(), z["fr"].toInt(), z["left"].toBool(), z["right"].toBool() });
+    }
+    m_stashes.clear();
+    for (const QVariant &v : t.value("stashes").toList()) {
+        HWND h = Windows::fromHex(v.toString());
+        if (h) { m_stashes.insert(h); k.stashes.insert(h); }
+    }
+    m_hooks.setTracking(k);
+}
+
+void Backend::resetPointer() { m_hooks.resetPointer(); }
+
+bool Backend::focus(const QString &hwnd) { return m_win.focus(Windows::fromHex(hwnd)); }
+
+void Backend::initOverlay(QObject *window, bool bottom)
+{
+    auto *w = qobject_cast<QWindow *>(window);
+    if (!w) return;
+    HWND h = HWND(w->winId());
+    SetWindowLongW(h, GWL_EXSTYLE, GetWindowLongW(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    BOOL yes = TRUE;
+    DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof(yes));
+    DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &yes, sizeof(yes));
+    if (bottom && !m_backdrops.contains(h)) {
+        m_backdrops.append(h);
+        m_win.setBackdrops(m_backdrops);
+        connect(w, &QObject::destroyed, this, [this, h] {
+            m_backdrops.removeAll(h);
+            m_win.setBackdrops(m_backdrops);
+        });
+        SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+// A bottom overlay stays under every window: whatever asks to move it in the
+// z-order, it goes to the bottom.
+bool Backend::nativeEventFilter(const QByteArray &type, void *message, qintptr *)
+{
+    if (type != "windows_generic_MSG") return false;
+    auto *m = static_cast<MSG *>(message);
+    if (m->message == WM_WINDOWPOSCHANGING && m_backdrops.contains(m->hwnd)) {
+        auto *wp = reinterpret_cast<WINDOWPOS *>(m->lParam);
+        wp->hwndInsertAfter = HWND_BOTTOM;
+        wp->flags &= ~SWP_NOZORDER;
+    }
+    return false;
+}
+
+// A JS object handed to a QVariant parameter arrives as a QJSValue.
+bool Backend::writeJson(const QString &name, const QVariant &v)
+{
+    return m_store.write(name, v.metaType() == QMetaType::fromType<QJSValue>() ? v.value<QJSValue>().toVariant() : v);
+}
+
+void Backend::suppressSnap(bool on)
+{
+    const QString name = QStringLiteral("snap.json");
+    QVariantMap saved = m_store.read(name).toMap();
+    if (on) {
+        if (!saved.contains("winArranging")) {
+            BOOL cur = TRUE;
+            SystemParametersInfoW(SPI_GETWINARRANGING, 0, &cur, 0);
+            m_store.write(name, QVariantMap{ { "winArranging", bool(cur) } });
+        }
+        SystemParametersInfoW(SPI_SETWINARRANGING, FALSE, nullptr, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+    } else if (saved.contains("winArranging")) {
+        SystemParametersInfoW(SPI_SETWINARRANGING, saved.value("winArranging").toBool(), nullptr,
+                              SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        m_store.remove(name);
+    }
+}
+
+void Backend::openFile(const QString &name)
+{
+    QDesktopServices::openUrl(QUrl::fromLocalFile(m_store.path(name)));
+}
+
+void Backend::setTrayState(bool enabled, int count)
+{
+    if (!m_tray) return;
+    m_enableAct->setChecked(enabled);
+    m_tray->setIcon(trayIcon(enabled));
+    m_tray->setToolTip(enabled ? QStringLiteral("tuck-win: %1 stashed").arg(count) : QStringLiteral("tuck-win: off"));
+}
+
+void Backend::buildTray()
+{
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
+    m_tray = new QSystemTrayIcon(trayIcon(false), this);
+    auto *menu = new QMenu();
+    m_enableAct = menu->addAction(QStringLiteral("Stash mode"));
+    m_enableAct->setCheckable(true);
+    connect(m_enableAct, &QAction::triggered, this, [this](bool on) {
+        emit command(QStringLiteral("enable"), { on ? QStringLiteral("1") : QStringLiteral("0") });
+    });
+    connect(menu->addAction(QStringLiteral("Restore all")), &QAction::triggered, this,
+            [this] { emit command(QStringLiteral("rescue"), {}); });
+    connect(menu->addAction(QStringLiteral("Open settings file")), &QAction::triggered, this,
+            [this] { openFile(QStringLiteral("settings.json")); });
+    menu->addSeparator();
+    connect(menu->addAction(QStringLiteral("Quit")), &QAction::triggered, qApp, &QCoreApplication::quit);
+    m_tray->setContextMenu(menu);
+    m_tray->setToolTip(QStringLiteral("tuck-win"));
+    m_tray->show();
+}

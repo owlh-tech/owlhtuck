@@ -1,0 +1,99 @@
+# tuck-win
+
+Stash Mode from [tuck](../tuck) on Windows 11, as a standalone experiment.
+The plan is `docs/plan.md` (a copy of tuck's `docs/windows-stash.md`, with
+progress ticked). tuck itself is only a reference; nothing here goes back
+into it.
+
+The stage is the middle of the primary monitor; two gutters on its sides
+(reserved as AppBars, so maximized windows keep to the stage) hold stashed
+windows. A stash stays live, peeks fully into view when the pointer rests on
+it, tucks back when the pointer goes to the stage, and stays out while you
+click in it.
+
+## Build
+
+Needs the MSVC Build Tools (2022) and Qt 6.5+ for MSVC. Qt 6.10.3 was
+installed with `aqtinstall` into `C:\Qt`:
+
+```
+pip install aqtinstall
+python -m aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O C:\Qt
+```
+
+Then `build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
+`vcvars64`, CMake and Ninja from the Build Tools, and `windeployqt` the first
+time. The result is `build\tuck-win.exe`.
+
+## Run
+
+`build\tuck-win.exe` starts one instance (a second start hands its arguments
+to the first). It lives in the tray: **Stash mode** (on/off), **Restore all**,
+**Open settings file**, **Quit**. Quit keeps stashes where they are; the next
+start picks them up again.
+
+| Keys | |
+| --- | --- |
+| Win+Alt+H / L | stash the focused window left / right |
+| Win+Alt+Return | unstash the focused window (it fills the stage) |
+| Win+Alt+Space | stash every other window on the stage |
+| Win+Alt+U | restore all |
+| Win+Alt+J | swap: the focused stash trades places with the window on stage |
+| Win+Alt+click on a stash | swap that stash |
+
+Win+Alt+K, the plan's obvious swap key, is Windows 11's microphone mute.
+Hotkeys are registered only while the mode is on; any that another app owns
+are named in the log.
+
+Drag a window by its title bar into a gutter to stash it. Dragging a stash
+over the stage takes it out only if you pause there (hold to commit); the
+hairline flashes when it arms, and the ghost outline shows where it will
+land. A window taken out of the stash fills the stage (maximized, with its
+old size as its restored size); restore all and switching the mode off put
+windows back where they were.
+
+The first size an app gets in the stash is its size from then on, for all of
+its windows; resizing a stash by its edge (or an app insisting on its own
+minimum) updates it. `forgetSizes` clears them.
+
+### Commands
+
+`tuck-win.exe <command> [hwnd]` while it runs: `left`, `right`, `unstash`,
+`others`, `swap` (all take an optional window handle in hex, otherwise the
+focused window), `restoreAll`, `rescue` (restore everything in the saved
+records, even with the mode off), `toggle`, `enable 0|1`,
+`set <key> <value>`, `forgetSizes`, `status` (writes `status.json`).
+
+### State
+
+`%LOCALAPPDATA%\tuck-win\`:
+
+- `settings.json`: `enabled`, `sides` (both | left | right), `ratio`
+  (0.10 to 0.30 of the usable width per side, wide screens), `stageMargin`
+  (compact screens), `minHeight`, `clickHold`, `motion`, `gutterTint`,
+  `exclude` (process names as regular expressions), `sizes` (remembered
+  sizes). Edits are picked up while it runs.
+- `stash-records.json`: the stashes, keyed by window handle. Handles survive
+  an app restart, not a reboot; a record only comes back for the same program.
+- `tuck-win.log`: warnings. Start with `TUCK_DEBUG=1` to also log pointer,
+  clicks, drags and commands.
+
+### Windows settings
+
+- Snap is switched off while the mode is on (it fights drops into the
+  gutters) and put back as it was when the mode goes off or tuck-win quits.
+  Your setting is kept in `snap.json` meanwhile, so a crash puts it back on
+  the next start.
+- Title bar window shake: off.
+
+## How it is put together
+
+`src/` is the Win32 half and decides nothing: `Hooks` reports (low-level
+mouse hook, WinEvents and hotkeys on their own thread: pointer dwell, click
+watch, drag tracker with hold to commit), `Windows` enumerates and moves,
+`AppBar` reserves the gutters, `Motion` animates, `Store` writes state files,
+`Backend` is the one object QML sees. `qml/` is the other half, ported from
+tuck: `StashGeometry.js` (copied), `StashModel.qml` (the pose machine,
+unchanged), `StashService.qml` (the one owner: events change poses, then one
+diff moves only the windows that need it), and the overlays (`Backdrop`:
+hairline, gutter tint and spines; `Ghost`).

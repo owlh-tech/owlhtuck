@@ -1,0 +1,85 @@
+#include "AppBar.h"
+#include "Backend.h"
+
+#include <QApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickWindow>
+#include <QTextStream>
+#include <windows.h>
+
+// tuck-win: Stash Mode from tuck, on Windows 11.
+//
+//   tuck-win.exe              start (one instance per session)
+//   tuck-win.exe <command>    send a command to the running instance:
+//                             left | right | unstash | others | restoreAll |
+//                             swap | toggle | enable 0|1 | rescue | status
+
+namespace {
+
+QFile *s_log = nullptr;
+
+void logHandler(QtMsgType type, const QMessageLogContext &, const QString &msg)
+{
+    static const char *const kinds[] = { "debug", "warn", "crit", "fatal", "info" };
+    QString line = QStringLiteral("%1 %2 %3\n")
+                       .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")),
+                            QString::fromLatin1(kinds[type]), msg);
+    if (s_log) { s_log->write(line.toUtf8()); s_log->flush(); }
+    OutputDebugStringW(reinterpret_cast<LPCWSTR>(line.utf16()));
+}
+
+// A second start with arguments hands them to the first and exits.
+int forward(int argc, char **argv)
+{
+    HWND host = FindWindowW(AppBars::kHostClass, nullptr);
+    if (!host) return 1;
+    if (argc < 2) return 0;
+    QStringList parts;
+    for (int i = 1; i < argc; ++i) parts << QString::fromLocal8Bit(argv[i]);
+    std::wstring s = parts.join(' ').toStdWString();
+    COPYDATASTRUCT cd{ 0x7475636b, DWORD(s.size() * sizeof(wchar_t)), s.data() };
+    DWORD_PTR r = 0;
+    SendMessageTimeoutW(host, WM_COPYDATA, 0, LPARAM(&cd), SMTO_ABORTIFHUNG, 2000, &r);
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\tuck-win-single-instance");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return forward(argc, argv);
+    if (argc > 1) return 1;   // a command, but nothing is running to take it
+
+    // Physical pixels everywhere: the geometry, the hooks and the overlays
+    // all speak the same coordinates as Win32. DPI is handled by hand
+    // (StashService scales its pixel constants by monitor DPI / 96).
+    qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
+    // The overlays are transparent, click-through layered windows; the
+    // software renderer draws those through UpdateLayeredWindow reliably.
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    QApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+    app.setApplicationName(QStringLiteral("tuck-win"));
+
+    Backend backend;
+    QFile log(backend.stateDir() + "/tuck-win.log");
+    if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) s_log = &log;
+    qInstallMessageHandler(logHandler);
+
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("Backend"), &backend);
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+                     [] { QCoreApplication::exit(2); }, Qt::QueuedConnection);
+    engine.loadFromModule("TuckWin", "Main");
+
+    int rc = app.exec();
+    qInstallMessageHandler(nullptr);
+    s_log = nullptr;
+    CloseHandle(single);
+    return rc;
+}

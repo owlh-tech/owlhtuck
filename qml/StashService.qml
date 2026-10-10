@@ -1,0 +1,956 @@
+import QtQuick
+import "StashGeometry.js" as Geo
+
+// Stash Mode on Windows: a stage in the middle of the primary monitor and
+// two side gutters where windows rest, stay live, and come forward when the
+// pointer reaches them. Ported from tuck's services/StashService.qml; the
+// design notes are tuck's docs/stash-first.md and docs/windows-stash.md.
+//
+// THE MODEL. The stage is the work area: one AppBar per stashing side
+// reserves the gutters, so maximized and snapped windows keep to the middle.
+// Windows doesn't tile, so a stashed window is simply one we placed in a
+// gutter and keep a record of, and unstashing puts it back where it was
+// before (`pre`), or maximizes it if it was maximized.
+//
+// THREE PARTS, as in tuck.
+//   StashGeometry.js  pure numbers: zones, sizes, and `place`
+//   StashModel        the records, the pose machine and their state file
+//   this file         the facade: commands, settings, and the one channel to
+//                     Windows (Backend). After every event it diffs where
+//                     each window should be against where it is and sends
+//                     only the difference, as one batch.
+//
+// ONE OWNER. Nothing else moves a stashed window. Backend's hooks only
+// report (pointer, clicks, drags, hotkeys, window lifecycle); Backend only
+// does what it is told. Every snapshot is synchronous, so each handler sees
+// the world as it is now and runs start to finish.
+QtObject {
+    id: root
+
+    // ── Settings (persisted in settings.json) ─────────────────────
+    property bool   enabled:     false
+    property string sides:       "both"       // both | left | right
+    property real   ratio:       0.16         // gutter width per side, of usable width
+    property bool   gutterTint:  false
+    // exe -> { rw, rh }: the size you gave that app in the stash, as
+    // multiples of the gutter unit so it scales with the stash width.
+    property var    sizeMemory:  ({})
+    // A click inside a stash keeps it out after the pointer leaves, until you
+    // click somewhere else. Off: it is held only while the button is down.
+    property bool   clickHold:   false
+    property int    minHeight:   120          // logical px (scaled by DPI)
+    // Compact screens: how much of each side the stash keeps (logical px).
+    property int    stageMargin: 100
+    // Windows travel to their places on one long ease-out (off: they jump).
+    property bool   motion:      true
+    // Process names (regular expressions, case-insensitive) never stashed.
+    property var    exclude:     ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
+                                  "textinputhost\\.exe", "lockapp\\.exe"]
+
+    readonly property var limits: ({
+        ratio:       [0.10, 0.30],
+        minHeight:   [80, 240],
+        stageMargin: [50, 150]
+    })
+
+    // ── Constants, in logical px; px() scales by the primary's DPI ──
+    property real s: 1                         // primary DPI / 96
+    function px(v) { return Math.round(v * s) }
+    readonly property int minFocusWidth:   px(900)   // below this, stash one side only
+    readonly property int clickSlop:       px(6)
+    // A primary this wide or narrower (usable) is compact: deep tucks with
+    // spines instead of a fifth of the screen per side.
+    readonly property int compactMaxWidth: px(2560)
+    readonly property int spineW:          px(16)
+    readonly property int castGap:         px(3)
+    readonly property int spinePad:        px(8)
+    readonly property int spineMinSpan:    px(150)   // glyph + a readable name
+    readonly property int spineMinGlyph:   px(44)    // last resort: a few letters
+    readonly property int inset:           px(6)     // the hairline's distance from the stage edge
+    readonly property int edgeGap:         px(8)     // what a peek keeps clear of the work area's edges
+
+    // ── State ─────────────────────────────────────────────────────
+    property StashModel _model: StashModel { onReady: root._loadDone() }
+    readonly property var records: _model.records
+    readonly property int count: _model.count
+    readonly property int revision: _model.revision
+
+    property bool compact: false
+    property bool leftOn:  false
+    property bool rightOn: false
+    property bool narrowFallback: false
+    // Gutter widths on the primary (the AppBars). Zero while the mode is off.
+    property int hairLeft:  0
+    property int hairRight: 0
+    property var zones: ({})          // monitor id -> zone (StashGeometry.zonesFor)
+    property string primaryId: ""
+    property string _zoneSig: ""
+    // spines: [{ addr, name, title, monitor, mx, my, side, edge, y, h }]
+    property var spines: []
+
+    // Drag state, streamed by the drag tracker while a title-bar drag runs.
+    property bool   dragging: false
+    property string dragZone: ""
+    property string dragAddr: ""
+    property bool   dragArmed: false  // held still over the stage
+    property var    ghost: null       // { x, y, w, h, monitor, mx, my } or null
+    property int    crossings: 0      // bumped when a drop would change sides; the hairline flashes
+
+    // Where the pointer is: { addr, where: on|stage|edge }.
+    property var _ptr: ({ addr: "", where: "" })
+    // The monitor showing a fullscreen foreground window, or "".
+    property string _fsMon: ""
+
+    onEnabledChanged: _tray()
+    onCountChanged: _tray()
+    function _tray() { Backend.setTrayState(enabled, count) }
+    function _dbg() {
+        if (Backend.debug) console.log("[stash] " + Array.prototype.slice.call(arguments).join(" "))
+    }
+
+    // ── Public API ────────────────────────────────────────────────
+    function setEnabled(on) {
+        if (enabled === on) return
+        enabled = on
+        _save()
+        _query(on ? _enable : _disable)
+    }
+
+    function setValue(key, v) {
+        if (["sides", "ratio", "gutterTint", "clickHold", "minHeight", "stageMargin", "motion"].indexOf(key) < 0) return
+        if (typeof root[key] === "number") {
+            v = Number(v)
+            if (isNaN(v)) return
+            if (limits[key]) v = Math.max(limits[key][0], Math.min(limits[key][1], v))
+            if (key !== "ratio") v = Math.round(v)
+        } else if (typeof root[key] === "boolean") {
+            v = v === true || v === "1" || v === "true"
+        }
+        if (root[key] === v) return
+        root[key] = v
+        _save()
+        if (!enabled) return
+        if (key === "ratio" || key === "sides" || key === "minHeight" || key === "stageMargin") _relayoutSoon()
+        else if (key === "clickHold" && !v) released()
+    }
+
+    function isStashed(addr) { return records[addr] !== undefined }
+    // Out in front because the pointer (or a click) is on it.
+    function isPeeking(addr) { var p = _model.poseOf(addr); return p === "peek" || p === "held" }
+    function zoneById(id) { return zones[id] || null }
+
+    // Keyboard entry points. All act on the foreground window, or on `hwnd`
+    // when one is named (`tuck-win.exe left 1a2b3c`).
+    function stashActive(side, hwnd) {
+        return _onActive(function(st, a, c, rec) {
+            if ((rec && rec.side === side) || !_sideOn(side)) return
+            _stashScattered(st, a, side, rec ? rec.rest.y + rec.rest.h / 2 : c.at[1] + c.size[1] / 2)
+        }, hwnd)
+    }
+    function unstashActive(hwnd) {
+        return _onActive(function(st, a, c, rec) { if (rec) _unstash(st, [a], null, true) }, hwnd)
+    }
+    function stashOthersOfActive(hwnd) {
+        return _onActive(function(st, a) { _stashOthers(st, a) }, hwnd)
+    }
+    // The focused stash trades places with the stage; failing that, the
+    // stash under the pointer.
+    function swapActive(hwnd) {
+        if (!enabled) return "off"
+        _query(function(st) {
+            var a = hwnd ? hwnd : records[st.active] ? st.active
+                  : (_ptr.where === "on" && records[_ptr.addr] ? _ptr.addr : "")
+            if (records[a]) _swap(st, a)
+        })
+        return "ok"
+    }
+    function restoreAll() {
+        if (!enabled) return "off"
+        _query(function(st) { _unstash(st, Object.keys(records), null) })
+        return "ok"
+    }
+    // The tray's "Restore all": with the mode off it also brings back what
+    // the saved records still hold (a crash left windows half off screen).
+    function rescue() {
+        if (enabled) return restoreAll()
+        _query(function(st) {
+            _adopt(st)
+            if (count > 0) _unstash(st, Object.keys(records), null)
+        })
+        return "ok"
+    }
+    function forgetSizes() { sizeMemory = ({}); _save(); return "ok" }
+
+    // An app's size in the stash, per program, as multiples of the gutter
+    // unit so it scales with the stash width.
+    function _remember(exe, size, z) {
+        if (!exe || !z || !(z.unit > 0)) return
+        var m = { rw: +(size[0] / z.unit).toFixed(4), rh: +(size[1] / z.unit).toFixed(4) }
+        var o = sizeMemory[exe]
+        if (o && Math.abs(o.rw - m.rw) * z.unit <= 2 && Math.abs(o.rh - m.rh) * z.unit <= 2) return
+        var mem = Object.assign({}, sizeMemory)
+        mem[exe] = m
+        sizeMemory = mem
+        _save()
+    }
+
+    function _onActive(fn, hwnd) {
+        if (!enabled) return "off"
+        _query(function(st) {
+            var c = st.byAddr[hwnd ? ("" + hwnd).toLowerCase().replace(/^0x/, "") : st.active]
+            if (c) fn(st, c.addr, c, records[c.addr])
+        })
+        return "ok"
+    }
+
+    // From the pointer tracker: the pointer has rested on a stash (where
+    // "on"), over the stage, or somewhere else ("edge": an empty gutter, the
+    // taskbar). This is what brings a stash out and sends it back.
+    function pointer(addr, where) {
+        _dbg("pointer", addr, where)
+        if (!enabled) return "off"
+        _ptr = { addr: addr, where: where }
+        if (!dragging) { var ev = _ptrEvent(); if (ev) _event([ev]) }
+        return "ok"
+    }
+    function _ptrEvent() {
+        if (_ptr.where === "on") return records[_ptr.addr] ? { type: "enter", target: _ptr.addr } : null
+        if (_ptr.where === "stage") return { type: "leaveStage" }
+        if (_ptr.where === "edge") return { type: "leaveEdge" }
+        return null
+    }
+
+    // From the click watch: a press in a stash (addr), or the first press
+    // elsewhere after one (""), and the button coming up after a press in a
+    // stash. A held stash stays out while you work in it.
+    function pressed(addr) {
+        _dbg("pressed", addr)
+        if (!enabled) return "off"
+        _event([addr && records[addr] ? { type: "press", target: addr } : { type: "pressOut" }], true)
+        return "ok"
+    }
+    function released() {
+        if (!enabled || clickHold) return "ok"
+        _event([{ type: "release" }], true)
+        return "ok"
+    }
+
+    function status() {
+        return {
+            enabled: enabled, count: count, sides: sides, leftOn: leftOn, rightOn: rightOn,
+            narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
+            compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMon,
+            zones: zones, spines: spines, records: records
+        }
+    }
+
+    // ── Events → poses → windows ──────────────────────────────────
+    // Run events through the pose machine, then move every window whose
+    // place changed. `replay`: after it, re-apply where the pointer is now
+    // (a released hold goes wherever the pointer says).
+    function _event(evs, replay) {
+        if (!enabled) return
+        _query(function(st) {
+            var changed = {}
+            function merge(ch) { for (var a in ch) if (changed[a] === undefined) changed[a] = ch[a] }
+            for (var i = 0; i < evs.length; i++) merge(_model.dispatch(evs[i]))
+            var pe = replay ? _ptrEvent() : null
+            if (pe) merge(_model.dispatch(pe))
+            _emit(st, [], changed)
+        })
+    }
+
+    // The diff: every record's place against where its window is in the
+    // snapshot, sent as one batch. `changed` (addr -> previous pose): a
+    // window that just came out is raised without activation, one that
+    // tucked goes behind the stage; on a compact screen, once nothing is out
+    // the canonical depth order comes back, so hovering around never
+    // reshuffles which spines show.
+    function _emit(st, ops, changed) {
+        var wasOut = false
+        for (var a in records) {
+            var rec = records[a], c = st.byAddr[a]
+            var z = c ? zones[rec.monitor] : null
+            if (!z || c.cloaked || c.fullscreen || (dragging && a === dragAddr)) continue   // in the hand: not ours
+            var p = Geo.place(rec, z, compact)
+            var op = { hwnd: a }, any = false
+            if (c.minimized || c.maximized) { op.show = true; any = true }
+            if (any || Math.abs(c.size[0] - p.w) > 1 || Math.abs(c.size[1] - p.h) > 1
+                    || Math.abs(c.at[0] - p.x) > 1 || Math.abs(c.at[1] - p.y) > 1) {
+                op.x = p.x; op.y = p.y; op.w = p.w; op.h = p.h
+                any = true
+            }
+            c.at = [p.x, p.y]; c.size = [p.w, p.h]; c.minimized = false; c.maximized = false
+            if (changed && changed[a] !== undefined && !_underFullscreen(a)) {
+                var nowOut = _isOut(rec.pose), before = _isOut(changed[a])
+                if (nowOut && !before) { op.z = "top"; any = true }
+                else if (rec.pose === "tucked") { op.z = "bottom"; any = true }
+                if (before && !nowOut) wasOut = true
+            }
+            if (any) ops.push(op)
+        }
+        if (changed && Object.keys(changed).length) {
+            if (wasOut && compact && !_anyOut()) ops = ops.concat(_restackOps(st))
+            _tidySoon()
+        }
+        _send(ops)
+    }
+    function _isOut(pose) { return pose === "peek" || pose === "held" }
+    function _anyOut() { for (var a in records) if (_isOut(records[a].pose)) return true; return false }
+
+    function _send(ops) {
+        if (!ops.length) return
+        if (motion) Backend.animate(ops, Theme.stashMs)
+        else Backend.apply(ops)
+    }
+
+    // Bring the model up to date with a fresh snapshot: windows that are
+    // gone, and sizes. A size we didn't give it (an app that enforces its own
+    // minimum, a resize while we were down) is taken as is, and becomes what
+    // its app gets in the stash from now on.
+    function _sync(st) {
+        var gone = []
+        for (var a in records) {
+            var r = records[a], c = st.byAddr[a]
+            if (!c) { gone.push(a); continue }
+            if (c.fullscreen || c.minimized || c.maximized || c.cloaked || (dragging && a === dragAddr)) continue
+            var dw = c.size[0] - r.rest.w, dh = c.size[1] - r.rest.h
+            if (Math.abs(dw) <= 1 && Math.abs(dh) <= 1) continue
+            if (r.side === "right") r.rest.x -= dw      // keeps its outer edge
+            r.rest.w = c.size[0]; r.rest.h = c.size[1]
+            if (c.resizable) _remember(c.exe, c.size, zones[r.monitor])
+        }
+        if (!gone.length) return
+        // A window that only hid (an app minimizing to its tray icon) goes
+        // back on stage while hidden; a destroyed one is skipped by Backend.
+        _send(_unstashOps(st, gone, null, "hidden"))
+        _model.remove(gone)
+        _tidySoon()
+    }
+
+    // ── Enable / disable ──────────────────────────────────────────
+    function _enable(st) {
+        Backend.suppressSnap(true)
+        _computeZones(st)
+        _applyGutters()
+        _adopt(st)
+        _relayout(st)
+        _pushTracking()
+        _save()
+    }
+
+    // Lossless: every stashed window goes back and the gutters are released.
+    function _disable(st) {
+        var ops = _unstashOps(st, Object.keys(records), null, "")
+        _model.replace({})
+        _send(ops)
+        hairLeft = 0; hairRight = 0
+        _applyGutters()
+        dragging = false; ghost = null
+        spines = []
+        _pushTracking()
+        Backend.suppressSnap(false)
+        _save()
+    }
+
+    // After an app restart the windows are still where we put them. Their
+    // records come back when the HWND is alive and still belongs to the same
+    // program (HWNDs survive an app restart, not a reboot).
+    function _adopt(st) {
+        var next = {}, from = Object.assign({}, _model.saved, records)
+        for (var a in from) {
+            var c = st.byAddr[a], o = from[a]
+            if (!c || !o || !o.rest || (o.exe && c.exe && o.exe !== c.exe)) continue
+            next[a] = _model.adopt(a, c)
+        }
+        _model.replace(next)
+    }
+
+    // ── Zones ─────────────────────────────────────────────────────
+    function _primaryOf(monitors) {
+        for (var i = 0; i < monitors.length; i++) if (monitors[i].primary) return monitors[i]
+        return monitors.length ? monitors[0] : null
+    }
+
+    function _computeZones(st) {
+        var p = _primaryOf(st.monitors)
+        if (!p) return
+        s = (p.dpi || 96) / 96
+        var g = edgeGap
+        var r = Geo.zonesFor(st.monitors, {
+            compactMaxWidth: compactMaxWidth, stageMargin: px(stageMargin),
+            ratio: ratio, sides: sides, minFocusWidth: minFocusWidth, inset: inset,
+            spinePad: spinePad, spineW: spineW, castGap: castGap, gaps: { t: g, r: g, b: g, l: g }
+        })
+        if (!r) return
+        compact = r.compact; leftOn = r.leftOn; rightOn = r.rightOn; narrowFallback = r.narrowFallback
+        zones = r.zones
+        primaryId = p.id
+        _zoneSig = JSON.stringify(r) + s
+        if (enabled) { hairLeft = r.GL; hairRight = r.GR }
+    }
+
+    function _applyGutters() { Backend.setGutters(enabled ? hairLeft : 0, enabled ? hairRight : 0) }
+
+    // What the hooks need: the zones for the drag and pointer trackers, and
+    // which windows are stashes.
+    function _pushTracking() {
+        var zs = []
+        for (var k in zones) {
+            var z = zones[k]
+            zs.push({ x0: z.mx, x1: z.mx + z.mw, y0: z.my, y1: z.my + z.mh, uy: z.uy,
+                      fl: z.fl, fr: z.fr, left: leftOn, right: rightOn })
+        }
+        Backend.setTracking({ enabled: enabled, byCenter: !compact, scale: s, zones: zs,
+                              stashes: enabled ? Object.keys(records) : [] })
+    }
+    property Connections _recordsWatch: Connections {
+        target: root._model
+        function onRecordsChanged() { root._pushTracking() }
+    }
+
+    function _sideOn(side) { return side === "left" ? leftOn : side === "right" ? rightOn : false }
+
+    // The stage of a zone: the work area between the gutters.
+    function _stage(z) {
+        return { x: z.fl - inset, y: z.uy, w: (z.fr + inset) - (z.fl - inset), h: z.y1 + edgeGap - z.uy }
+    }
+    function _clampStage(r, z) {
+        var S = _stage(z)
+        var w = Math.min(r.w, S.w), h = Math.min(r.h, S.h)
+        return { x: Math.round(Math.max(S.x, Math.min(S.x + S.w - w, r.x))),
+                 y: Math.round(Math.max(S.y, Math.min(S.y + S.h - h, r.y))), w: Math.round(w), h: Math.round(h) }
+    }
+    function _onStage(c, z) {
+        if (!z) return false
+        var cx = c.at[0] + c.size[0] / 2
+        return cx >= z.fl && cx <= z.fr
+    }
+
+    // Zones moved (ratio, sides, monitors, DPI). Each stash keeps its own
+    // shape and spot, scaled with the gutter unit and kept inside the zone;
+    // one whose side was switched off moves to the other side, and one whose
+    // monitor is gone comes to the primary.
+    function _relayout(st) {
+        for (var a in records) {
+            var rec = records[a], c = st.byAddr[a]
+            if (!c) continue
+            var stranded = !zones[rec.monitor]
+            if (stranded) rec.monitor = primaryId
+            var z = zones[rec.monitor]
+            if (!z) continue
+            var r = rec.rest, cx = stranded ? NaN : r.x + r.w / 2
+            if (!_sideOn(rec.side)) { rec.side = leftOn ? "left" : "right"; cx = NaN }
+            var f = z.unit / Math.max(1, rec.unit || z.unit)
+            var w = c.resizable ? Math.round(r.w * f) : r.w
+            var h = c.resizable ? Math.round(Math.min(z.y1 - z.y0, r.h * f)) : r.h
+            if (isNaN(cx)) cx = Geo.scatterCx(z, rec.side, a, w)
+            var y = stranded ? Math.round((z.y0 + z.y1) / 2 - h / 2) : r.y
+            rec.rest = { x: Geo.restX(z, compact, rec.side, w, cx), y: Geo.restY(z, h, y), w: w, h: h }
+            rec.unit = z.unit
+        }
+        _emit(st, [], _model.dispatch({ type: "zonesChanged" }))
+        _model.touched()
+        _tidySoon()
+    }
+
+    // ── Stash / unstash ───────────────────────────────────────────
+    function _eligible(c) {
+        if (!c || !c.addr || !c.eligible || c.fullscreen) return false
+        for (var i = 0; i < exclude.length; i++) {
+            try { if (new RegExp("^(" + exclude[i] + ")$", "i").test(c.exe)) return false } catch (e) {}
+        }
+        return true
+    }
+
+    // A window arriving in a gutter: the size you last gave its app there,
+    // else a roomy landscape preset; its centre at cx (kept between the
+    // hairline and the screen edge), its own height at cy. `mon`: the zone it
+    // goes to (a drop names it; otherwise the window's own monitor). `pre`:
+    // how it was before (a drop knows: where the drag started).
+    function _stashAt(st, a, side, cx, cy, mon, pre) {
+        var c = st.byAddr[a], prev = records[a]
+        if (!c || (!prev && !_eligible(c))) return
+        mon = mon || (prev ? prev.monitor : c.monitor)
+        var z = zones[mon]
+        if (!z) return
+        var rec = prev || { addr: a, exe: c.exe,
+                            pre: pre || { maximized: !!c.maximized,
+                                          rect: c.maximized || c.minimized ? c.normal
+                                                                           : { x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] } } }
+        var size = c.resizable
+            ? Geo.organicSize(z, compact, a, c.exe, [rec.pre.rect.w, rec.pre.rect.h], sizeMemory, px(minHeight))
+            : [c.size[0], c.size[1]]
+        // The first size an app gets in the stash is its size from then on.
+        if (c.resizable) _remember(c.exe, size, z)
+        rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe; rec.unit = z.unit
+        rec.rest = { x: Geo.restX(z, compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
+                     w: size[0], h: size[1] }
+        rec.z = _model.nextZ()
+        rec.pose = "rest"
+        _model.put(rec)
+        _emit(st, [], _model.dispatch({ type: "landed", target: a }))
+        Backend.resetPointer()
+        _tidySoon(a)
+    }
+
+    // A keyboard arrival lands loosely in the gutter and steps aside only
+    // when it would sit almost exactly on another stash.
+    function _stashScattered(st, a, side, cy) {
+        var c = st.byAddr[a]
+        if (!c) return
+        var prev = records[a], mon = prev ? prev.monitor : c.monitor
+        var z = zones[mon]
+        if (!z) return
+        var pre = prev ? [prev.pre.rect.w, prev.pre.rect.h] : c.size
+        var w = c.resizable ? Geo.organicSize(z, compact, a, c.exe, pre, sizeMemory, px(minHeight))[0] : c.size[0]
+        var cx = Geo.scatterCx(z, side, a, w)
+        var near = px(48), step = px(72)
+        for (var n = 0; n < 8; n++) {
+            var hit = false
+            for (var k in records) {
+                var o = st.byAddr[k]
+                if (k === a || !o || records[k].side !== side || records[k].monitor !== mon) continue
+                if (Math.abs(o.at[0] + o.size[0] / 2 - cx) < near && Math.abs(o.at[1] + o.size[1] / 2 - cy) < near) { hit = true; break }
+            }
+            if (!hit) break
+            cy = Math.max(z.y0, Math.min(z.y1, cy + (n % 2 === 0 ? 1 : -1) * step * (n + 1)))
+        }
+        _stashAt(st, a, side, cx, cy, mon)
+    }
+
+    // Every other window on the stage of that monitor goes to the side
+    // nearest its centre, at its own height.
+    function _stashOthers(st, keep) {
+        var held = st.byAddr[keep]
+        if (!held) return
+        var mon = records[keep] ? records[keep].monitor : held.monitor
+        var z = zones[mon]
+        var list = st.clients.filter(function(c) {
+            return c.addr !== keep && c.monitor === mon && !c.minimized && !c.cloaked
+                && !records[c.addr] && _eligible(c) && _onStage(c, z)
+        })
+        list.sort(function(p, q) { return (p.at[1] - q.at[1]) || (p.at[0] - q.at[0]) })
+        for (var i = 0; i < list.length; i++) {
+            var c = list[i]
+            var side = leftOn && rightOn ? (c.at[0] + c.size[0] / 2 < z.mx + z.mw / 2 ? "left" : "right") : (leftOn ? "left" : "right")
+            _stashScattered(st, c.addr, side, c.at[1] + c.size[1] / 2)
+        }
+    }
+
+    // drop: { x, y } when it was dragged out: it lands on the stage of the
+    // monitor it was dropped on. `fill`: one window taken out (hotkey, drag,
+    // a swap with an empty stage) fills the stage; restore all and switching
+    // the mode off put every window back where it was.
+    function _unstash(st, addrs, drop, fill) {
+        if (!addrs.length) return
+        var ops = _unstashOps(st, addrs, drop, "", fill)
+        _model.remove(addrs)
+        _send(ops)
+        _tidySoon()
+    }
+
+    // The way back: the `pre` rect clamped to the stage, or maximized if it
+    // was maximized (or `fill`: maximized, which the AppBars make the stage,
+    // with `pre` as its restored rect). `keep` ("min" | "max" | "hidden"):
+    // the window was just put in that state by its user or app; only its
+    // restored rect is set.
+    function _unstashOps(st, addrs, drop, keep, fill) {
+        var ops = []
+        for (var i = 0; i < addrs.length; i++) {
+            var a = addrs[i], rec = records[a]
+            if (!rec) continue
+            var z = zones[rec.monitor] || zones[primaryId]
+            var pre = rec.pre || {}, r = pre.rect || rec.rest
+            if (drop) r = { x: drop.x - r.w / 2, y: drop.y - r.h / 2, w: r.w, h: r.h }
+            if (z) r = _clampStage(r, z)
+            var op = { hwnd: a, x: r.x, y: r.y, w: r.w, h: r.h }
+            if (keep) op.keep = keep
+            else { op.show = true; op.maximize = !!fill || !!pre.maximized }
+            ops.push(op)
+        }
+        return ops
+    }
+
+    // Keep a window where it was dropped inside its own gutter, its centre
+    // between the hairline and the edge.
+    function _settle(st, a) {
+        var rec = records[a], c = st.byAddr[a]
+        var z = c && rec ? zones[rec.monitor] : null
+        if (!z) return
+        var w = c.size[0], h = c.size[1]
+        rec.rest = { x: Geo.restX(z, compact, rec.side, w, c.at[0] + w / 2), y: Geo.restY(z, h, c.at[1]), w: w, h: h }
+        rec.z = _model.nextZ()
+        rec.pose = "rest"
+        _emit(st, [], _model.dispatch({ type: "landed", target: a }))
+        _model.touched()
+        Backend.resetPointer()
+        _tidySoon(a)
+    }
+
+    // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
+    // The stash and the window on stage trade places: the stash takes the
+    // stage window's rect (maximized if it was), the stage window takes the
+    // stash's spot (rest, size, depth). With several on stage it replaces the
+    // one in front; an empty stage just takes the stash.
+    function _swap(st, a) {
+        var S = st.byAddr[a], rec = records[a]
+        var z = rec ? zones[rec.monitor] : null
+        if (!S || !z) return
+        var T = null
+        for (var i = 0; i < st.clients.length; i++) {
+            var c = st.clients[i]
+            if (c.addr === a || records[c.addr] || c.minimized || c.cloaked || c.monitor !== rec.monitor) continue
+            if (!_eligible(c) || !_onStage(c, z)) continue
+            if (!T || c.order < T.order) T = c
+        }
+        if (!T) { _unstash(st, [a], null, true); Backend.focus(a); return }
+        var t = T.addr
+        var tr = T.maximized || T.minimized ? T.normal : { x: T.at[0], y: T.at[1], w: T.size[0], h: T.size[1] }
+        var nr = {
+            addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, unit: rec.unit, z: rec.z,
+            rest: { x: rec.rest.x, y: rec.rest.y, w: rec.rest.w, h: rec.rest.h },
+            pre: { maximized: !!T.maximized, rect: tr }, pose: "tucked"
+        }
+        if (!T.resizable) { nr.rest.w = T.size[0]; nr.rest.h = T.size[1] }
+        var ops = [{ hwnd: a, show: true, x: tr.x, y: tr.y, w: tr.w, h: tr.h, maximize: !!T.maximized }]
+        var next = Object.assign({}, records)
+        delete next[a]
+        next[t] = nr
+        _model.replace(next)
+        var ch = {}
+        ch[t] = "rest"           // arrives tucked: behind the stage
+        _emit(st, ops, ch)
+        Backend.focus(a)
+        Backend.resetPointer()
+        _tidySoon()
+    }
+
+    // ── Fullscreen ────────────────────────────────────────────────
+    // Going fullscreen means "just this": what is out tucks, and the
+    // monitor's stashes go to the bottom and are not raised while it lasts.
+    function _underFullscreen(a) {
+        var r = records[a]
+        return _fsMon !== "" && !!r && r.monitor === _fsMon
+    }
+    function _onFullscreen(m) {
+        var was = _fsMon
+        _fsMon = m
+        if (!enabled || !m || m === was) return
+        _query(function(st) {
+            var ops = []
+            for (var k in records) if (records[k].monitor === m && st.byAddr[k]) ops.push({ hwnd: k, z: "bottom" })
+            _emit(st, ops, _model.dispatch({ type: "fullscreenChanged" }))
+        })
+    }
+
+    // ── Spines (compact screens) ──────────────────────────────────
+    property Timer _tidyT: Timer {
+        interval: 160
+        onTriggered: {
+            var m = root._tidyMover
+            root._tidyMover = ""
+            root._query(function(st) { root._tidy(st, m) })
+        }
+    }
+    // mover: the window that just arrived or was put down; when it would
+    // cost another window its name, IT steps aside.
+    property string _tidyMover: ""
+    function _tidySoon(mover) { if (mover) _tidyMover = mover; _tidyT.restart() }
+
+    function _appName(c) {
+        if (c.app && c.app.length <= 32) return c.app
+        var n = ("" + (c.exe || c.cls || "")).replace(/\.exe$/i, "")
+        return n.length ? n.charAt(0).toUpperCase() + n.slice(1) : "Window"
+    }
+
+    function _tidy(st, mover) {
+        if (!enabled || !compact) { if (spines.length) spines = []; return }
+        var groups = {}, list = []
+        for (var a in records) {
+            var r = records[a], c = st.byAddr[a]
+            var z = c ? zones[r.monitor] : null
+            if (!z || c.cloaked) continue
+            var g = r.monitor + ":" + r.side
+            if (!groups[g]) { groups[g] = { z: z, side: r.side, list: [] }; list.push(groups[g]) }
+            groups[g].list.push({ addr: a, depth: r.z || 0, y: r.rest.y, h: r.rest.h, name: _appName(c), title: c.title || "" })
+        }
+        var res = Geo.tidy(list, mover, spineMinSpan, spineMinGlyph)
+        spines = res.spines
+        var any = false
+        for (var m in res.moves) { records[m].rest.y = res.moves[m]; any = true }
+        if (any) { _model.touched(); _emit(st, [], null) }
+    }
+
+    // The canonical depth order (arrival, `rec.z`), kept behind the stage:
+    // each goes to the bottom in turn, newest first, so the newest ends on top.
+    function _restackOps(st) {
+        var list = []
+        for (var k in records) if (st.byAddr[k] && !_underFullscreen(k)) list.push(k)
+        list.sort(function(p, q) { return (records[q].z || 0) - (records[p].z || 0) })
+        return list.map(function(k) { return { hwnd: k, z: "bottom" } })
+    }
+
+    // ── Drops ─────────────────────────────────────────────────────
+    // One press, one result, decided on release by the whole path. A wide
+    // screen judges a window by its centre; a compact one by the cursor (a
+    // deep tuck puts the centre off screen, and the gutter is too narrow to
+    // aim a centre at).
+    function dropped(d) {
+        _dbg("dropped", JSON.stringify(d))
+        if (!enabled) return "off"
+        _query(function(st) { root._handleDrop(st, d) })
+        return "ok"
+    }
+
+    function _handleDrop(st, d) {
+        var rec = records[d.addr], c = st.byAddr[d.addr]
+        if (d.resized) {
+            // Resized by hand: it stays where it is, and its app remembers the size.
+            if (!rec || !c) return
+            _remember(c.exe, c.size, zones[rec.monitor])
+            _settle(st, d.addr)
+            return
+        }
+        if (d.maxd < clickSlop) return                                       // a click on the title bar
+        if (d.moved < clickSlop) {                                           // out and back: cancelled
+            if (c && (Math.abs(c.at[0] - d.ax) > 1 || Math.abs(c.at[1] - d.ay) > 1))
+                _send([{ hwnd: d.addr, x: d.ax, y: d.ay, w: c.size[0], h: c.size[1] }])
+            return
+        }
+        var bc = !compact
+        var where = Geo.classify(zones, leftOn, rightOn, bc ? d.cx : d.x, bc ? d.cy : d.y)
+        if (where.side === "left" || where.side === "right") {
+            if (rec && rec.side === where.side && rec.monitor === where.zone.id) _settle(st, d.addr)
+            else _stashAt(st, d.addr, where.side, d.cx, d.cy, where.zone.id,
+                          { maximized: !!d.maximized0,
+                            rect: d.maximized0 && c ? c.normal : { x: d.ax, y: d.ay, w: d.w0, h: d.h0 } })
+        } else if (where.side === "focus" && rec) {
+            // Only a drop held over the stage takes a stash out (HOLD TO
+            // COMMIT); anything else was rearranging.
+            if (d.armed) _unstash(st, [d.addr], { x: bc ? d.cx : d.x, y: bc ? d.cy : d.y }, true)
+            else _settle(st, d.addr)
+        }
+    }
+
+    // ── Drag stream ───────────────────────────────────────────────
+    function _onIdle() {
+        var was = dragging
+        dragging = false; dragZone = ""; dragArmed = false; ghost = null
+        if (was && enabled) Backend.resetPointer()
+    }
+
+    function _onHover(zone, x, y, addr, hcx, hcy, armed) {
+        if (!enabled) { _onIdle(); return }
+        var prev = dragZone, wasArmed = dragArmed
+        dragging = true
+        dragAddr = addr
+        dragArmed = armed
+        dragZone = zone
+        var stashy = function(z) { return z === "left" || z === "right" }
+        var rec = records[dragAddr]
+        // A stash dragged over the stage goes back unless it is held there,
+        // so for it the hairline pulses once on ARMING, and the ghost shows
+        // where it will really land: its stash spot, or the stage once armed.
+        if (rec && zone === "focus") {
+            if (dragArmed && !wasArmed) crossings++
+            ghost = dragArmed ? _stageGhost(x, y) : _ghostAt(dragAddr, rec.side, hcx, hcy)
+            return
+        }
+        if (!rec && prev !== "" && prev !== zone && stashy(prev) !== stashy(zone) && zone !== "none" && prev !== "none")
+            crossings++
+        ghost = stashy(zone) ? _ghostAt(dragAddr, zone, hcx, hcy) : null
+    }
+
+    // Where an armed stash goes: it fills the stage it is dropped on.
+    function _stageGhost(x, y) {
+        var z = Geo.zoneAt(zones, x, y)
+        if (!z || !records[dragAddr]) return null
+        var r = _stage(z)
+        return { x: r.x, y: r.y, w: r.w, h: r.h, monitor: z.id, mx: z.mx, my: z.my }
+    }
+
+    // Where a dragged window would rest in `side` with its centre at cx/cy.
+    function _ghostAt(a, side, cx, cy) {
+        var z = Geo.zoneAt(zones, cx, cy)
+        if (!z) return null
+        var c = _st ? _st.byAddr[a] : null, rec = records[a]
+        var size = (rec && rec.side === side && c) || (c && !c.resizable) ? c.size
+                 : Geo.organicSize(z, compact, a, c ? c.exe : "",
+                                   rec ? [rec.pre.rect.w, rec.pre.rect.h] : (c ? c.size : null), sizeMemory, px(minHeight))
+        return { x: Geo.restX(z, compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
+                 w: size[0], h: size[1], monitor: z.id, mx: z.mx, my: z.my }
+    }
+
+    // ── Backend events ────────────────────────────────────────────
+    // Keyboard focus on a stage window tucks what is out, unless the pointer
+    // is on a stash (then focus moved because of something else, like a
+    // dialog). Settled a beat late: focus can sweep through several windows.
+    property Timer _focusT: Timer {
+        interval: 140
+        onTriggered: if (root.enabled) root._query(function(st) {
+            var a = st.active
+            if (st.byAddr[a] && !root.records[a] && root._ptr.where !== "on")
+                root._emit(st, [], root._model.dispatch({ type: "stageFocused" }))
+        })
+    }
+
+    property Connections _backend: Connections {
+        target: Backend
+        function onPointer(h, where) { root.pointer(h, where) }
+        function onPressed(h) { root.pressed(h) }
+        function onReleased() { root.released() }
+        function onDragHover(zone, x, y, h, cx, cy, armed) { root._onHover(zone, x, y, h, cx, cy, armed) }
+        function onDragIdle() { root._onIdle() }
+        function onDropped(d) { root.dropped(d) }
+        function onHotkey(n) { root.command(n, []) }
+        function onCommand(n, args) { root.command(n, args) }
+        function onSwap(h) { if (root.enabled && root.records[h]) root._query(function(st) { root._swap(st, h) }) }
+        function onForeground(h) {
+            if (root.enabled && !root.records[h] && root._ptr.where !== "on") root._focusT.restart()
+        }
+        // Minimized or maximized by its user, or hidden by its app: it leaves
+        // the stash, coming back on stage when it is restored.
+        function onMinimized(h) { root._release(h, "min") }
+        function onMaximized(h) { root._release(h, "max") }
+        function onWindowGone(h, destroyed) {
+            if (!root.records[h]) return
+            if (destroyed) { root._model.remove([h]); root._tidySoon(); Backend.resetPointer() }
+            else root._release(h, "hidden")
+        }
+        function onTitleChanged(h, t) {
+            if (!root.spines.length) return
+            root.spines = root.spines.map(function(sp) { return sp.addr === h ? Object.assign({}, sp, { title: t }) : sp })
+        }
+        function onFullscreen(m) { root._onFullscreen(m) }
+        function onDisplaysChanged() { if (root.enabled) root._relayoutSoon() }
+    }
+
+    function _release(h, keep) {
+        if (!enabled || !records[h]) return
+        _query(function(st) {
+            _send(_unstashOps(st, [h], null, keep))
+            _model.remove([h])
+            _tidySoon()
+            Backend.resetPointer()
+        })
+    }
+
+    // Hotkeys, the tray and `tuck-win.exe <command>` all land here.
+    function command(name, args) {
+        _dbg("command", name, args.join(" "))
+        switch (name) {
+        case "left":
+        case "right":      return stashActive(name, args[0])
+        case "unstash":    return unstashActive(args[0])
+        case "others":     return stashOthersOfActive(args[0])
+        case "swap":       return swapActive(args[0])
+        case "restoreAll": return restoreAll()
+        case "rescue":     return rescue()
+        case "toggle":     setEnabled(!enabled); return "ok"
+        case "enable":     setEnabled(args[0] === "1" || args[0] === "true" || args[0] === "on"); return "ok"
+        case "set":        setValue(args[0], args[1]); return "ok"
+        case "forgetSizes": return forgetSizes()
+        case "status":     Backend.writeJson("status.json", status()); return "ok"
+        }
+        console.warn("[stash] unknown command", name)
+        return "unknown"
+    }
+
+    // Coalesce bursts (a display change's event storm) into one pass.
+    property Timer _relayoutT: Timer {
+        interval: 120
+        onTriggered: root._query(function(st) {
+            if (!root.enabled) return
+            root._computeZones(st)
+            root._applyGutters()
+            root._pushTracking()
+            root._relayout(st)
+        })
+    }
+    function _relayoutSoon() { _relayoutT.restart() }
+
+    // ── The channel to Windows ────────────────────────────────────
+    // A snapshot is synchronous and cheap (one EnumWindows), so every handler
+    // takes a fresh one and runs to the end; there is no queue to keep in order.
+    property var _st: null            // the last snapshot, for the drag ghost
+
+    function _query(cb) {
+        var raw = Backend.snapshot()
+        var by = {}
+        for (var i = 0; i < raw.clients.length; i++) by[raw.clients[i].addr] = raw.clients[i]
+        var st = { clients: raw.clients, byAddr: by, monitors: raw.monitors, active: raw.active }
+        _st = st
+        if (enabled) {
+            // Zones follow the work area, which can move without an event
+            // reaching us first (a taskbar resized, an app's AppBar).
+            var before = _zoneSig
+            _computeZones(st)
+            if (before !== "" && before !== _zoneSig) _relayoutSoon()
+            _sync(st)
+        }
+        try { cb(st) } catch (e) { console.warn("[stash]", e, e.stack) }
+    }
+
+    // ── Persistence ───────────────────────────────────────────────
+    // Settings here; records in the model's own file (they change on every
+    // stash). The settings file can be edited by hand while we run.
+    property bool _loaded: false
+    property int  _pendingLoads: 2
+    function _loadDone() {
+        if (--_pendingLoads > 0) return
+        _loaded = true
+        _boot()
+    }
+
+    function _readSettings(d) {
+        if (!d) return
+        var strs = { sides: ["both", "left", "right"] }
+        for (var k in strs) if (strs[k].indexOf(d[k]) >= 0) root[k] = d[k]
+        var bools = ["gutterTint", "clickHold", "motion"]
+        for (var i = 0; i < bools.length; i++) if (d[bools[i]] !== undefined) root[bools[i]] = !!d[bools[i]]
+        for (var key in limits) {
+            var v = d[key]
+            if (v !== undefined && !isNaN(v)) root[key] = Math.max(limits[key][0], Math.min(limits[key][1], v))
+        }
+        if (Array.isArray(d.exclude)) exclude = d.exclude.filter(function(s) { return typeof s === "string" })
+        if (d.sizes && typeof d.sizes === "object") sizeMemory = d.sizes
+    }
+
+    property StateFile _store: StateFile {
+        name: "settings.json"
+        watch: true
+        onLoaded: (d) => {
+            if (d && d.enabled !== undefined) root.enabled = !!d.enabled
+            root._readSettings(d)
+            root._loadDone()
+        }
+        // Edited by hand: take it, then lay out again (or switch).
+        onChangedOutside: (d) => {
+            root._readSettings(d)
+            if (d.enabled !== undefined && !!d.enabled !== root.enabled) root.setEnabled(!!d.enabled)
+            else if (root.enabled) root._relayoutSoon()
+        }
+    }
+
+    // On startup: pick up where the last run left off, or, if the mode is
+    // off but the records still name live windows (a crash, or switched off
+    // while we were down), put them back.
+    function _boot() {
+        _tray()
+        _query(function(st) {
+            if (enabled) { _enable(st); return }
+            Backend.suppressSnap(false)          // a crash left Snap off
+            _adopt(st)
+            if (count > 0) _unstash(st, Object.keys(records), null)
+        })
+    }
+
+    function _save() {
+        if (!_loaded) return
+        _store.save({
+            enabled: enabled, sides: sides, ratio: ratio, gutterTint: gutterTint, clickHold: clickHold,
+            motion: motion, minHeight: minHeight, stageMargin: stageMargin, exclude: exclude, sizes: sizeMemory
+        })
+    }
+}
