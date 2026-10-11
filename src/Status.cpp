@@ -166,6 +166,8 @@ Status::Status(QObject *parent) : QObject(parent)
     refreshNetwork();
     m_netTimer.setInterval(4000);
     connect(&m_netTimer, &QTimer::timeout, this, &Status::refreshNetwork);
+    // The battery has its own notification (AppBars); this catches any it misses.
+    connect(&m_netTimer, &QTimer::timeout, this, &Status::refreshPower);
     m_netTimer.start();
 }
 

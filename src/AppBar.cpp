@@ -7,6 +7,8 @@ namespace {
 constexpr UINT kBarCallback = WM_APP + 10;
 constexpr const wchar_t *kBarClass = L"TuckWinAppBar";
 AppBars *s_self = nullptr;
+// GUID_BATTERY_PERCENTAGE_REMAINING, spelled out so no GUID library is needed.
+const GUID kBatteryPercent = { 0xA7AD8041, 0xB45A, 0x4CAE, { 0x87, 0xA3, 0xEE, 0xCB, 0xB4, 0x68, 0xA9, 0xE1 } };
 
 RECT primaryMonitor()
 {
@@ -37,6 +39,9 @@ AppBars::AppBars(Events ev) : m_ev(std::move(ev))
     // A real top-level window, never shown: message-only windows miss broadcasts.
     m_host = CreateWindowExW(WS_EX_TOOLWINDOW, kHostClass, L"tuck-win", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
     m_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    // PBT_APMPOWERSTATUSCHANGE covers plugging in and out but not every
+    // percent the battery drains; this does.
+    m_batteryNotify = RegisterPowerSettingNotification(m_host, &kBatteryPercent, DEVICE_NOTIFY_WINDOW_HANDLE);
     for (auto &b : m_bar) {
         b.h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
                               kBarClass, L"tuck-win gutter", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
@@ -50,6 +55,7 @@ AppBars::~AppBars()
         unregister(s);
         DestroyWindow(m_bar[s].h);
     }
+    if (m_batteryNotify) UnregisterPowerSettingNotification(m_batteryNotify);
     DestroyWindow(m_host);
     s_self = nullptr;
 }
@@ -141,7 +147,7 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             if (s_self->m_ev.theme) s_self->m_ev.theme();
             break;
         case WM_POWERBROADCAST:
-            if (wp == PBT_APMPOWERSTATUSCHANGE && s_self->m_ev.power) s_self->m_ev.power();
+            if ((wp == PBT_APMPOWERSTATUSCHANGE || wp == PBT_POWERSETTINGCHANGE) && s_self->m_ev.power) s_self->m_ev.power();
             return TRUE;
         case WM_COPYDATA: {
             auto *cd = reinterpret_cast<COPYDATASTRUCT *>(lp);

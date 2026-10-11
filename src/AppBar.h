@@ -49,4 +49,5 @@ private:
     HWND m_host = nullptr;
     Bar m_bar[3];
     UINT m_taskbarCreated = 0;
+    HPOWERNOTIFY m_batteryNotify = nullptr;
 };
