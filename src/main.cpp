@@ -1,4 +1,5 @@
 #include "AppBar.h"
+#include "AppIcons.h"
 #include "Backend.h"
 
 #include <QApplication>
@@ -73,6 +74,8 @@ int main(int argc, char **argv)
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Backend"), &backend);
+    engine.rootContext()->setContextProperty(QStringLiteral("Sys"), backend.status());
+    engine.addImageProvider(QStringLiteral("appicon"), new AppIcons);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(2); }, Qt::QueuedConnection);
     engine.loadFromModule("TuckWin", "Main");

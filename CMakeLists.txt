@@ -17,6 +17,11 @@ qt_add_executable(tuck-win WIN32
     src/AppBar.h src/AppBar.cpp
     src/Motion.h src/Motion.cpp
     src/Store.h src/Store.cpp
+    src/Surface.h src/Surface.cpp
+    src/Status.h src/Status.cpp
+    src/Radios.h src/Radios.cpp
+    src/Brightness.h src/Brightness.cpp
+    src/AppIcons.h src/AppIcons.cpp
     src/tuck-win.manifest
 )
 
@@ -34,10 +39,13 @@ qt_add_qml_module(tuck-win
         qml/Theme.qml
         qml/Backdrop.qml
         qml/Ghost.qml
+        qml/Rail.qml
+        qml/Calendar.qml
+        qml/StatusPanel.qml
         qml/StashGeometry.js
 )
 
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(tuck-win PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick
-    user32 shell32 dwmapi advapi32 shcore version)
+    user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp)

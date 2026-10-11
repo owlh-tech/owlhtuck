@@ -56,6 +56,27 @@ The first size an app gets in the stash is its size from then on, for all of
 its windows; resizing a stash by its edge (or an app insisting on its own
 minimum) updates it. `forgetSizes` clears them.
 
+### The rail
+
+While the mode is on, a rail runs across the top of the stage, tuck's top
+rail as a Windows cousin: Start on the left (PowerToys Command Palette, or
+Windows' Start with `startButton: "start"` or without Command Palette);
+every open window in the middle (a click puts it on the stage, maximized,
+whether it was stashed, minimized or behind);
+network, sound and battery on the right (scroll to set the volume), then the
+date and time (click for the calendar). It narrows with the hairline, hides
+under a fullscreen window, and reserves its strip like the taskbar does.
+
+Windows' own flyouts open where the taskbar would be, so the status group
+opens a panel of tuck-win's own under the rail instead: Wi-Fi and Bluetooth
+on/off, the networks in range (join, with the password asked for in the
+panel; disconnect), brightness, volume and mute, the playback device, the
+power mode, the battery, and links to Settings and to Windows' Quick
+Settings for the rest.
+Its backdrop is Windows' own material: solid with transparency effects off,
+acrylic with them on. `rail: false` in the settings turns it off;
+`hideTaskbar: true` hides the taskbar while the mode is on.
+
 ### Commands
 
 `tuck-win.exe <command> [hwnd]` while it runs: `left`, `right`, `unstash`,
@@ -71,6 +92,7 @@ records, even with the mode off), `toggle`, `enable 0|1`,
 - `settings.json`: `enabled`, `sides` (both | left | right), `ratio`
   (0.10 to 0.30 of the usable width per side, wide screens), `stageMargin`
   (compact screens), `minHeight`, `clickHold`, `motion`, `gutterTint`,
+  `rail`, `startButton` (palette | start), `hideTaskbar`,
   `exclude` (process names as regular expressions), `sizes` (remembered
   sizes). Edits are picked up while it runs.
 - `stash-records.json`: the stashes, keyed by window handle. Handles survive

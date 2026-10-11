@@ -1,4 +1,5 @@
 #include "Backend.h"
+#include "Surface.h"
 
 #include <QAction>
 #include <QApplication>
@@ -57,6 +58,8 @@ Backend::Backend(QObject *parent) : QObject(parent)
             QStringList parts = cmd.split(' ', Qt::SkipEmptyParts);
             if (!parts.isEmpty()) emit command(parts.takeFirst(), parts);
         },
+        [this] { m_status.refreshPower(); },
+        [this] { m_status.refreshTheme(); Surface::refreshAll(); },
     });
     m_monitors = m_win.monitors();
 
@@ -86,7 +89,16 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.minimized = [=](HWND h) { post([=] { emit minimized(H(h)); }); };
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
     ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };
+    // At most one windowsChanged per beat, however busy the event stream.
+    m_windowsT.setSingleShot(true);
+    m_windowsT.setInterval(120);
+    connect(&m_windowsT, &QTimer::timeout, this, &Backend::windowsChanged);
+    ev.windows = [=] { post([=] { if (!m_windowsT.isActive()) m_windowsT.start(); }); };
     ev.fullscreen = [=](const QString &m) { post([=] { emit fullscreen(m); }); };
+    // Quick Settings opened while the taskbar is hidden comes up without
+    // focus, and a flyout without focus never closes on a click elsewhere.
+    ev.flyoutShown = [=](HWND h) { post([=] { if (GetForegroundWindow() != h) m_win.focus(h); }); };
+    ev.anyPress = [=](int x, int y) { post([=] { emit anyPress(x, y); }); };
     ev.taskbarShown = [=] { post([=] { if (m_taskbarHidden) showTaskbars(false); }); };
     ev.log = [=](const QString &s) { post([=] { qWarning("[hooks] %s", qPrintable(s)); }); };
     m_hooks.start(std::move(ev));
@@ -154,6 +166,7 @@ void Backend::initOverlay(QObject *window, bool bottom)
     auto *w = qobject_cast<QWindow *>(window);
     if (!w) return;
     HWND h = HWND(w->winId());
+    w->setProperty("_q_showWithoutActivating", true);
     SetWindowLongW(h, GWL_EXSTYLE, GetWindowLongW(h, GWL_EXSTYLE) | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
     BOOL yes = TRUE;
     DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof(yes));
@@ -245,6 +258,77 @@ void Backend::suppressTaskbar(bool on)
         }
         if (was) showTaskbars(true);
     }
+}
+
+void Backend::setTopBar(int height)
+{
+    m_bars->setTop(height);
+    QVariantList m = m_win.monitors();
+    if (m != m_monitors) { m_monitors = m; emit monitorsChanged(); }
+}
+
+QVariantMap Backend::topBar() const
+{
+    RECT r = m_bars->rect(AppBars::Top);
+    return { { "x", int(r.left) }, { "y", int(r.top) }, { "w", int(r.right - r.left) }, { "h", int(r.bottom - r.top) } };
+}
+
+void Backend::allowFocus(QObject *window, bool on)
+{
+    auto *w = qobject_cast<QWindow *>(window);
+    if (!w) return;
+    HWND h = HWND(w->winId());
+    LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
+    SetWindowLongW(h, GWL_EXSTYLE, on ? ex & ~WS_EX_NOACTIVATE : ex | WS_EX_NOACTIVATE);
+    if (on && GetForegroundWindow() != h) m_win.focus(h);
+}
+
+void Backend::attachSurface(QObject *window)
+{
+    if (auto *w = qobject_cast<QWindow *>(window)) new Surface(w);
+}
+
+namespace {
+
+// Opens a link without Windows' "look for an app" prompt; false if nothing
+// is registered for it. We hold the last input (the click), so the right to
+// take focus is passed on: a flyout that opens unfocused never closes on a
+// click elsewhere.
+bool openLink(const wchar_t *uri)
+{
+    AllowSetForegroundWindow(ASFW_ANY);
+    SHELLEXECUTEINFOW ex{ sizeof(ex) };
+    ex.fMask = SEE_MASK_FLAG_NO_UI;
+    ex.lpVerb = L"open";
+    ex.lpFile = uri;
+    ex.nShow = SW_SHOWNORMAL;
+    return ShellExecuteExW(&ex);
+}
+
+} // namespace
+
+// Not as shortcuts: with the taskbar hidden the shell ignores an injected
+// Win and Win+A. Start answers the taskbar's own system command; Quick
+// Settings, the notification centre and Command Palette have links of their
+// own.
+void Backend::openShell(const QString &what)
+{
+    if (what == "palette" && openLink(L"x-cmdpal:")) return;
+    if (what == "start" || what == "palette") {
+        if (HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr)) PostMessageW(tray, WM_SYSCOMMAND, SC_TASKLIST, 0);
+        return;
+    }
+    const wchar_t *uri = what == "quick" ? L"ms-actioncenter:controlcenter/&showFooter=true"
+                       : what == "notifications" ? L"ms-actioncenter:" : nullptr;
+    if (uri) openLink(uri);
+}
+
+void Backend::openSettings(const QString &page)
+{
+    // Pages only ("network-wifi", "sound", ...): nothing else gets opened.
+    for (QChar c : page)
+        if (!c.isLetterOrNumber() && c != '-') return;
+    openLink(reinterpret_cast<const wchar_t *>(QString("ms-settings:" + page).utf16()));
 }
 
 void Backend::openFile(const QString &name)

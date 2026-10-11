@@ -46,7 +46,7 @@ AppBars::AppBars(Events ev) : m_ev(std::move(ev))
 
 AppBars::~AppBars()
 {
-    for (int s = 0; s < 2; ++s) {
+    for (int s = 0; s < 3; ++s) {
         unregister(s);
         DestroyWindow(m_bar[s].h);
     }
@@ -56,13 +56,19 @@ AppBars::~AppBars()
 
 void AppBars::set(int left, int right)
 {
-    int w[2] = { left, right };
-    for (int s = 0; s < 2; ++s) {
-        if (w[s] == m_bar[s].want && (w[s] == 0 || m_bar[s].registered)) continue;
-        m_bar[s].want = w[s];
-        if (w[s] <= 0) unregister(s);
-        else place(s, true);
-    }
+    resize(Left, left);
+    resize(Right, right);
+}
+
+void AppBars::setTop(int height) { resize(Top, height); }
+
+void AppBars::resize(int side, int size)
+{
+    Bar &b = m_bar[side];
+    if (size == b.want && (size == 0 || b.registered)) return;
+    b.want = size;
+    if (size <= 0) unregister(side);
+    else place(side, true);
 }
 
 void AppBars::unregister(int side)
@@ -93,13 +99,16 @@ void AppBars::place(int side, bool force)
         b.registered = true;
         force = true;
     }
-    abd.uEdge = side == 0 ? ABE_LEFT : ABE_RIGHT;
+    abd.uEdge = side == Left ? ABE_LEFT : side == Right ? ABE_RIGHT : ABE_TOP;
+    auto fit = [&] {
+        if (side == Left) abd.rc.right = abd.rc.left + b.want;
+        else if (side == Right) abd.rc.left = abd.rc.right - b.want;
+        else abd.rc.bottom = abd.rc.top + b.want;
+    };
     abd.rc = primaryMonitor();
-    if (side == 0) abd.rc.right = abd.rc.left + b.want;
-    else abd.rc.left = abd.rc.right - b.want;
+    fit();
     SHAppBarMessage(ABM_QUERYPOS, &abd);
-    if (side == 0) abd.rc.right = abd.rc.left + b.want;
-    else abd.rc.left = abd.rc.right - b.want;
+    fit();
     if (!force && EqualRect(&abd.rc, &b.rc)) return;
     SHAppBarMessage(ABM_SETPOS, &abd);
     b.rc = abd.rc;
@@ -111,7 +120,7 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (s_self) {
         if (msg == s_self->m_taskbarCreated && msg != 0) {
-            for (int s = 0; s < 2; ++s) {
+            for (int s = 0; s < 3; ++s) {
                 s_self->m_bar[s].registered = false;
                 s_self->place(s, true);
             }
@@ -125,7 +134,15 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             break;
         case WM_SETTINGCHANGE:
             if (wp == SPI_SETWORKAREA && s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
+            if (lp && !lstrcmpiW(reinterpret_cast<LPCWSTR>(lp), L"ImmersiveColorSet") && s_self->m_ev.theme)
+                s_self->m_ev.theme();
             break;
+        case WM_DWMCOLORIZATIONCOLORCHANGED:
+            if (s_self->m_ev.theme) s_self->m_ev.theme();
+            break;
+        case WM_POWERBROADCAST:
+            if (wp == PBT_APMPOWERSTATUSCHANGE && s_self->m_ev.power) s_self->m_ev.power();
+            return TRUE;
         case WM_COPYDATA: {
             auto *cd = reinterpret_cast<COPYDATASTRUCT *>(lp);
             if (cd && cd->dwData == 0x7475636b && s_self->m_ev.command)   // 'tuck'
@@ -141,7 +158,8 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 LRESULT CALLBACK AppBars::barProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (s_self) {
-        int side = h == s_self->m_bar[0].h ? 0 : h == s_self->m_bar[1].h ? 1 : -1;
+        int side = -1;
+        for (int s = 0; s < 3; ++s) if (h == s_self->m_bar[s].h) side = s;
         APPBARDATA abd{ sizeof(abd) };
         abd.hWnd = h;
         switch (msg) {

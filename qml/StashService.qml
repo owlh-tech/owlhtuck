@@ -46,6 +46,12 @@ QtObject {
     // The taskbar is hidden outright while the mode is on (a top bar such as
     // PowerToys' carries what it held). Off: Windows' own setting stands.
     property bool   hideTaskbar: false
+    // The rail across the top of the stage (Rail.qml), while the mode is on.
+    property bool   rail:        true
+    // What the rail's Start button opens: "palette" (PowerToys Command
+    // Palette, centred on screen; Windows' Start if it is not installed) or
+    // "start" (Windows' Start, which opens where the taskbar would be).
+    property string startButton: "palette"
     // Process names (regular expressions, case-insensitive) never stashed.
     property var    exclude:     ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
                                   "textinputhost\\.exe", "lockapp\\.exe"]
@@ -103,6 +109,7 @@ QtObject {
     property var _ptr: ({ addr: "", where: "" })
     // The monitor showing a fullscreen foreground window, or "".
     property string _fsMon: ""
+    readonly property string fullscreenMonitor: _fsMon
 
     onEnabledChanged: _tray()
     onCountChanged: _tray()
@@ -120,7 +127,7 @@ QtObject {
     }
 
     function setValue(key, v) {
-        if (["sides", "ratio", "gutterTint", "clickHold", "minHeight", "stageMargin", "motion", "hideTaskbar"].indexOf(key) < 0) return
+        if (["sides", "ratio", "gutterTint", "clickHold", "minHeight", "stageMargin", "motion", "hideTaskbar", "rail", "startButton"].indexOf(key) < 0) return
         if (typeof root[key] === "number") {
             v = Number(v)
             if (isNaN(v)) return
@@ -128,6 +135,8 @@ QtObject {
             if (key !== "ratio") v = Math.round(v)
         } else if (typeof root[key] === "boolean") {
             v = v === true || v === "1" || v === "true"
+        } else if (key === "startButton" && ["palette", "start"].indexOf(v) < 0) {
+            return
         }
         if (root[key] === v) return
         root[key] = v
@@ -136,6 +145,7 @@ QtObject {
         if (key === "ratio" || key === "sides" || key === "minHeight" || key === "stageMargin") _relayoutSoon()
         else if (key === "clickHold" && !v) released()
         else if (key === "hideTaskbar") Backend.suppressTaskbar(v)
+        else if (key === "rail") { _applyTopBar(); _relayoutSoon() }
     }
 
     function isStashed(addr) { return records[addr] !== undefined }
@@ -165,6 +175,28 @@ QtObject {
             var a = hwnd ? hwnd : records[st.active] ? st.active
                   : (_ptr.where === "on" && records[_ptr.addr] ? _ptr.addr : "")
             if (records[a]) _swap(st, a)
+        })
+        return "ok"
+    }
+    // The rail's window list: a click puts that window on the primary's
+    // stage, maximized and focused, whatever it was doing. A stash trades
+    // places with the window in front (a swap, but filling the stage);
+    // anything else (minimized, behind, on another monitor) is restored there.
+    function present(hwnd) {
+        if (!enabled) return "off"
+        _query(function(st) {
+            var c = st.byAddr[hwnd], z = zones[primaryId]
+            if (!c) return
+            if (records[hwnd]) { _swap(st, hwnd, true); return }
+            var op = { hwnd: hwnd, show: true, maximize: c.resizable }
+            if (z && (c.monitor !== primaryId || !c.resizable)) {
+                var S = _stage(z), n = c.normal
+                var r = c.resizable ? _clampStage(n, z)
+                      : _clampStage({ x: S.x + (S.w - n.w) / 2, y: S.y + (S.h - n.h) / 2, w: n.w, h: n.h }, z)
+                op.x = r.x; op.y = r.y; op.w = r.w; op.h = r.h
+            }
+            Backend.apply([op])
+            Backend.focus(hwnd)
         })
         return "ok"
     }
@@ -338,6 +370,7 @@ QtObject {
         Backend.suppressTaskbar(hideTaskbar)
         _computeZones(st)
         _applyGutters()
+        _applyTopBar()
         _adopt(st)
         _relayout(st)
         _pushTracking()
@@ -351,6 +384,7 @@ QtObject {
         _send(ops)
         hairLeft = 0; hairRight = 0
         _applyGutters()
+        _applyTopBar()
         dragging = false; ghost = null
         spines = []
         _pushTracking()
@@ -397,6 +431,11 @@ QtObject {
     }
 
     function _applyGutters() { Backend.setGutters(enabled ? hairLeft : 0, enabled ? hairRight : 0) }
+    // The rail's strip: its gap above, the rail, and a little air before the
+    // stage (whose hairline adds its own inset).
+    function _applyTopBar() {
+        Backend.setTopBar(enabled && rail ? px(Theme.railGap) + px(Theme.railHeight) + px(2) : 0)
+    }
 
     // What the hooks need: the zones for the drag and pointer trackers, and
     // which windows are stashes.
@@ -463,10 +502,13 @@ QtObject {
     // ── Stash / unstash ───────────────────────────────────────────
     function _eligible(c) {
         if (!c || !c.addr || !c.eligible || c.fullscreen) return false
+        return !excluded(c.exe)
+    }
+    function excluded(exe) {
         for (var i = 0; i < exclude.length; i++) {
-            try { if (new RegExp("^(" + exclude[i] + ")$", "i").test(c.exe)) return false } catch (e) {}
+            try { if (new RegExp("^(" + exclude[i] + ")$", "i").test(exe)) return true } catch (e) {}
         }
-        return true
+        return false
     }
 
     // A window arriving in a gutter: the size you last gave its app there,
@@ -596,10 +638,10 @@ QtObject {
 
     // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
     // The stash and the window on stage trade places: the stash takes the
-    // stage window's rect (maximized if it was), the stage window takes the
-    // stash's spot (rest, size, depth). With several on stage it replaces the
-    // one in front; an empty stage just takes the stash.
-    function _swap(st, a) {
+    // stage window's rect (maximized if it was, or `fill`), the stage window
+    // takes the stash's spot (rest, size, depth). With several on stage it
+    // replaces the one in front; an empty stage just takes the stash.
+    function _swap(st, a, fill) {
         var S = st.byAddr[a], rec = records[a]
         var z = rec ? zones[rec.monitor] : null
         if (!S || !z) return
@@ -619,7 +661,7 @@ QtObject {
             pre: { maximized: !!T.maximized, rect: tr }, pose: "tucked"
         }
         if (!T.resizable) { nr.rest.w = T.size[0]; nr.rest.h = T.size[1] }
-        var ops = [{ hwnd: a, show: true, x: tr.x, y: tr.y, w: tr.w, h: tr.h, maximize: !!T.maximized }]
+        var ops = [{ hwnd: a, show: true, x: tr.x, y: tr.y, w: tr.w, h: tr.h, maximize: !!T.maximized || (!!fill && S.resizable) }]
         var next = Object.assign({}, records)
         delete next[a]
         next[t] = nr
@@ -870,6 +912,7 @@ QtObject {
             if (!root.enabled) return
             root._computeZones(st)
             root._applyGutters()
+            root._applyTopBar()
             root._pushTracking()
             root._relayout(st)
         })
@@ -911,9 +954,9 @@ QtObject {
 
     function _readSettings(d) {
         if (!d) return
-        var strs = { sides: ["both", "left", "right"] }
+        var strs = { sides: ["both", "left", "right"], startButton: ["palette", "start"] }
         for (var k in strs) if (strs[k].indexOf(d[k]) >= 0) root[k] = d[k]
-        var bools = ["gutterTint", "clickHold", "motion", "hideTaskbar"]
+        var bools = ["gutterTint", "clickHold", "motion", "hideTaskbar", "rail"]
         for (var i = 0; i < bools.length; i++) if (d[bools[i]] !== undefined) root[bools[i]] = !!d[bools[i]]
         for (var key in limits) {
             var v = d[key]
@@ -935,7 +978,7 @@ QtObject {
         onChangedOutside: (d) => {
             root._readSettings(d)
             if (d.enabled !== undefined && !!d.enabled !== root.enabled) root.setEnabled(!!d.enabled)
-            else if (root.enabled) { Backend.suppressTaskbar(root.hideTaskbar); root._relayoutSoon() }
+            else if (root.enabled) { Backend.suppressTaskbar(root.hideTaskbar); root._applyTopBar(); root._relayoutSoon() }
         }
     }
 
@@ -957,7 +1000,7 @@ QtObject {
         if (!_loaded) return
         _store.save({
             enabled: enabled, sides: sides, ratio: ratio, gutterTint: gutterTint, clickHold: clickHold,
-            motion: motion, hideTaskbar: hideTaskbar, minHeight: minHeight, stageMargin: stageMargin, exclude: exclude, sizes: sizeMemory
+            motion: motion, hideTaskbar: hideTaskbar, rail: rail, startButton: startButton, minHeight: minHeight, stageMargin: stageMargin, exclude: exclude, sizes: sizeMemory
         })
     }
 }

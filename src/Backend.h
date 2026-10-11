@@ -3,6 +3,7 @@
 #include "AppBar.h"
 #include "Hooks.h"
 #include "Motion.h"
+#include "Status.h"
 #include "Store.h"
 #include "Windows.h"
 
@@ -35,6 +36,7 @@ public:
     QVariantList monitors() const { return m_monitors; }
     QString stateDir() const { return m_store.dir(); }
     bool debug() const { return qEnvironmentVariableIsSet("TUCK_DEBUG"); }
+    Status *status() { return &m_status; }
 
     // ── QML → C++ ─────────────────────────────────────────────────────
     // Every eligible-looking top-level window and the monitors (Windows.h).
@@ -67,6 +69,21 @@ public:
     // hidden again whenever Explorer shows it, so it never slides up. The
     // user's auto-hide state is kept in taskbar.json until it is put back.
     Q_INVOKABLE void suppressTaskbar(bool on);
+    // The rail's strip along the top of the primary (height in physical px;
+    // 0 removes it), and where the shell put it: { x, y, w, h }.
+    Q_INVOKABLE void setTopBar(int height);
+    Q_INVOKABLE QVariantMap topBar() const;
+    // An overlay that needs the keyboard for a moment (a Wi-Fi password):
+    // on, it can be activated and is; off, clicks leave focus alone again.
+    Q_INVOKABLE void allowFocus(QObject *window, bool on);
+    // Give a Qt window the native material beneath it (Surface.h).
+    Q_INVOKABLE void attachSurface(QObject *window);
+    // Open a piece of Windows' own shell: "start", "quick" (Quick Settings),
+    // "notifications", "palette" (PowerToys Command Palette, or Start without
+    // it). Works with the taskbar hidden.
+    Q_INVOKABLE void openShell(const QString &what);
+    // A page of the Settings app ("" for its home, "sound", "bluetooth", ...).
+    Q_INVOKABLE void openSettings(const QString &page);
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 
@@ -87,11 +104,14 @@ signals:
     void maximized(const QString &hwnd);
     void titleChanged(const QString &hwnd, const QString &title);
     void fullscreen(const QString &monitor);
+    // Windows opened, closed, minimized, restored or focused (throttled).
+    void windowsChanged();
     void displaysChanged();
     void monitorsChanged();
     void fileChanged(const QString &name);
     // From a second `tuck-win.exe <name> [args]`, or the tray.
     void command(const QString &name, const QStringList &args);
+    void anyPress(int x, int y);
 
 private:
     void post(std::function<void()> fn);
@@ -106,8 +126,10 @@ private:
     QList<HWND> m_backdrops;
     QVariantList m_monitors;
     QTimer m_displayT;
+    QTimer m_windowsT;
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_enableAct = nullptr;
     bool m_taskbarHidden = false;
+    Status m_status;
     void showTaskbars(bool show);
 };

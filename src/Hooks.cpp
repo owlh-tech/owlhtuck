@@ -102,9 +102,10 @@ void Hooks::run()
     const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
     HWINEVENTHOOK hooks[] = {
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZESTART, nullptr, winEventProc, 0, 0, flags),
+        SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, winEventProc, 0, 0, flags),
         SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, winEventProc, 0, 0, flags),
         SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, nullptr, winEventProc, 0, 0, flags),
+        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, winEventProc, 0, 0, flags),
     };
 
     // The ticks run on waitable timers the loop waits on next to its
@@ -250,6 +251,7 @@ bool Hooks::onUp()
 
 void Hooks::onPress(POINT p)
 {
+    if (m_ev.anyPress) m_ev.anyPress(p.x, p.y);
     if (HWND s = stashAt(p)) {
         m_pStash = m_pDown = true;
         if (m_ev.pressed) m_ev.pressed(s);
@@ -415,6 +417,18 @@ void CALLBACK Hooks::winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LON
 
 void Hooks::onWinEvent(DWORD ev, HWND h)
 {
+    // What the rail's window list cares about. A destroyed window can't be
+    // asked whether it was top-level; Backend throttles the rest.
+    switch (ev) {
+    case EVENT_OBJECT_DESTROY:
+        if (m_ev.windows) m_ev.windows();
+        break;
+    case EVENT_OBJECT_SHOW: case EVENT_OBJECT_HIDE: case EVENT_OBJECT_CLOAKED: case EVENT_OBJECT_UNCLOAKED:
+    case EVENT_SYSTEM_FOREGROUND: case EVENT_SYSTEM_MINIMIZESTART: case EVENT_SYSTEM_MINIMIZEEND:
+        if (m_ev.windows && GetAncestor(h, GA_ROOT) == h) m_ev.windows();
+        break;
+    }
+
     switch (ev) {
     case EVENT_OBJECT_LOCATIONCHANGE: {
         if (h == GetForegroundWindow()) checkFullscreen();
@@ -442,14 +456,15 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_SYSTEM_MINIMIZESTART:
         if (isStash(h) && m_ev.minimized) m_ev.minimized(h);
         break;
-    case EVENT_OBJECT_SHOW:
-        if (m_ev.taskbarShown) {
-            wchar_t cls[32];
-            if (GetClassNameW(h, cls, 32)
-                && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd")))
-                m_ev.taskbarShown();
-        }
+    case EVENT_OBJECT_UNCLOAKED:
+    case EVENT_OBJECT_SHOW: {
+        wchar_t cls[32];
+        if (!GetClassNameW(h, cls, 32)) break;
+        if (!wcscmp(cls, L"ControlCenterWindow")) { if (m_ev.flyoutShown) m_ev.flyoutShown(h); }
+        else if (ev == EVENT_OBJECT_SHOW && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd")))
+            { if (m_ev.taskbarShown) m_ev.taskbarShown(); }
         break;
+    }
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
         if (isStash(h)) {

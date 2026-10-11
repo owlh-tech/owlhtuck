@@ -1,0 +1,298 @@
+import QtQuick
+import QtQuick.Window
+
+// The rail: tuck's top rail, as a Windows cousin. Same shape (a floating
+// strip across the stage that narrows with the hairline when the gutters
+// change), Windows 11's materials (the native surface beneath, Segoe UI
+// Variable and Fluent icons, Fluent's quiet hover fills). It takes over what
+// the hidden taskbar held that matters day to day:
+//   left    Start (Command Palette, or Windows' Start: setting `startButton`)
+//   middle  every open window, in the order they opened; a click puts one on
+//           the stage, maximized, whether it was stashed, minimized or behind
+//   right   network, sound and battery (opens the status panel; the wheel
+//           sets the volume), then the date and time (opens the calendar)
+Window {
+    id: win
+    required property var service
+    signal clockClicked(real right, real bottom)
+    signal statusClicked(real right, real bottom)
+    // The clock's place on screen, so a click there can be told apart from a
+    // click outside the calendar.
+    readonly property rect clockRect: Qt.rect(win.x + clock.x + right.x, win.y + clock.y + right.y, clock.width, clock.height)
+    readonly property rect statusRect: Qt.rect(win.x + status.x + right.x, win.y + status.y + right.y, status.width, status.height)
+
+    function px(v) { return service.px(v) }
+
+    readonly property var zone: { service.zones; return service.zoneById(service.primaryId) }
+    property var bar: Backend.topBar()
+    Connections {
+        target: Backend
+        function onMonitorsChanged() { win.bar = Backend.topBar() }
+    }
+
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+    color: "transparent"
+    visible: service.enabled && service.rail && zone !== null && bar.h > 0 && service.fullscreenMonitor !== service.primaryId
+
+    // Across the stage, hairline to hairline, moving with it.
+    x: zone ? zone.fl : 0
+    width: zone ? zone.fr - zone.fl : 1
+    y: bar.y + px(Theme.railGap)
+    height: px(Theme.railHeight)
+    Behavior on x     { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
+    Behavior on width { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
+
+    Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win); refreshTasks() }
+
+    // Not quite clear, so the whole strip takes the pointer (a layered
+    // window lets clicks through where it is fully transparent).
+    Rectangle { anchors.fill: parent; color: "#01000000" }
+
+    // ── Left: Start ────────────────────────────────────────────────
+    RailButton {
+        id: start
+        anchors { left: parent.left; leftMargin: win.px(4); verticalCenter: parent.verticalCenter }
+        width: win.px(36)
+        onClicked: Backend.openShell(service.startButton)
+        Grid {
+            anchors.centerIn: parent
+            columns: 2
+            spacing: win.px(1.5)
+            Repeater {
+                model: 4
+                Rectangle {
+                    width: win.px(7); height: win.px(7)
+                    radius: win.px(1)
+                    color: Qt.lighter(Sys.accent, 1.35)
+                }
+            }
+        }
+    }
+
+    // ── Middle: the open windows ───────────────────────────────────
+    // A window's place in the row is kept from when it first showed up, so
+    // focusing one doesn't shuffle them. Rebuilt only when the set changes.
+    property var taskAddrs: []
+    property var taskInfo: ({})
+    property string activeAddr: ""
+
+    function refreshTasks() {
+        if (!visible) return
+        var snap = Backend.snapshot(), info = {}, fresh = []
+        for (var i = 0; i < snap.clients.length; i++) {
+            var c = snap.clients[i]
+            if (c.cloaked || !c.exe || service.excluded(c.exe)) continue
+            info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized }
+            fresh.push(c.addr)
+        }
+        var order = taskAddrs.filter(function(a) { return info[a] !== undefined })
+        // New windows come in on top of the z-order; walk it bottom up so
+        // several at once (a fresh start) keep their stacking as their order.
+        for (var j = fresh.length - 1; j >= 0; j--) if (order.indexOf(fresh[j]) < 0) order.push(fresh[j])
+        taskInfo = info
+        activeAddr = snap.active
+        if (order.join() !== taskAddrs.join()) taskAddrs = order
+    }
+    onVisibleChanged: refreshTasks()
+    Connections {
+        target: Backend
+        function onWindowsChanged() { win.refreshTasks() }
+    }
+
+    Row {
+        id: tasks
+        readonly property int lo: start.x + start.width + win.px(12)
+        readonly property int hi: right.x - win.px(12)
+        readonly property int slot: win.taskAddrs.length
+            ? Math.max(win.px(24), Math.min(win.px(40), Math.floor((hi - lo + spacing) / win.taskAddrs.length) - spacing))
+            : 0
+        spacing: win.px(2)
+        anchors.verticalCenter: parent.verticalCenter
+        x: Math.max(lo, Math.min(hi - width, Math.round((win.width - width) / 2)))
+        clip: width > hi - lo
+
+        Repeater {
+            model: win.taskAddrs
+            RailButton {
+                id: task
+                required property string modelData
+                readonly property var info: win.taskInfo[modelData] || ({})
+                readonly property bool active: win.activeAddr === modelData
+                width: tasks.slot
+                onClicked: service.present(modelData)
+
+                Image {
+                    id: icon
+                    anchors.centerIn: parent
+                    anchors.verticalCenterOffset: -win.px(1)
+                    width: win.px(20); height: width
+                    sourceSize: Qt.size(width, height)
+                    source: "image://appicon/" + task.modelData + "/" + (task.info.exe || "")
+                    smooth: true
+                    scale: task.down ? 0.86 : 1
+                    Behavior on scale { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+                }
+                // No icon to be had: the program's initial.
+                Text {
+                    anchors.centerIn: icon
+                    visible: icon.status !== Image.Ready
+                    text: (task.info.app || task.info.exe || "?").charAt(0).toUpperCase()
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: win.px(14)
+                    font.weight: Font.DemiBold
+                    color: Theme.winTextSecond
+                }
+                // Windows 11's running mark: a short grey dash, a longer
+                // accent one under the window in front.
+                Rectangle {
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: win.px(1) }
+                    height: win.px(3); radius: height / 2
+                    width: task.active ? win.px(16) : win.px(6)
+                    color: task.active ? Qt.lighter(Sys.accent, 1.35) : Theme.winTextThird
+                    Behavior on width { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+                }
+            }
+        }
+    }
+
+    // ── Right: status, then the clock ──────────────────────────────
+    Row {
+        id: right
+        anchors { right: parent.right; rightMargin: win.px(4); verticalCenter: parent.verticalCenter }
+        spacing: win.px(2)
+
+        RailButton {
+            id: status
+            width: statusRow.implicitWidth + win.px(20)
+            onClicked: win.statusClicked(win.x + right.x + status.x + status.width, win.y + win.height)
+            onWheel: (steps) => {
+                if (Sys.volume < 0) return
+                Sys.setVolume(Sys.volume + steps * 2)
+                volumeFlash.restart()
+            }
+
+            Row {
+                id: statusRow
+                anchors.centerIn: parent
+                spacing: win.px(12)
+
+                Glyph { text: win.networkGlyph() }
+                Row {
+                    spacing: win.px(6)
+                    Glyph { text: win.volumeGlyph() }
+                    // Shown for a moment while the wheel turns it.
+                    Text {
+                        id: volumeText
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: opacity > 0
+                        opacity: volumeFlash.running ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+                        text: Sys.volume + "%"
+                        font.family: Theme.fontSans
+                        font.pixelSize: win.px(12)
+                        font.features: { "tnum": 1 }
+                        color: Theme.winTextSecond
+                        Timer { id: volumeFlash; interval: 1200 }
+                    }
+                }
+                Row {
+                    visible: Sys.batteryPresent
+                    spacing: win.px(6)
+                    Glyph { text: win.batteryGlyph() }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Sys.batteryPercent + "%"
+                        font.family: Theme.fontSans
+                        font.pixelSize: win.px(12)
+                        font.features: { "tnum": 1 }
+                        color: Theme.winTextSecond
+                    }
+                }
+            }
+        }
+
+        RailButton {
+            id: clock
+            width: clockRow.implicitWidth + win.px(20)
+            onClicked: win.clockClicked(win.x + right.x + clock.x + clock.width, win.y + win.height)
+            Row {
+                id: clockRow
+                anchors.centerIn: parent
+                spacing: win.px(8)
+                Text {
+                    id: dateText
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: Theme.fontSans
+                    font.pixelSize: win.px(12)
+                    color: Theme.winTextSecond
+                }
+                Text {
+                    id: timeText
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: Theme.fontSans
+                    font.pixelSize: win.px(12)
+                    font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                    color: Theme.winText
+                }
+            }
+            Timer {
+                interval: 1000; running: true; repeat: true; triggeredOnStart: true
+                onTriggered: {
+                    var d = new Date()
+                    dateText.text = d.toLocaleDateString(Qt.locale(), "ddd d MMM")
+                    timeText.text = d.toLocaleTimeString(Qt.locale(), "HH:mm")
+                }
+            }
+        }
+    }
+
+    // ── Glyphs (Segoe Fluent Icons) ────────────────────────────────
+    function networkGlyph() {
+        if (Sys.network === "ethernet") return ""
+        if (Sys.network !== "wifi") return ""
+        var s = Sys.wifiSignal
+        return s >= 75 ? "" : s >= 50 ? "" : s >= 25 ? "" : ""
+    }
+    function volumeGlyph() {
+        var v = Sys.volume
+        if (Sys.muted || v < 0) return ""
+        return v === 0 ? "" : v < 34 ? "" : v < 67 ? "" : ""
+    }
+    function batteryGlyph() {
+        var i = Math.max(0, Math.min(10, Math.round(Sys.batteryPercent / 10)))
+        if (Sys.charging || Sys.pluggedIn) return String.fromCharCode(i < 10 ? 0xE85A + i : 0xE83E)
+        return String.fromCharCode(i < 10 ? 0xE850 + i : 0xE83F)
+    }
+
+    component Glyph: Text {
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        font.family: Theme.fontIcons
+        font.pixelSize: win.px(16)
+        color: Theme.winText
+    }
+
+    // A Fluent "subtle" button: no fill at rest, a faint one on hover, a
+    // fainter one while pressed.
+    component RailButton: Item {
+        id: btn
+        signal clicked()
+        signal wheel(int steps)
+        readonly property bool down: area.pressed
+        height: win.px(32)
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        Rectangle {
+            anchors.fill: parent
+            radius: win.px(Theme.radiusControl)
+            color: area.pressed ? Theme.winPressed : area.containsMouse ? Theme.winHover : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+        }
+        MouseArea {
+            id: area
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: btn.clicked()
+            onWheel: (w) => btn.wheel(w.angleDelta.y > 0 ? 1 : w.angleDelta.y < 0 ? -1 : 0)
+        }
+    }
+}

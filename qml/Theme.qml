@@ -21,6 +21,21 @@ QtObject {
     readonly property int sizeCaption:     11
     readonly property int weightMedium:    600
 
+    // ── The rail and its popovers: Windows 11's dark palette ──────────
+    // tuck's shape, Windows' materials: the text and fill values are Fluent's
+    // dark-theme ones, so the rail sits with the system's own flyouts.
+    readonly property color winText:        "#ffffff"
+    readonly property color winTextSecond:  Qt.rgba(1, 1, 1, 0.786)
+    readonly property color winTextThird:   Qt.rgba(1, 1, 1, 0.544)
+    readonly property color winHover:       Qt.rgba(1, 1, 1, 0.0605)
+    readonly property color winPressed:     Qt.rgba(1, 1, 1, 0.0419)
+    readonly property color winDivider:     Qt.rgba(1, 1, 1, 0.0837)
+    readonly property string fontIcons:     "Segoe Fluent Icons"
+    readonly property string fontDisplay:   "Segoe UI Variable Display"
+    readonly property int railHeight:       40
+    readonly property int railGap:          8
+    readonly property int radiusControl:    4
+
     // Motion. Stash moves run on one long ease-out: it leaves at once and
     // spends the rest of its time settling (tuck's "tuckStash" curve).
     readonly property var  stashCurve:     [0.23, 1.0, 0.32, 1.0, 1.0, 1.0]
