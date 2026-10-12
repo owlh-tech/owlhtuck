@@ -6,8 +6,9 @@
 //
 // Copied from tuck (quickshell/services/StashGeometry.js). Windows changes:
 // `usable` reads a Win32 monitor (Backend.snapshot), the primary is the one
-// Windows calls primary, there is no top rail (the gutters run from the top
-// of the work area on every monitor), and the aimed swipes (aimY) are gone.
+// Windows calls primary, the rail reserves its strip from the work area like
+// the taskbar (so the gutters simply run from the top of the work area on
+// every monitor), and the aimed swipes (aimY) are gone.
 //
 // Everything is in Windows' physical virtual-screen coordinates. A zone is one
 // monitor's stash layout (see zonesFor); a record is one stashed window (see
@@ -56,7 +57,6 @@ function zonesFor(monitors, o) {
             id: m.id, name: m.name,
             mx: u.mx, my: u.my, mw: u.mw, mh: u.mh,
             uy: u.uy,
-            gl: GL, gr: GR,
             fl: u.ux + o.inset + GL,               // hairline edges
             fr: u.ux + u.uw - o.inset - GR,
             // Compact: where a tucked window's inner edge sits, leaving room
@@ -69,9 +69,7 @@ function zonesFor(monitors, o) {
             left:  { x0: u.ux + g.l,                           x1: u.ux + GL + 2 * o.inset - g.l },
             right: { x0: u.ux + u.uw - GR - 2 * o.inset + g.r, x1: u.ux + u.uw - g.r },
             y0: u.uy + g.t,
-            y1: u.uy + u.uh - g.b,
-            // A peeking window comes fully into the work area.
-            py0: u.uy + g.t
+            y1: u.uy + u.uh - g.b
         }
     }
     return { zones: zones, compact: compact, leftOn: l, rightOn: r, narrowFallback: fb, GL: GL, GR: GR }
@@ -174,8 +172,7 @@ function overStage(z, side, x, w) { return side === "left" ? x + w > z.fl : x < 
 // the gutter's inner edge by its own amount (0 to 18 % of the gutter width,
 // stable per window), so tucked windows don't line up on one rule.
 var tuckSpan = 0.18
-function tuckX(z, compact, side, addr, w) {
-    if (compact) return compactX(z, side, w)
+function tuckX(z, side, addr, w) {
     var sz = z[side]
     var off = Math.round(tuckSpan * (sz.x1 - sz.x0) * unitHash(addr, "tuck"))
     return side === "left" ? sz.x1 - off - w : sz.x0 + off
@@ -185,17 +182,16 @@ function tuckX(z, compact, side, addr, w) {
 //   rest, landing   where it was put
 //   tucked          behind the hairline if its rest reaches over the stage
 //                   (compact: the tuck line, which is its rest anyway)
-//   peek, held      slid in until none of it hangs off the screen, and
-//                   clear of the top rail; a stash near a corner comes in
-//                   diagonally
+//   peek, held      slid in until none of it hangs off the work area; a
+//                   stash near a corner comes in diagonally
 function place(rec, z, compact) {
     var r = rec.rest, side = rec.side, w = r.w, h = r.h
     var x = compact ? compactX(z, side, w) : r.x, y = r.y
     if (rec.pose === "tucked") {
-        if (!compact && overStage(z, side, x, w)) x = tuckX(z, false, side, rec.addr, w)
+        if (!compact && overStage(z, side, x, w)) x = tuckX(z, side, rec.addr, w)
     } else if (rec.pose === "peek" || rec.pose === "held") {
         x = side === "left" ? Math.max(x, z.left.x0) : Math.min(x, z.right.x1 - w)
-        y = h >= z.y1 - z.py0 ? z.py0 : Math.max(z.py0, Math.min(z.y1 - h, y))
+        y = h >= z.y1 - z.y0 ? z.y0 : Math.max(z.y0, Math.min(z.y1 - h, y))
     }
     return { x: Math.round(x), y: Math.round(y), w: w, h: h }
 }
