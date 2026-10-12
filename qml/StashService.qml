@@ -642,32 +642,38 @@ QtObject {
         _tidySoon()
     }
 
-    // The way back: the `pre` rect clamped to the stage, or filling the
-    // stage if it was maximized (or `fill`), with `pre` as its size before.
-    // With the mode off (or off the primary) that is a real maximize, with
-    // `pre` as its restored rect. `keep` ("min" | "max" | "hidden"):
-    // the window was just put in that state by its user or app; only its
+    // The way back for one stash (`c`: its window, if known): the `pre`
+    // rect clamped to the stage, centred on `drop` when it was dragged out
+    // (on the stage of the monitor it was dropped on), or filling the stage
+    // if it was maximized before or `fill` asks for it and it can be
+    // resized. On the primary's stage with the mode on that is a fill (`r`
+    // its size before); anywhere else a real maximize (`max`), with `r` as
+    // its restored rect. The ghost of an armed drag shows the same answer.
+    function _wayBack(rec, c, drop, fill) {
+        var z = (drop && Geo.zoneAt(zones, drop.x, drop.y)) || zones[rec.monitor] || zones[primaryId]
+        var pre = rec.pre || {}, r = pre.rect || rec.rest
+        if (drop) r = { x: drop.x - r.w / 2, y: drop.y - r.h / 2, w: r.w, h: r.h }
+        if (z) r = _clampStage(r, z)
+        var resizable = !!c && c.resizable
+        var big = !!pre.maximized || (!!fill && resizable)
+        var fills = big && enabled && resizable && !!z && z.id === primaryId
+        return { z: z, r: r, fill: fills, max: big && !fills }
+    }
+
+    // The ops for the way back. `keep` ("min" | "max" | "hidden"): the
+    // window was just put in that state by its user or app; only its
     // restored rect is set.
     function _unstashOps(st, addrs, drop, keep, fill) {
         var ops = []
         for (var i = 0; i < addrs.length; i++) {
             var a = addrs[i], rec = records[a]
             if (!rec) continue
-            var z = zones[rec.monitor] || zones[primaryId]
-            var pre = rec.pre || {}, r = pre.rect || rec.rest
-            if (drop) r = { x: drop.x - r.w / 2, y: drop.y - r.h / 2, w: r.w, h: r.h }
-            if (z) r = _clampStage(r, z)
-            var op = { hwnd: a, x: r.x, y: r.y, w: r.w, h: r.h }
-            if (keep) op.keep = keep
-            else {
-                op.show = true
-                if (fill || pre.maximized) {
-                    var c = st.byAddr[a]
-                    var fo = enabled && c && c.resizable && rec.monitor === primaryId ? _fillOp(a, r) : null
-                    if (fo) op = fo
-                    else op.maximize = true
-                }
-            }
+            var w = _wayBack(rec, st.byAddr[a], drop, fill)
+            var op = { hwnd: a, x: w.r.x, y: w.r.y, w: w.r.w, h: w.r.h }
+            var fo = !keep && w.fill ? _fillOp(a, w.r) : null
+            if (fo) op = fo
+            else if (keep) op.keep = keep
+            else { op.show = true; if (w.fill || w.max) op.maximize = true }
             ops.push(op)
         }
         return ops
@@ -691,10 +697,11 @@ QtObject {
 
     // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
     // The stash and the window on stage trade places: the stash takes the
-    // stage window's rect (filling the stage if it filled it or was
-    // maximized, or `fill`), the stage window
-    // takes the stash's spot (rest, size, depth). With several on stage it
-    // replaces the one in front; an empty stage just takes the stash.
+    // stage window's rect (filling the stage if that one filled it or was
+    // maximized, or `fill`; one that can't be resized keeps its size,
+    // centred there), and the stage window takes the stash's spot (rest,
+    // size, depth). With several on stage it replaces the one in front; an
+    // empty stage just takes the stash.
     function _swap(st, a, fill) {
         var S = st.byAddr[a], rec = records[a]
         var z = rec ? zones[rec.monitor] : null
@@ -716,9 +723,11 @@ QtObject {
             pre: { maximized: !!T.maximized || tf, rect: tr }, pose: "tucked"
         }
         if (!T.resizable) { nr.rest.w = T.size[0]; nr.rest.h = T.size[1] }
-        var big = !!T.maximized || tf || (!!fill && S.resizable)
-        var fo = big && S.resizable && rec.monitor === primaryId ? _fillOp(a, tr) : null
-        var ops = [fo || { hwnd: a, show: true, x: tr.x, y: tr.y, w: tr.w, h: tr.h, maximize: big }]
+        var big = S.resizable && (!!T.maximized || tf || !!fill)
+        var fo = big && rec.monitor === primaryId ? _fillOp(a, tr) : null
+        var to = S.resizable ? tr : _clampStage({ x: tr.x + (tr.w - S.size[0]) / 2, y: tr.y + (tr.h - S.size[1]) / 2,
+                                                  w: S.size[0], h: S.size[1] }, z)
+        var ops = [fo || { hwnd: a, show: true, x: to.x, y: to.y, w: to.w, h: to.h, maximize: big }]
         var next = Object.assign({}, records)
         delete next[a]
         next[t] = nr
@@ -959,7 +968,7 @@ QtObject {
         // where it will really land: its stash spot, or the stage once armed.
         if (rec && zone === "focus") {
             if (dragArmed && !wasArmed) crossings++
-            ghost = dragArmed ? _stageGhost(x, y) : _ghostAt(dragAddr, rec.side, hcx, hcy)
+            ghost = dragArmed ? _outGhost(rec, x, y) : _ghostAt(dragAddr, rec.side, hcx, hcy)
             return
         }
         if (!rec && prev !== "" && prev !== zone && stashy(prev) !== stashy(zone) && zone !== "none" && prev !== "none")
@@ -967,12 +976,12 @@ QtObject {
         ghost = stashy(zone) ? _ghostAt(dragAddr, zone, hcx, hcy) : null
     }
 
-    // Where an armed stash goes: it fills the stage it is dropped on.
-    function _stageGhost(x, y) {
-        var z = Geo.zoneAt(zones, x, y)
-        if (!z || !records[dragAddr]) return null
-        var r = _stage(z)
-        return { x: r.x, y: r.y, w: r.w, h: r.h, monitor: z.id, mx: z.mx, my: z.my }
+    // Where an armed stash goes if let go at x, y (see _unstash: it fills).
+    function _outGhost(rec, x, y) {
+        var w = _wayBack(rec, _st ? _st.byAddr[rec.addr] : null, { x: x, y: y }, true)
+        if (!w.z) return null
+        var r = w.fill ? _fillRect() : w.max ? _stage(w.z) : w.r
+        return { x: r.x, y: r.y, w: r.w, h: r.h, monitor: w.z.id, mx: w.z.mx, my: w.z.my }
     }
 
     // Where a dragged window would rest in `side` with its centre at cx/cy.
