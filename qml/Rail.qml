@@ -8,7 +8,7 @@ import QtQuick.Window
 // the hidden taskbar held that matters day to day:
 //   left    Start (Command Palette, or Windows' Start: setting `startButton`)
 //   middle  every open window, in the order they opened; a click puts one on
-//           the stage, maximized, whether it was stashed, minimized or behind
+//           the stage, filling it, whether it was stashed, minimized or behind
 //   right   network, sound and battery (opens the status panel; the wheel
 //           sets the volume), then the date and time (opens the calendar)
 Window {
@@ -85,8 +85,10 @@ Window {
 
     // ── Middle: the open windows ───────────────────────────────────
     // A window's place in the row is kept from when it first showed up, so
-    // focusing one doesn't shuffle them. Rebuilt only when the set changes.
-    property var taskAddrs: []
+    // focusing one doesn't shuffle them. Only windows that came or went are
+    // added or removed, so the other buttons (and their icons) stay as they
+    // are.
+    ListModel { id: taskModel }
     property var taskInfo: ({})
     property string activeAddr: ""
 
@@ -99,13 +101,17 @@ Window {
             info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized }
             fresh.push(c.addr)
         }
-        var order = taskAddrs.filter(function(a) { return info[a] !== undefined })
+        var kept = {}
+        for (var k = taskModel.count - 1; k >= 0; k--) {
+            var a = taskModel.get(k).addr
+            if (info[a] === undefined) taskModel.remove(k)
+            else kept[a] = true
+        }
         // New windows come in on top of the z-order; walk it bottom up so
         // several at once (a fresh start) keep their stacking as their order.
-        for (var j = fresh.length - 1; j >= 0; j--) if (order.indexOf(fresh[j]) < 0) order.push(fresh[j])
+        for (var j = fresh.length - 1; j >= 0; j--) if (!kept[fresh[j]]) taskModel.append({ addr: fresh[j] })
         taskInfo = info
         activeAddr = snap.active
-        if (order.join() !== taskAddrs.join()) taskAddrs = order
     }
     onVisibleChanged: refreshTasks()
     Connections {
@@ -117,8 +123,8 @@ Window {
         id: tasks
         readonly property int lo: start.x + start.width + win.px(12)
         readonly property int hi: right.x - win.px(12)
-        readonly property int slot: win.taskAddrs.length
-            ? Math.max(win.px(24), Math.min(win.px(40), Math.floor((hi - lo + spacing) / win.taskAddrs.length) - spacing))
+        readonly property int slot: taskModel.count
+            ? Math.max(win.px(24), Math.min(win.px(40), Math.floor((hi - lo + spacing) / taskModel.count) - spacing))
             : 0
         spacing: win.px(2)
         anchors.verticalCenter: parent.verticalCenter
@@ -126,14 +132,14 @@ Window {
         clip: width > hi - lo
 
         Repeater {
-            model: win.taskAddrs
+            model: taskModel
             RailButton {
                 id: task
-                required property string modelData
-                readonly property var info: win.taskInfo[modelData] || ({})
-                readonly property bool active: win.activeAddr === modelData
+                required property string addr
+                readonly property var info: win.taskInfo[addr] || ({})
+                readonly property bool active: win.activeAddr === addr
                 width: tasks.slot
-                onClicked: service.present(modelData)
+                onClicked: service.present(addr)
 
                 // At its own size, one image pixel to a screen pixel. Asked
                 // again a moment after the window shows up (some set their
@@ -151,7 +157,11 @@ Window {
                     anchors.verticalCenterOffset: -win.px(1)
                     width: win.iconSize; height: width
                     sourceSize: Qt.size(width, height)
-                    source: "image://appicon/" + task.modelData + "/" + (task.info.exe || "") + "/" + task.asks
+                    source: "image://appicon/" + task.addr + "/" + (task.info.exe || "") + "/" + task.asks
+                    // Read off the UI thread (AppIcons); a fresh ask keeps
+                    // showing the icon it has until the new one is in.
+                    asynchronous: true
+                    retainWhileLoading: true
                     smooth: true
                     scale: task.down ? 0.86 : 1
                     Behavior on scale { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
@@ -159,7 +169,7 @@ Window {
                 // No icon to be had: the program's initial.
                 Text {
                     anchors.centerIn: icon
-                    visible: icon.status !== Image.Ready
+                    visible: icon.status === Image.Error || icon.status === Image.Null
                     text: (task.info.app || task.info.exe || "?").charAt(0).toUpperCase()
                     font.family: Theme.fontDisplay
                     font.pixelSize: win.px(14)
