@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QTimer>
 #include <QVariant>
+#include <atomic>
 #include <memory>
 
 class QSystemTrayIcon;
@@ -129,6 +130,7 @@ private:
     QVariantList m_monitors;
     QTimer m_displayT;
     QTimer m_windowsT;
+    std::atomic<bool> m_windowsDue{ false };   // a windowsChanged is on its way
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_enableAct = nullptr;
     bool m_taskbarHidden = false;

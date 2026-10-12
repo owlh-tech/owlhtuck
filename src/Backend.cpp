@@ -88,11 +88,17 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.minimized = [=](HWND h) { post([=] { emit minimized(H(h)); }); };
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
     ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };
-    // At most one windowsChanged per beat, however busy the event stream.
+    // At most one windowsChanged per beat, however busy the event stream;
+    // the flag keeps the hook thread from posting once per event meanwhile.
     m_windowsT.setSingleShot(true);
     m_windowsT.setInterval(120);
-    connect(&m_windowsT, &QTimer::timeout, this, &Backend::windowsChanged);
-    ev.windows = [=] { post([=] { if (!m_windowsT.isActive()) m_windowsT.start(); }); };
+    connect(&m_windowsT, &QTimer::timeout, this, [this] {
+        m_windowsDue = false;
+        emit windowsChanged();
+    });
+    ev.windows = [=] {
+        if (!m_windowsDue.exchange(true)) post([=] { m_windowsT.start(); });
+    };
     ev.fullscreen = [=](const QString &m) { post([=] { emit fullscreen(m); }); };
     // Quick Settings opened while the taskbar is hidden comes up without
     // focus, and a flyout without focus never closes on a click elsewhere.
