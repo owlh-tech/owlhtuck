@@ -10,7 +10,7 @@ import QtQuick
 //   monitor  the monitor whose zone it lives in (device name); set when it is
 //            stashed or dropped, never inferred from where the window hangs
 //   rest     where it was put (StashGeometry.place turns it into a position)
-//   z        canonical depth, arrival order, for the compact restack
+//   z        arrival order: in front among stashes of the same size
 //   exe      its process, so a restart only re-adopts the same app's window
 //   unit     the gutter unit its size was set against, so a relayout scales it
 //   pre      how it was before it was stashed, for the way back

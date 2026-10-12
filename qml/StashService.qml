@@ -305,11 +305,11 @@ QtObject {
     // The diff: every record's place against where its window is in the
     // snapshot, sent as one batch. `changed` (addr -> previous pose): a
     // window that just came out is raised without activation, one that
-    // tucked goes behind the stage; on a compact screen, once nothing is out
-    // the canonical depth order comes back, so hovering around never
-    // reshuffles which spines show.
+    // tucked goes behind the stage; once nothing is out the stash's depth
+    // order comes back (see _frontOrder), so a small window never stays
+    // buried behind a bigger one and hovering around never reshuffles which
+    // spines show.
     function _emit(st, ops, changed) {
-        var wasOut = false
         for (var a in records) {
             var rec = records[a], c = st.byAddr[a]
             var z = c ? zones[rec.monitor] : null
@@ -327,12 +327,11 @@ QtObject {
                 var nowOut = _isOut(rec.pose), before = _isOut(changed[a])
                 if (nowOut && !before) { op.z = "top"; any = true }
                 else if (rec.pose === "tucked") { op.z = "bottom"; any = true }
-                if (before && !nowOut) wasOut = true
             }
             if (any) ops.push(op)
         }
         if (changed && Object.keys(changed).length) {
-            if (wasOut && compact && !_anyOut()) ops = ops.concat(_restackOps(st))
+            if (!_anyOut() && !dragging) ops = ops.concat(_restackOps(st))
             _tidySoon()
         }
         _send(ops)
@@ -516,6 +515,9 @@ QtObject {
             fops.push({ hwnd: k, x: F.x, y: F.y, w: F.w, h: F.h })
             fl.at = F
         }
+        // And the stash in its depth order, which a restart or a new layout
+        // may have lost.
+        if (!_anyOut() && !dragging) fops = fops.concat(_restackOps(st))
         _emit(st, fops, _model.dispatch({ type: "zonesChanged" }))
         _model.touched()
         _tidySoon()
@@ -821,14 +823,15 @@ QtObject {
 
     function _tidy(st, mover) {
         if (!enabled || !compact) { if (spines.length) spines = []; return }
-        var groups = {}, list = []
+        var groups = {}, list = [], front = _frontOrder(Object.keys(records)), depth = {}
+        for (var i = 0; i < front.length; i++) depth[front[i]] = front.length - i
         for (var a in records) {
             var r = records[a], c = st.byAddr[a]
             var z = c ? zones[r.monitor] : null
             if (!z || c.cloaked) continue
             var g = r.monitor + ":" + r.side
             if (!groups[g]) { groups[g] = { z: z, side: r.side, list: [] }; list.push(groups[g]) }
-            groups[g].list.push({ addr: a, depth: r.z || 0, y: r.rest.y, h: r.rest.h, name: _appName(c), title: c.title || "" })
+            groups[g].list.push({ addr: a, depth: depth[a], y: r.rest.y, h: r.rest.h, name: _appName(c), title: c.title || "" })
         }
         var res = Geo.tidy(list, mover, spineMinSpan, spineMinGlyph)
         spines = res.spines
@@ -837,13 +840,22 @@ QtObject {
         if (any) { _model.touched(); _emit(st, [], null) }
     }
 
-    // The canonical depth order (arrival, `rec.z`), kept behind the stage:
-    // each goes to the bottom in turn, newest first, so the newest ends on top.
+    // The stash's depth order, front first: the smallest, so no window
+    // disappears behind a bigger one; equal sizes by arrival (`rec.z`),
+    // newest in front. Keyboard focus doesn't count: a stash keeps it after
+    // it tucks, and one in use is out, so already in front.
+    function _frontOrder(addrs) {
+        function area(k) { var r = records[k].rest; return r.w * r.h }
+        return addrs.slice().sort(function(p, q) {
+            return area(p) - area(q) || (records[q].z || 0) - (records[p].z || 0)
+        })
+    }
+    // That order, kept behind the stage: each goes to the bottom in turn,
+    // front first, so the front one ends on top.
     function _restackOps(st) {
         var list = []
         for (var k in records) if (st.byAddr[k] && !_underFullscreen(k)) list.push(k)
-        list.sort(function(p, q) { return (records[q].z || 0) - (records[p].z || 0) })
-        return list.map(function(k) { return { hwnd: k, z: "bottom" } })
+        return _frontOrder(list).map(function(k) { return { hwnd: k, z: "bottom" } })
     }
 
     // ── Drops ─────────────────────────────────────────────────────
