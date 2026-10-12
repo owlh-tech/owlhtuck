@@ -3,7 +3,6 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
-#include <QStandardPaths>
 #include <io.h>
 #include <windows.h>
 
@@ -47,14 +46,20 @@ bool Store::write(const QString &name, const QVariant &value)
     QString tmp = path(name + ".tmp");
     QFile f(tmp);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    f.write(bytes);
-    f.flush();
+    bool whole = f.write(bytes) == bytes.size() && f.flush();
     FlushFileBuffers(HANDLE(_get_osfhandle(f.handle())));
     f.close();
+    // A short write (a full disk) never replaces the good file, and only a
+    // write that landed counts as what the file now holds.
+    if (!whole || !MoveFileExW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(tmp).utf16()),
+                               reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path(name)).utf16()),
+                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        QFile::remove(tmp);
+        qWarning("[store] could not write %s", qPrintable(name));
+        return false;
+    }
     m_last.insert(name, bytes);
-    return MoveFileExW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(tmp).utf16()),
-                       reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path(name)).utf16()),
-                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    return true;
 }
 
 void Store::remove(const QString &name)
