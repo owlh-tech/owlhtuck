@@ -7,11 +7,41 @@
 #include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <netlistmgr.h>
+#include <ocidl.h>
 #include <wlanapi.h>
 #include <initguid.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <utility>
+
+// Windows calls back on its own threads (Core Audio, WLAN, the radios, the
+// power mode, the brightness worker). Every callback reaches Status through
+// this, on the Qt thread, and none does once Status is going: the sources
+// are torn down in ~Status, but one already under way when that happens
+// would otherwise land on a deleted object.
+class Status::Mailbox
+{
+public:
+    explicit Mailbox(Status *s) : m_status(s) {}
+
+    template<class F> void post(F f)
+    {
+        std::lock_guard g(m_lock);
+        if (Status *s = m_status)
+            QMetaObject::invokeMethod(s, [s, f = std::move(f)] { f(s); }, Qt::QueuedConnection);
+    }
+    void close()
+    {
+        std::lock_guard g(m_lock);
+        m_status = nullptr;
+    }
+
+private:
+    std::mutex m_lock;
+    Status *m_status;
+};
 
 namespace {
 
@@ -34,6 +64,11 @@ struct DECLSPEC_UUID("f8679f50-850a-41cf-9c72-430f290290c8") IPolicyConfig : pub
 };
 constexpr GUID kPolicyConfigClient = { 0x870af99c, 0x171d, 0x4f9e, { 0xaf, 0x0d, 0xe6, 0x3d, 0xf4, 0x0c, 0x2b, 0xc9 } };
 
+// Tags our own volume and mute changes, so their echo from Core Audio is
+// not mistaken for news (it would arrive after the next wheel step and set
+// the level back by one).
+constexpr GUID kOwnChange = { 0x2f1c7a3e, 0x5b4d, 0x4c61, { 0x9a, 0x2e, 0x74, 0x0b, 0x1d, 0x8e, 0x63, 0xc5 } };
+
 // The power mode slider's overlays, set through powrprof's undocumented
 // (but what Settings itself calls) overlay functions.
 constexpr GUID kEfficiency  = { 0x961cc777, 0x2547, 0x4f9d, { 0x81, 0x74, 0x7d, 0x86, 0x18, 0x1b, 0x8a, 0x7a } };
@@ -41,6 +76,12 @@ constexpr GUID kBalanced    = {};
 constexpr GUID kPerformance = { 0xded574b5, 0x45a0, 0x4f42, { 0x87, 0x37, 0x46, 0x34, 0x5c, 0x09, 0xc2, 0x38 } };
 using GetOverlay = DWORD(WINAPI *)(GUID *);
 using SetOverlay = DWORD(WINAPI *)(GUID);
+// Documented, but newer than the SDK level Qt builds against, so looked up
+// like the overlay functions.
+using PowerModeCallback = void(WINAPI *)(int mode, void *context);
+using RegisterPowerMode = HRESULT(WINAPI *)(ULONG version, PowerModeCallback cb, void *context, void **handle);
+using UnregisterPowerMode = HRESULT(WINAPI *)(void *handle);
+constexpr ULONG kEffectivePowerModeV2 = 2;
 
 FARPROC powrprof(const char *name)
 {
@@ -51,6 +92,18 @@ FARPROC powrprof(const char *name)
 QString escapeXml(QString s)
 {
     return s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;");
+}
+
+// An SSID is up to 32 bytes, not text; shown as UTF-8, but a profile names
+// it by its bytes.
+QByteArray ssidBytes(const DOT11_SSID &s)
+{
+    return QByteArray(reinterpret_cast<const char *>(s.ucSSID), int(std::min<ULONG>(s.uSSIDLength, DOT11_SSID_MAX_LENGTH)));
+}
+
+QString ssidText(const DOT11_SSID &s)
+{
+    return QString::fromUtf8(ssidBytes(s));
 }
 
 // The first wireless interface.
@@ -64,22 +117,34 @@ bool firstInterface(HANDLE wlan, GUID *out)
     return ok;
 }
 
-} // namespace
-
-// Core Audio calls back on its own threads; everything is handed to the Qt
-// thread before Status is touched.
-class VolumeEvents : public IAudioEndpointVolumeCallback, public IMMNotificationClient
+// A COM object's reference count, for the two sinks below.
+template<class Self> class RefCounted
 {
 public:
-    explicit VolumeEvents(Status *s) : m_status(s) {}
-
-    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&m_ref); }
-    ULONG STDMETHODCALLTYPE Release() override
+    ULONG STDMETHODCALLTYPE AddRef() { return InterlockedIncrement(&m_ref); }
+    ULONG STDMETHODCALLTYPE Release()
     {
         ULONG r = InterlockedDecrement(&m_ref);
-        if (!r) delete this;
+        if (!r) delete static_cast<Self *>(this);
         return r;
     }
+
+private:
+    LONG m_ref = 1;
+};
+
+} // namespace
+
+// Core Audio's callbacks: the default device's volume, and the set of
+// playback devices.
+class VolumeEvents : public IAudioEndpointVolumeCallback, public IMMNotificationClient, public RefCounted<VolumeEvents>
+{
+public:
+    explicit VolumeEvents(std::shared_ptr<Status::Mailbox> mail) : m_mail(std::move(mail)) {}
+    virtual ~VolumeEvents() = default;
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return RefCounted::AddRef(); }
+    ULONG STDMETHODCALLTYPE Release() override { return RefCounted::Release(); }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override
     {
         if (iid == __uuidof(IUnknown) || iid == __uuidof(IAudioEndpointVolumeCallback))
@@ -93,90 +158,167 @@ public:
 
     HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA d) override
     {
+        if (d->guidEventContext == kOwnChange) return S_OK;
         int v = int(std::lround(d->fMasterVolume * 100));
         bool m = d->bMuted;
-        Status *s = m_status;
-        QMetaObject::invokeMethod(s, [s, v, m] {
+        m_mail->post([v, m](Status *s) {
             if (s->m_volume == v && s->m_muted == m) return;
             s->m_volume = v; s->m_muted = m;
-            emit s->changed();
-        }, Qt::QueuedConnection);
+            emit s->volumeChanged();
+        });
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override
     {
-        if (flow == eRender && role == eConsole) {
-            Status *s = m_status;
-            QMetaObject::invokeMethod(s, [s] { s->bindAudio(); s->refreshOutputs(); }, Qt::QueuedConnection);
-        }
+        if (flow == eRender && role == eConsole)
+            m_mail->post([](Status *s) { s->bindAudio(); s->m_outputsTimer.start(); });
         return S_OK;
     }
+    // A device plugged in or out comes as a burst of these (and for
+    // microphones too); the list is read once it settles.
     HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR, DWORD) override { outputs(); return S_OK; }
     HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { outputs(); return S_OK; }
     HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override { outputs(); return S_OK; }
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 
 private:
-    void outputs()
-    {
-        Status *s = m_status;
-        QMetaObject::invokeMethod(s, [s] { s->refreshOutputs(); }, Qt::QueuedConnection);
-    }
+    void outputs() { m_mail->post([](Status *s) { s->m_outputsTimer.start(); }); }
 
-    LONG m_ref = 1;
-    Status *m_status;
+    std::shared_ptr<Status::Mailbox> m_mail;
 };
 
-Status::Status(QObject *parent) : QObject(parent)
+// The Network List Manager's word that internet connectivity came or went
+// (a cable, a VPN, a captive portal let through).
+class NetworkEvents : public INetworkListManagerEvents, public RefCounted<NetworkEvents>
 {
-    m_events = new VolumeEvents(this);
+public:
+    explicit NetworkEvents(std::shared_ptr<Status::Mailbox> mail) : m_mail(std::move(mail)) {}
+    virtual ~NetworkEvents() = default;
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return RefCounted::AddRef(); }
+    ULONG STDMETHODCALLTYPE Release() override { return RefCounted::Release(); }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override
+    {
+        if (iid == __uuidof(IUnknown) || iid == __uuidof(INetworkListManagerEvents)) {
+            *out = static_cast<INetworkListManagerEvents *>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    HRESULT STDMETHODCALLTYPE ConnectivityChanged(NLM_CONNECTIVITY) override
+    {
+        m_mail->post([](Status *s) { s->networkLater(false); });
+        return S_OK;
+    }
+
+private:
+    std::shared_ptr<Status::Mailbox> m_mail;
+};
+
+Status::Status(QObject *parent) : QObject(parent), m_mail(std::make_shared<Mailbox>(this))
+{
+    m_outputsTimer.setSingleShot(true);
+    m_outputsTimer.setInterval(150);
+    connect(&m_outputsTimer, &QTimer::timeout, this, &Status::refreshOutputs);
+    // WLAN reports a join or a scan as a run of notifications; they are
+    // read once the run is over.
+    m_netTimer.setSingleShot(true);
+    m_netTimer.setInterval(200);
+    connect(&m_netTimer, &QTimer::timeout, this, [this] {
+        refreshNetwork();
+        if (std::exchange(m_netListDirty, false)) refreshNetworks();
+    });
+
+    m_events = new VolumeEvents(m_mail);
     if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&m_enum)))) {
         m_enum->RegisterEndpointNotificationCallback(m_events);
         bindAudio();
         refreshOutputs();
     }
+
     HANDLE wlan = nullptr;
     DWORD ver = 0;
     if (WlanOpenHandle(2, nullptr, &ver, &wlan) == ERROR_SUCCESS) {
         m_wlan = wlan;
-        WlanRegisterNotification(wlan, WLAN_NOTIFICATION_SOURCE_ACM, TRUE,
-                                 reinterpret_cast<WLAN_NOTIFICATION_CALLBACK>(&Status::wlanCallback), this, nullptr, nullptr);
+        WlanRegisterNotification(wlan, WLAN_NOTIFICATION_SOURCE_ACM | WLAN_NOTIFICATION_SOURCE_MSM, TRUE,
+                                 reinterpret_cast<WLAN_NOTIFICATION_CALLBACK>(&Status::wlanCallback), m_mail.get(),
+                                 nullptr, nullptr);
+    }
+    if (SUCCEEDED(CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&m_nlm)))) {
+        IConnectionPointContainer *points = nullptr;
+        if (SUCCEEDED(m_nlm->QueryInterface(IID_PPV_ARGS(&points)))) {
+            if (SUCCEEDED(points->FindConnectionPoint(__uuidof(INetworkListManagerEvents), &m_nlmPoint))) {
+                m_nlmEvents = new NetworkEvents(m_mail);
+                if (FAILED(m_nlmPoint->Advise(m_nlmEvents, &m_nlmCookie))) {
+                    m_nlmPoint->Release();
+                    m_nlmPoint = nullptr;
+                }
+            }
+            points->Release();
+        }
     }
 
-    m_radios = std::make_unique<Radios>([this](Radios::State st) {
-        QMetaObject::invokeMethod(this, [this, st] {
-            if (st.wifi == m_wifiRadio && st.bluetooth == m_bluetooth) return;
-            m_wifiRadio = st.wifi; m_bluetooth = st.bluetooth;
-            emit changed();
-            refreshNetwork();
-        }, Qt::QueuedConnection);
+    // The effective power mode moves with the slider (ours or Settings'),
+    // the power source and battery saver. The context is a reference of its
+    // own that is never given back: a callback may still be under way when
+    // unregistering returns, and it is a few bytes, once.
+    if (auto reg = reinterpret_cast<RegisterPowerMode>(powrprof("PowerRegisterForEffectivePowerModeNotifications"))) {
+        auto *keep = new std::shared_ptr<Mailbox>(m_mail);
+        PowerModeCallback cb = [](int, void *context) {
+            (*static_cast<std::shared_ptr<Mailbox> *>(context))->post([](Status *s) { s->refreshPowerMode(); });
+        };
+        if (FAILED(reg(kEffectivePowerModeV2, cb, keep, &m_powerModeNotify))) {
+            m_powerModeNotify = nullptr;
+            delete keep;
+        }
+    }
+
+    m_radios = std::make_unique<Radios>([mail = m_mail](Radios::State st) {
+        mail->post([st](Status *s) {
+            if (st.wifi == s->m_wifiRadio && st.bluetooth == s->m_bluetooth) return;
+            s->m_wifiRadio = st.wifi; s->m_bluetooth = st.bluetooth;
+            emit s->radiosChanged();
+            s->networkLater(true);   // off: no networks; on: the first scan's
+        });
     });
-    m_bright = std::make_unique<Brightness>([this](int v) {
-        QMetaObject::invokeMethod(this, [this, v] {
-            if (v == m_brightness) return;
-            m_brightness = v;
-            emit changed();
-        }, Qt::QueuedConnection);
+    m_bright = std::make_unique<Brightness>([mail = m_mail](int v) {
+        mail->post([v](Status *s) {
+            if (v == s->m_brightness) return;
+            s->m_brightness = v;
+            emit s->brightnessChanged();
+        });
     });
 
     refreshPower();
     refreshPowerMode();
     refreshTheme();
     refreshNetwork();
-    m_netTimer.setInterval(4000);
-    connect(&m_netTimer, &QTimer::timeout, this, &Status::refreshNetwork);
-    // The battery has its own notification (AppBars); this catches any it misses.
-    connect(&m_netTimer, &QTimer::timeout, this, &Status::refreshPower);
-    m_netTimer.start();
+    // Signal strength and connectivity all come as events; this only puts
+    // right whatever one of them missed.
+    m_netPoll.setInterval(30000);
+    connect(&m_netPoll, &QTimer::timeout, this, &Status::refreshNetwork);
+    m_netPoll.start();
 }
 
 Status::~Status()
 {
+    m_mail->close();
     // Closing the handle waits out a callback in flight.
     if (m_wlan) WlanCloseHandle(m_wlan, nullptr);
+    if (m_powerModeNotify)
+        if (auto unreg = reinterpret_cast<UnregisterPowerMode>(powrprof("PowerUnregisterFromEffectivePowerModeNotifications")))
+            unreg(m_powerModeNotify);
     m_radios.reset();
     m_bright.reset();
+    if (m_nlmPoint) {
+        m_nlmPoint->Unadvise(m_nlmCookie);
+        m_nlmPoint->Release();
+    }
+    if (m_nlmEvents) m_nlmEvents->Release();
+    if (m_nlm) m_nlm->Release();
     releaseAudio();
     if (m_enum) {
         m_enum->UnregisterEndpointNotificationCallback(m_events);
@@ -187,6 +329,7 @@ Status::~Status()
 
 void Status::refreshPanel()
 {
+    refreshPower();         // the time left moves without a notification
     refreshPowerMode();
     m_bright->refresh();
     refreshNetwork();
@@ -210,7 +353,8 @@ void Status::bindAudio()
     releaseAudio();
     IMMDevice *dev = nullptr;
     if (m_enum && SUCCEEDED(m_enum->GetDefaultAudioEndpoint(eRender, eConsole, &dev))) {
-        dev->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(&m_vol));
+        if (FAILED(dev->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, reinterpret_cast<void **>(&m_vol))))
+            m_vol = nullptr;
         dev->Release();
     }
     if (m_vol) m_vol->RegisterControlChangeNotify(m_events);
@@ -229,20 +373,29 @@ void Status::readVolume()
     if (vol == m_volume && bool(m) == m_muted) return;
     m_volume = vol;
     m_muted = m;
-    emit changed();
+    emit volumeChanged();
 }
 
+// Both take effect here at once rather than when Core Audio's echo comes
+// back, so wheel steps in quick succession each build on the last.
 void Status::setVolume(int percent)
 {
     if (!m_vol) return;
     percent = std::clamp(percent, 0, 100);
-    m_vol->SetMasterVolumeLevelScalar(percent / 100.0f, nullptr);
-    if (m_muted && percent > 0) m_vol->SetMute(FALSE, nullptr);
+    if (FAILED(m_vol->SetMasterVolumeLevelScalar(percent / 100.0f, &kOwnChange))) return;
+    bool muted = m_muted;
+    if (muted && percent > 0 && SUCCEEDED(m_vol->SetMute(FALSE, &kOwnChange))) muted = false;
+    if (percent == m_volume && muted == m_muted) return;
+    m_volume = percent;
+    m_muted = muted;
+    emit volumeChanged();
 }
 
 void Status::toggleMute()
 {
-    if (m_vol) m_vol->SetMute(!m_muted, nullptr);
+    if (!m_vol || FAILED(m_vol->SetMute(!m_muted, &kOwnChange))) return;
+    m_muted = !m_muted;
+    emit volumeChanged();
 }
 
 void Status::refreshOutputs()
@@ -280,7 +433,7 @@ void Status::refreshOutputs()
     }
     if (out == m_outputs) return;
     m_outputs = out;
-    emit changed();
+    emit outputsChanged();
 }
 
 void Status::setOutput(const QString &id)
@@ -307,17 +460,18 @@ void Status::refreshPower()
 {
     SYSTEM_POWER_STATUS p{};
     if (!GetSystemPowerStatus(&p)) return;
-    bool present = !(p.BatteryFlag & 128) && p.BatteryFlag != 255;
+    bool present = !(p.BatteryFlag & BATTERY_FLAG_NO_BATTERY) && p.BatteryFlag != BATTERY_FLAG_UNKNOWN;
     int pct = p.BatteryLifePercent <= 100 ? p.BatteryLifePercent : -1;
     int minutes = p.BatteryLifeTime != DWORD(-1) ? int(p.BatteryLifeTime / 60) : -1;
-    bool plugged = p.ACLineStatus == 1, charging = (p.BatteryFlag & 8) != 0;
+    bool plugged = p.ACLineStatus == AC_LINE_ONLINE, charging = (p.BatteryFlag & BATTERY_FLAG_CHARGING) != 0;
     if (present == m_batteryPresent && pct == m_batteryPercent && minutes == m_batteryMinutes
         && plugged == m_pluggedIn && charging == m_charging)
         return;
     m_batteryPresent = present; m_batteryPercent = pct; m_batteryMinutes = minutes;
+    bool source = plugged != m_pluggedIn;
     m_pluggedIn = plugged; m_charging = charging;
-    emit changed();
-    refreshPowerMode();   // each power source keeps its own mode
+    emit powerChanged();
+    if (source) refreshPowerMode();   // each power source keeps its own mode
 }
 
 void Status::refreshPowerMode()
@@ -328,7 +482,7 @@ void Status::refreshPowerMode()
         mode = g == kEfficiency ? "efficiency" : g == kPerformance ? "performance" : g == kBalanced ? "balanced" : "";
     if (mode == m_powerMode) return;
     m_powerMode = mode;
-    emit changed();
+    emit powerModeChanged();
 }
 
 void Status::setPowerMode(const QString &mode)
@@ -352,7 +506,7 @@ void Status::refreshTheme()
     if (accent == m_accent && t == m_transparency) return;
     m_accent = accent;
     m_transparency = t;
-    emit changed();
+    emit themeChanged();
 }
 
 // ── Radios ─────────────────────────────────────────────────────────────
@@ -371,6 +525,12 @@ void Status::setBluetooth(bool on)
 // A connected Wi-Fi interface wins (its name and signal); otherwise any
 // internet connection reads as wired.
 
+void Status::networkLater(bool list)
+{
+    m_netListDirty = m_netListDirty || list;
+    if (!m_netTimer.isActive()) m_netTimer.start();
+}
+
 void Status::refreshNetwork()
 {
     QString kind = "none", ssid;
@@ -385,8 +545,7 @@ void Status::refreshNetwork()
                 WLAN_CONNECTION_ATTRIBUTES *a = nullptr;
                 if (WlanQueryInterface(m_wlan, &info.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr,
                                        &n, reinterpret_cast<void **>(&a), nullptr) == ERROR_SUCCESS) {
-                    const auto &s = a->wlanAssociationAttributes.dot11Ssid;
-                    ssid = QString::fromUtf8(reinterpret_cast<const char *>(s.ucSSID), int(s.uSSIDLength));
+                    ssid = ssidText(a->wlanAssociationAttributes.dot11Ssid);
                     signal = int(a->wlanAssociationAttributes.wlanSignalQuality);
                     kind = "wifi";
                     WlanFreeMemory(a);
@@ -395,19 +554,13 @@ void Status::refreshNetwork()
             WlanFreeMemory(list);
         }
     }
-    if (kind == "none") {
-        INetworkListManager *nlm = nullptr;
-        if (SUCCEEDED(CoCreateInstance(CLSID_NetworkListManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&nlm)))) {
-            NLM_CONNECTIVITY c = NLM_CONNECTIVITY_DISCONNECTED;
-            if (SUCCEEDED(nlm->GetConnectivity(&c))
-                && (c & (NLM_CONNECTIVITY_IPV4_INTERNET | NLM_CONNECTIVITY_IPV6_INTERNET)))
-                kind = "ethernet";
-            nlm->Release();
-        }
-    }
+    NLM_CONNECTIVITY c = NLM_CONNECTIVITY_DISCONNECTED;
+    if (kind == "none" && m_nlm && SUCCEEDED(m_nlm->GetConnectivity(&c))
+        && (c & (NLM_CONNECTIVITY_IPV4_INTERNET | NLM_CONNECTIVITY_IPV6_INTERNET)))
+        kind = "ethernet";
     if (kind == m_network && ssid == m_ssid && signal == m_wifiSignal) return;
     m_network = kind; m_ssid = ssid; m_wifiSignal = signal;
-    emit changed();
+    emit networkChanged();
 }
 
 // The networks in range, one row per name: the best signal of its access
@@ -425,7 +578,7 @@ void Status::refreshNetworks()
         for (DWORD i = 0; i < list->dwNumberOfItems; ++i) {
             const auto &n = list->Network[i];
             if (!n.dot11Ssid.uSSIDLength || n.dot11BssType != dot11_BSS_type_infrastructure) continue;
-            QString ssid = QString::fromUtf8(reinterpret_cast<const char *>(n.dot11Ssid.ucSSID), int(n.dot11Ssid.uSSIDLength));
+            QString ssid = ssidText(n.dot11Ssid);
             auto it = std::find_if(rows.begin(), rows.end(), [&](const Row &r) { return r.ssid == ssid; });
             if (it == rows.end()) { rows.append(Row{ ssid }); it = rows.end() - 1; }
             Net &net = nets[ssid];
@@ -436,6 +589,7 @@ void Status::refreshNetworks()
                 it->known = true;
                 net.profile = QString::fromWCharArray(n.strProfileName);
             }
+            net.raw = ssidBytes(n.dot11Ssid);
             net.secure = n.bSecurityEnabled;
             net.auth = n.dot11DefaultAuthAlgorithm;
             net.cipher = n.dot11DefaultCipherAlgorithm;
@@ -454,7 +608,7 @@ void Status::refreshNetworks()
     m_nets = nets;
     if (out == m_networks) return;
     m_networks = out;
-    emit changed();
+    emit networksChanged();
 }
 
 void Status::connectWifi(const QString &ssid, const QString &password)
@@ -486,7 +640,7 @@ void Status::connectWifi(const QString &ssid, const QString &password)
             "<MSM><security><authEncryption><authentication>%3</authentication><encryption>%4</encryption>"
             "<useOneX>false</useOneX></authEncryption>%5</security></MSM>"
             "</WLANProfile>")
-            .arg(escapeXml(ssid), QString::fromLatin1(ssid.toUtf8().toHex().toUpper()), auth, cipher, key);
+            .arg(escapeXml(ssid), QString::fromLatin1(net.raw.toHex().toUpper()), auth, cipher, key);
         DWORD reason = 0;
         if (WlanSetProfile(m_wlan, &itf, 0, reinterpret_cast<const wchar_t *>(xml.utf16()), nullptr, TRUE, nullptr,
                            &reason) != ERROR_SUCCESS) {
@@ -501,9 +655,9 @@ void Status::connectWifi(const QString &ssid, const QString &password)
     p.strProfile = reinterpret_cast<const wchar_t *>(net.profile.utf16());
     p.dot11BssType = dot11_BSS_type_any;
     m_connecting = ssid;
-    emit changed();
+    emit connectingChanged();
     if (WlanConnect(m_wlan, &itf, &p, nullptr) != ERROR_SUCCESS)
-        wlanEvent(wlan_notification_acm_connection_attempt_fail, ssid, false);
+        wlanEvent(WLAN_NOTIFICATION_SOURCE_ACM, wlan_notification_acm_connection_attempt_fail, ssid, false);
 }
 
 void Status::disconnectWifi()
@@ -512,34 +666,57 @@ void Status::disconnectWifi()
     if (firstInterface(m_wlan, &itf)) WlanDisconnect(m_wlan, &itf, nullptr);
 }
 
+// WLAN's thread: only what the Qt thread acts on is handed over.
 void __stdcall Status::wlanCallback(void *data, void *context)
 {
     auto *d = static_cast<WLAN_NOTIFICATION_DATA *>(data);
-    auto *self = static_cast<Status *>(context);
-    if (d->NotificationSource != WLAN_NOTIFICATION_SOURCE_ACM) return;
-    int code = int(d->NotificationCode);
+    int source = int(d->NotificationSource), code = int(d->NotificationCode);
     QString ssid;
     bool ok = false;
-    if ((code == wlan_notification_acm_connection_complete || code == wlan_notification_acm_connection_attempt_fail)
-        && d->dwDataSize >= sizeof(WLAN_CONNECTION_NOTIFICATION_DATA)) {
-        auto *c = static_cast<WLAN_CONNECTION_NOTIFICATION_DATA *>(d->pData);
-        ssid = QString::fromUtf8(reinterpret_cast<const char *>(c->dot11Ssid.ucSSID), int(c->dot11Ssid.uSSIDLength));
-        ok = c->wlanReasonCode == WLAN_REASON_CODE_SUCCESS;
+    if (source == WLAN_NOTIFICATION_SOURCE_ACM) {
+        switch (code) {
+        case wlan_notification_acm_connection_complete:
+        case wlan_notification_acm_connection_attempt_fail:
+            if (d->pData && d->dwDataSize >= sizeof(WLAN_CONNECTION_NOTIFICATION_DATA)) {
+                auto *c = static_cast<WLAN_CONNECTION_NOTIFICATION_DATA *>(d->pData);
+                ssid = ssidText(c->dot11Ssid);
+                ok = c->wlanReasonCode == WLAN_REASON_CODE_SUCCESS;
+            }
+            break;
+        case wlan_notification_acm_scan_complete:
+        case wlan_notification_acm_scan_fail:
+        case wlan_notification_acm_scan_list_refresh:
+        case wlan_notification_acm_connection_start:
+        case wlan_notification_acm_disconnected:
+        case wlan_notification_acm_interface_arrival:
+        case wlan_notification_acm_interface_removal:
+            break;
+        default:
+            return;
+        }
+    } else if (source == WLAN_NOTIFICATION_SOURCE_MSM) {
+        switch (code) {
+        case wlan_notification_msm_connected:
+        case wlan_notification_msm_disconnected:
+        case wlan_notification_msm_roaming_end:
+        case wlan_notification_msm_signal_quality_change:
+            break;
+        default:
+            return;
+        }
+    } else {
+        return;
     }
-    QMetaObject::invokeMethod(self, [self, code, ssid, ok] { self->wlanEvent(code, ssid, ok); }, Qt::QueuedConnection);
+    static_cast<Mailbox *>(context)->post([source, code, ssid, ok](Status *s) { s->wlanEvent(source, code, ssid, ok); });
 }
 
-void Status::wlanEvent(int code, const QString &ssid, bool ok)
+void Status::wlanEvent(int source, int code, const QString &ssid, bool ok)
 {
-    switch (code) {
-    case wlan_notification_acm_scan_complete:
-    case wlan_notification_acm_scan_fail:
-    case wlan_notification_acm_scan_list_refresh:
-        refreshNetworks();
-        break;
-    case wlan_notification_acm_connection_complete:
-    case wlan_notification_acm_connection_attempt_fail:
-        if (ssid.isEmpty() || ssid != m_connecting) { refreshNetwork(); refreshNetworks(); break; }
+    // From the radio's side (MSM): the connection itself and its signal.
+    if (source == WLAN_NOTIFICATION_SOURCE_MSM) { networkLater(false); return; }
+    bool attempt = code == wlan_notification_acm_connection_complete
+                || code == wlan_notification_acm_connection_attempt_fail;
+    if (attempt && !ssid.isEmpty() && ssid == m_connecting) {
         // A new profile that failed (a wrong password, most likely) is not
         // kept, so the next try asks again.
         if (!ok && m_newProfile == ssid) {
@@ -549,15 +726,9 @@ void Status::wlanEvent(int code, const QString &ssid, bool ok)
         }
         m_newProfile.clear();
         m_connecting.clear();
-        emit changed();
+        emit connectingChanged();
         emit wifiResult(ssid, ok);
-        refreshNetwork();
-        refreshNetworks();
-        break;
-    case wlan_notification_acm_disconnected:
-    case wlan_notification_acm_connection_start:
-        refreshNetwork();
-        refreshNetworks();
-        break;
     }
+    // Scans only change the list; connecting and disconnecting both.
+    networkLater(true);
 }
