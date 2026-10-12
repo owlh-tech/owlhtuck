@@ -7,6 +7,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include <windows.h>
 
@@ -84,6 +85,8 @@ private:
     void dragBegin(HWND h);
     void dragTick();
     void dragEnd(HWND h);
+    void releaseClip();
+    std::pair<int, int> dragCentre(POINT p);
     bool holdTick(POINT p, const char *z);
     void checkFullscreen();
     void syncHotkeys();

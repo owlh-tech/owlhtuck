@@ -1,6 +1,7 @@
 #include "Hooks.h"
 #include "Windows.h"
 
+#include <algorithm>
 #include <cstdlib>
 
 namespace {
@@ -313,10 +314,11 @@ void Hooks::pointerTick()
 // resizes a moved window just before the move ends.
 // The window's rect at the start comes along, since by the time it is dropped
 // the window is wherever the hand (or Snap) left it.
-// Note: during a move Windows keeps the cursor inside the work area, so it
-// stops at the gutter's inner edge. That is still inside the gutter's zone
-// (the hairline sits `inset` further in), and wide screens judge an arriving
-// window by its centre anyway.
+// During a move Windows clips the cursor to the work area, which our AppBars
+// keep off the gutters: the window would stop at the stage's edge, and a
+// stash grabbed in its gutter would have the cursor yanked onto the stage.
+// So a move lets go of the clip (releaseClip); the move loop follows the
+// cursor out, and puts the clip back itself when it ends. Resizes keep it.
 
 void Hooks::dragBegin(HWND h)
 {
@@ -337,6 +339,7 @@ void Hooks::dragBegin(HWND h)
     D.sized = !D.max0 && (p.x < r.left + band || p.x >= r.right - band || p.y >= r.bottom - band
                           || p.y < r.top + px(3));
     D.ht = GetTickCount64();
+    if (!D.sized) releaseClip();
     debug(QStringLiteral("drag begin %1 stashed=%2 sized=%3").arg(Windows::hex(h)).arg(D.stashed).arg(D.sized));
     stopTimer(m_ptTimer, m_ptOn);
     startTimer(m_dragTimer, m_dragOn, DRAG_MS);
@@ -371,7 +374,8 @@ void Hooks::dragTick()
     D.maxd = std::max(D.maxd, int(std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y)));
     // A resize lands nowhere: no ghost, no hairline flash, no arming.
     if (D.sized) { D.prev = p; return; }
-    int cx = D.cx0 + (p.x - D.p0.x), cy = D.cy0 + (p.y - D.p0.y);
+    releaseClip();
+    auto [cx, cy] = dragCentre(p);
     bool byCenter;
     {
         std::lock_guard<std::mutex> g(m_mx);
@@ -388,6 +392,32 @@ void Hooks::dragTick()
     D.prev = p;
 }
 
+// Where the dragged window's centre is: where it started plus the cursor's
+// travel, kept on the monitor the cursor is on. With the clip released the
+// cursor can run on past the point where Windows stops the window at the
+// screen's edge, and a centre off the monitor would land in no zone.
+std::pair<int, int> Hooks::dragCentre(POINT p)
+{
+    int cx = D.cx0 + (p.x - D.p0.x), cy = D.cy0 + (p.y - D.p0.y);
+    std::lock_guard<std::mutex> g(m_mx);
+    for (auto &z : m_t.zones) {
+        if (p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1)
+            return { std::clamp(cx, z.x0, z.x1 - 1), std::clamp(cy, z.y0, z.y1 - 1) };
+    }
+    return { cx, cy };
+}
+
+// The move loop sets its clip as it starts, which can be just after
+// MOVESIZESTART reaches us, so every drag tick checks it again.
+void Hooks::releaseClip()
+{
+    RECT c;
+    RECT vs{ GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    vs.right = vs.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    vs.bottom = vs.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (GetClipCursor(&c) && !EqualRect(&c, &vs)) ClipCursor(nullptr);
+}
+
 void Hooks::dragEnd(HWND h)
 {
     debug(QStringLiteral("drag end %1 (active=%2 for %3)").arg(Windows::hex(h)).arg(D.active).arg(Windows::hex(D.h)));
@@ -398,7 +428,7 @@ void Hooks::dragEnd(HWND h)
     POINT p = D.prev;
     GetCursorPos(&p);
     int moved = std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y);
-    int cx = D.cx0 + (p.x - D.p0.x), cy = D.cy0 + (p.y - D.p0.y);
+    auto [cx, cy] = dragCentre(p);
     if (D.stashed && D.armed) { cx = p.x; cy = p.y; }
     D.maxd = std::max(D.maxd, moved);
     if (m_ev.dropped)
