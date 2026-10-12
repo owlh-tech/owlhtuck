@@ -116,6 +116,8 @@ signals:
 private:
     void post(std::function<void()> fn);
     void buildTray();
+    void refreshMonitors();
+    void showTaskbars(bool show);
 
     Windows m_win;
     Store m_store;
@@ -131,5 +133,4 @@ private:
     QAction *m_enableAct = nullptr;
     bool m_taskbarHidden = false;
     Status m_status;
-    void showTaskbars(bool show);
 };

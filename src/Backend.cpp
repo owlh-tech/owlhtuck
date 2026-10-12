@@ -43,8 +43,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
-        QVariantList m = m_win.monitors();
-        if (m != m_monitors) { m_monitors = m; emit monitorsChanged(); }
+        refreshMonitors();
         emit displaysChanged();
     });
     auto displays = [this] { m_displayT.start(); };
@@ -75,11 +74,11 @@ Backend::Backend(QObject *parent) : QObject(parent)
     };
     ev.dragBegin = [=](HWND h) { post([=] { m_motion.cancel(h); }); };   // in the hand now
     ev.dragIdle = [=] { post([=] { emit dragIdle(); }); };
-    ev.dropped = [=](const Hooks::Drop &d) {
-        QVariantMap m{ { "addr", H(d.hwnd) }, { "x", d.x }, { "y", d.y }, { "moved", d.moved },
-                       { "cx", d.cx }, { "cy", d.cy }, { "maxd", d.maxd }, { "ax", d.ax }, { "ay", d.ay },
-                       { "w0", d.w0 }, { "h0", d.h0 }, { "armed", d.armed }, { "resized", d.resized },
-                       { "maximized0", d.maximized0 } };
+    ev.dropped = [=](const Hooks::Drop &o) {
+        QVariantMap m{ { "addr", H(o.hwnd) }, { "x", o.x }, { "y", o.y }, { "moved", o.moved },
+                       { "cx", o.cx }, { "cy", o.cy }, { "maxd", o.maxd }, { "ax", o.ax }, { "ay", o.ay },
+                       { "w0", o.w0 }, { "h0", o.h0 }, { "armed", o.armed }, { "resized", o.resized },
+                       { "maximized0", o.maximized0 } };
         post([=] { emit dropped(m); });
     };
     ev.hotkey = [=](const QString &n) { post([=] { emit hotkey(n); }); };
@@ -113,6 +112,13 @@ Backend::~Backend()
     m_hooks.stop();
     m_bars.reset();
     qApp->removeNativeEventFilter(this);
+    // The menu is a widget, so it has no QObject parent: it goes after the icon.
+    if (m_tray) {
+        QMenu *menu = m_tray->contextMenu();
+        delete m_tray;
+        m_tray = nullptr;
+        delete menu;
+    }
 }
 
 void Backend::post(std::function<void()> fn)
@@ -133,7 +139,14 @@ void Backend::animate(const QVariantList &ops, int ms) { m_motion.animate(ops, m
 void Backend::setGutters(int left, int right)
 {
     m_bars->set(left, right);
-    m_win.setAppBarRects(m_bars->rect(0), m_bars->rect(1));
+    refreshMonitors();
+}
+
+// The monitors afresh, with the gutters where the shell has them now (it
+// can move them on its own: a display change, the taskbar moving).
+void Backend::refreshMonitors()
+{
+    m_win.setAppBarRects(m_bars->rect(AppBars::Left), m_bars->rect(AppBars::Right));
     QVariantList m = m_win.monitors();
     if (m != m_monitors) { m_monitors = m; emit monitorsChanged(); }
 }
@@ -263,8 +276,7 @@ void Backend::suppressTaskbar(bool on)
 void Backend::setTopBar(int height)
 {
     m_bars->setTop(height);
-    QVariantList m = m_win.monitors();
-    if (m != m_monitors) { m_monitors = m; emit monitorsChanged(); }
+    refreshMonitors();
 }
 
 QVariantMap Backend::topBar() const

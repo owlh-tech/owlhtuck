@@ -84,9 +84,9 @@ void AppBars::unregister(int side)
     APPBARDATA abd{ sizeof(abd) };
     abd.hWnd = b.h;
     SHAppBarMessage(ABM_REMOVE, &abd);
-    ShowWindow(b.h, SW_HIDE);
     b.registered = false;
     b.rc = {};
+    ShowWindow(b.h, SW_HIDE);
 }
 
 // QUERYPOS lets the shell move the proposed rect clear of the taskbar and
@@ -135,6 +135,13 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         }
         switch (msg) {
         case WM_DISPLAYCHANGE:
+            // The shell doesn't tell AppBars that the screen changed size
+            // (ABN_POSCHANGED is for the taskbar and other bars), and a bar
+            // whose width stays the same is never set again: fit them now.
+            for (int s = 0; s < 3; ++s)
+                if (s_self->m_bar[s].registered) s_self->place(s, false);
+            if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
+            break;
         case WM_DPICHANGED:
             if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
             break;
@@ -161,16 +168,20 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(h, msg, wp, lp);
 }
 
+// What the shell asks of an AppBar, for a bar that is registered (a removed
+// one, hidden or moved, is none of its business).
 LRESULT CALLBACK AppBars::barProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (s_self) {
-        int side = -1;
-        for (int s = 0; s < 3; ++s) if (h == s_self->m_bar[s].h) side = s;
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    int side = -1;
+    if (s_self)
+        for (int s = 0; s < 3; ++s) if (h == s_self->m_bar[s].h && s_self->m_bar[s].registered) side = s;
+    if (side >= 0) {
         APPBARDATA abd{ sizeof(abd) };
         abd.hWnd = h;
         switch (msg) {
         case kBarCallback:
-            if (wp == ABN_POSCHANGED && side >= 0) s_self->place(side, false);
+            if (wp == ABN_POSCHANGED) s_self->place(side, false);
             return 0;
         case WM_ACTIVATE:
             SHAppBarMessage(ABM_ACTIVATE, &abd);
@@ -178,8 +189,6 @@ LRESULT CALLBACK AppBars::barProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case WM_WINDOWPOSCHANGED:
             SHAppBarMessage(ABM_WINDOWPOSCHANGED, &abd);
             break;
-        case WM_MOUSEACTIVATE:
-            return MA_NOACTIVATE;
         }
     }
     return DefWindowProcW(h, msg, wp, lp);
