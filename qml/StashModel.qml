@@ -144,5 +144,4 @@ QtObject {
         saved = keep
         _store.save({ version: 1, records: keep })
     }
-    function saveNow() { save(); _store.flush() }
 }

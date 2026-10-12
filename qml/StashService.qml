@@ -153,7 +153,6 @@ QtObject {
         else if (key === "rail") { _applyTopBar(); _relayoutSoon() }
     }
 
-    function isStashed(addr) { return records[addr] !== undefined }
     // Out in front because the pointer (or a click) is on it.
     function isPeeking(addr) { var p = _model.poseOf(addr); return p === "peek" || p === "held" }
     function zoneById(id) { return zones[id] || null }
