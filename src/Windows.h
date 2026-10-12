@@ -57,7 +57,6 @@ public:
     static bool visibleRect(HWND h, RECT &out);
     static bool isShellWindow(HWND h);
     static bool ownProcess(HWND h);
-    static QString monitorName(HMONITOR m);
     // A press and release of an unassigned key (VK 0xE8): makes us the
     // process that sent the last input, and breaks up a Win key press so its
     // release doesn't open Start.

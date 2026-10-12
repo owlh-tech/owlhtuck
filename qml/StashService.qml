@@ -907,11 +907,11 @@ QtObject {
     // nothing is in the hand) the whole stash takes its depth order back,
     // so a small window never stays buried behind a bigger one and
     // hovering around never reshuffles which spines show. Windows that are
-    // gone are skipped by Backend.
+    // gone are skipped by Backend, and the window in the hand is left be.
     function _lowerOps() {
         var all = !_anyOut() && !dragging
         return _bottomOps(Object.keys(records).filter(function(k) {
-            return !_underFullscreen(k) && (all || records[k].pose === "tucked")
+            return !_underFullscreen(k) && !(dragging && k === dragAddr) && (all || records[k].pose === "tucked")
         }))
     }
     property Timer _lowerT: Timer {

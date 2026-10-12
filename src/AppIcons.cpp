@@ -392,7 +392,10 @@ QImage AppIcons::requestImage(const QString &id, QSize *size, const QSize &reque
     const int px = requested.width() > 0 ? requested.width() : 32;
     QImage img;
     if (h && IsWindow(h)) {
-        HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        // Qt's image loader threads are pooled: COM is set up once per
+        // thread and left in place, not set up and torn down per icon.
+        thread_local const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        Q_UNUSED(co);
         // What the taskbar shows: the app the window names, the package the
         // process belongs to, the window's own icon, the program's. A window
         // icon that has no image of exactly px and is only the program's icon
@@ -412,7 +415,6 @@ QImage AppIcons::requestImage(const QString &id, QSize *size, const QSize &reque
             }
             if (img.isNull()) img = fromFile(p.path, px);
         }
-        if (SUCCEEDED(co)) CoUninitialize();
     }
     img = fit(img, px);
     if (size) *size = img.size();

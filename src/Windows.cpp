@@ -125,14 +125,6 @@ bool Windows::ownProcess(HWND h)
     return pid == GetCurrentProcessId();
 }
 
-QString Windows::monitorName(HMONITOR m)
-{
-    MONITORINFOEXW mi{};
-    mi.cbSize = sizeof(mi);
-    if (!GetMonitorInfoW(m, &mi)) return {};
-    return QString::fromWCharArray(mi.szDevice);
-}
-
 void Windows::sendUnassignedKey()
 {
     INPUT in[2]{};
