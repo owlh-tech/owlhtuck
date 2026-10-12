@@ -288,9 +288,12 @@ QtObject {
     // ── Events → poses → windows ──────────────────────────────────
     // Run events through the pose machine, then move every window whose
     // place changed. `replay`: after it, re-apply where the pointer is now
-    // (a released hold goes wherever the pointer says).
+    // (a released hold goes wherever the pointer says). Without one, events
+    // that change no pose (the pointer crossing from one stage window to
+    // the next) end here, without a snapshot.
     function _event(evs, replay) {
         if (!enabled) return
+        if (!replay && !evs.some(_movesAny)) return
         _query(function(st) {
             var changed = {}
             function merge(ch) { for (var a in ch) if (changed[a] === undefined) changed[a] = ch[a] }
@@ -336,6 +339,10 @@ QtObject {
             else ops = ops.concat(_lowerOps())
         }
         _send(ops)
+    }
+    function _movesAny(ev) {
+        for (var a in records) if (_model.transition(a, ev) !== records[a].pose) return true
+        return false
     }
     function _isOut(pose) { return pose === "peek" || pose === "held" }
     function _anyOut() { for (var a in records) if (_isOut(records[a].pose)) return true; return false }
@@ -534,10 +541,12 @@ QtObject {
         if (!c || !c.addr || !c.eligible || c.fullscreen) return false
         return !excluded(c.exe)
     }
+    // The rail asks for every window on every change: compiled once per edit.
+    readonly property var _excludeRe: exclude.map(function(x) {
+        try { return new RegExp("^(" + x + ")$", "i") } catch (e) { return null }
+    }).filter(function(re) { return re !== null })
     function excluded(exe) {
-        for (var i = 0; i < exclude.length; i++) {
-            try { if (new RegExp("^(" + exclude[i] + ")$", "i").test(exe)) return true } catch (e) {}
-        }
+        for (var i = 0; i < _excludeRe.length; i++) if (_excludeRe[i].test(exe)) return true
         return false
     }
 
@@ -818,7 +827,13 @@ QtObject {
     // mover: the window that just arrived or was put down; when it would
     // cost another window its name, IT steps aside.
     property string _tidyMover: ""
-    function _tidySoon(mover) { if (mover) _tidyMover = mover; _tidyT.restart() }
+    // Only compact screens have spines; elsewhere there is nothing to tidy
+    // and no snapshot to take for it.
+    function _tidySoon(mover) {
+        if (!enabled || !compact) { if (spines.length) spines = []; return }
+        if (mover) _tidyMover = mover
+        _tidyT.restart()
+    }
 
     function _appName(c) {
         if (c.app && c.app.length <= 32) return c.app
@@ -978,11 +993,14 @@ QtObject {
     // dialog). Settled a beat late: focus can sweep through several windows.
     property Timer _focusT: Timer {
         interval: 140
-        onTriggered: if (root.enabled) root._query(function(st) {
-            var a = st.active
-            if (st.byAddr[a] && !root.records[a] && root._ptr.where !== "on")
-                root._emit(st, [], root._model.dispatch({ type: "stageFocused" }))
-        })
+        onTriggered: {
+            var ev = { type: "stageFocused" }
+            if (!root.enabled || root._ptr.where === "on" || !root._movesAny(ev)) return
+            root._query(function(st) {
+                var a = st.active
+                if (st.byAddr[a] && !root.records[a]) root._emit(st, [], root._model.dispatch(ev))
+            })
+        }
     }
 
     property Connections _backend: Connections {
@@ -1009,7 +1027,7 @@ QtObject {
             else root._release(h, "hidden")
         }
         function onTitleChanged(h, t) {
-            if (!root.spines.length) return
+            if (!root.spines.some(function(sp) { return sp.addr === h && sp.title !== t })) return
             root.spines = root.spines.map(function(sp) { return sp.addr === h ? Object.assign({}, sp, { title: t }) : sp })
         }
         function onFullscreen(m) { root._onFullscreen(m) }
@@ -1050,9 +1068,7 @@ QtObject {
     // Coalesce bursts (a display change's event storm) into one pass.
     property Timer _relayoutT: Timer {
         interval: 120
-        onTriggered: root._query(function(st) {
-            if (!root.enabled) return
-            root._computeZones(st)
+        onTriggered: if (root.enabled) root._query(function(st) {
             root._applyGutters()
             root._applyTopBar()
             root._pushTracking()
