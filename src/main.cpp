@@ -9,7 +9,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
-#include <QTextStream>
+#include <mutex>
 #include <windows.h>
 
 // tuck-win: Stash Mode from tuck, on Windows 11.
@@ -22,14 +22,20 @@
 namespace {
 
 QFile *s_log = nullptr;
+std::mutex s_logMx;
 
+// Qt calls this from whichever thread logs (the radios and the brightness
+// have threads of their own), so writes to the file take turns.
 void logHandler(QtMsgType type, const QMessageLogContext &, const QString &msg)
 {
     static const char *const kinds[] = { "debug", "warn", "crit", "fatal", "info" };
     QString line = QStringLiteral("%1 %2 %3\n")
                        .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")),
                             QString::fromLatin1(kinds[type]), msg);
-    if (s_log) { s_log->write(line.toUtf8()); s_log->flush(); }
+    {
+        std::lock_guard<std::mutex> g(s_logMx);
+        if (s_log) { s_log->write(line.toUtf8()); s_log->flush(); }
+    }
     OutputDebugStringW(reinterpret_cast<LPCWSTR>(line.utf16()));
 }
 
@@ -52,7 +58,7 @@ int forward(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\tuck-win-single-instance");
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\tuck-win-single-instance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return forward(argc, argv);
     if (argc > 1) return 1;   // a command, but nothing is running to take it
 
@@ -82,7 +88,10 @@ int main(int argc, char **argv)
 
     int rc = app.exec();
     qInstallMessageHandler(nullptr);
-    s_log = nullptr;
+    {
+        std::lock_guard<std::mutex> g(s_logMx);
+        s_log = nullptr;
+    }
     CloseHandle(single);
     return rc;
 }
