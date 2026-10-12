@@ -320,7 +320,7 @@ QtObject {
     // The diff: every record's place against where its window is in the
     // snapshot, sent as one batch. `changed` (addr -> previous pose): a
     // window that just came out is raised without activation, one that
-    // tucked goes behind the stage (see _lower). `restack`: put the stash
+    // tucked goes behind the stage (see _lowerOps). `restack`: put the stash
     // back in its depth order even if no pose changed.
     function _emit(st, ops, changed, restack) {
         var lower = !!restack
@@ -935,10 +935,9 @@ QtObject {
     function _handleDrop(st, d) {
         var rec = records[d.addr], c = st.byAddr[d.addr]
         if (d.resized) {
-            // Resized by hand: it stays where it is, and its app remembers the size.
-            if (!rec || !c) return
-            _remember(c.exe, c.size, zones[rec.monitor])
-            _settle(st, d.addr)
+            // Resized by hand: it stays where it is (its app's new size was
+            // taken by _sync, as this snapshot came in).
+            if (rec && c) _settle(st, d.addr)
             return
         }
         if (d.maxd < clickSlop) return                                       // a click on the title bar
@@ -984,7 +983,8 @@ QtObject {
         var rec = records[dragAddr]
         // A stash dragged over the stage goes back unless it is held there,
         // so for it the hairline pulses once on ARMING, and the ghost shows
-        // where it will really land: its stash spot, or the stage once armed.
+        // where it will really land: its stash spot, or once armed its place
+        // on the stage.
         if (rec && zone === "focus") {
             if (dragArmed && !wasArmed) crossings++
             ghost = dragArmed ? _outGhost(rec, x, y) : _ghostAt(dragAddr, rec.side, hcx, hcy)
