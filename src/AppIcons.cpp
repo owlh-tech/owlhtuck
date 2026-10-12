@@ -386,6 +386,9 @@ bool samePicture(const QImage &a, const QImage &b)
 
 } // namespace
 
+QImage AppIcons::readIcon(HICON icon) { return fromIcon(icon); }
+QImage AppIcons::fitTo(const QImage &img, int px) { return fit(img, px); }
+
 QImage AppIcons::requestImage(const QString &id, QSize *size, const QSize &requested)
 {
     HWND h = Windows::fromHex(id.section('/', 0, 0));

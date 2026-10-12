@@ -70,8 +70,10 @@ rail as a Windows cousin: Start on the left (PowerToys Command Palette, or
 Windows' Start with `startButton: "start"` or without Command Palette);
 every open window in the middle (a click puts it on the stage, filling it,
 whether it was stashed, minimized or behind);
-network, sound and battery on the right (scroll to set the volume), then the
-date and time (click for the calendar). It narrows with the hairline, hides
+network, sound and battery on the right (scroll to set the volume), a chevron
+for the tray (every app's notification icon, its own picture, in a flyout:
+click, double click, right click for its menu), then the date and time
+(click for the calendar). It narrows with the hairline, hides
 under a fullscreen window, and reserves its strip like the taskbar does.
 
 Windows' own flyouts open where the taskbar would be, so the status group
@@ -80,6 +82,15 @@ on/off, the networks in range (join, with the password asked for in the
 panel; disconnect), brightness, volume and mute, the playback device, the
 power mode, the battery, and links to Settings and to Windows' Quick
 Settings for the rest.
+The tray works by being the taskbar apps hand their icons to: while the
+rail shows, tuck-win has a hidden `Shell_TrayWnd` of its own that apps find
+first, and passes everything on to Explorer's, so Explorer keeps the same
+icons and nothing is lost when tuck-win stops (or dies). Explorer only lets
+an AppBar take its place while its own tray is the one found, so for a
+second after each of its own AppBar calls tuck-win steps aside, then asks
+every app for its icons again. Another program's AppBar (a dock) may need
+that moment too, and keeps its old place until it gets it.
+
 Its backdrop is Windows' own material: solid with transparency effects off,
 acrylic with them on. `rail: false` in the settings turns it off;
 `hideTaskbar: true` hides the taskbar while the mode is on.

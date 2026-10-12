@@ -16,10 +16,13 @@ Window {
     required property var service
     signal clockClicked(real right, real bottom)
     signal statusClicked(real right, real bottom)
+    signal trayClicked(real center, real bottom)
+    property bool trayOpen: false
     // The clock's place on screen, so a click there can be told apart from a
     // click outside the calendar.
     readonly property rect clockRect: Qt.rect(win.x + clock.x + right.x, win.y + clock.y + right.y, clock.width, clock.height)
     readonly property rect statusRect: Qt.rect(win.x + status.x + right.x, win.y + status.y + right.y, status.width, status.height)
+    readonly property rect trayRect: Qt.rect(win.x + tray.x + right.x, win.y + tray.y + right.y, tray.width, tray.height)
 
     function px(v) { return service.px(v) }
     // The app icons' size: 20 px scaled, moved to the nearest size icons are
@@ -242,6 +245,23 @@ Window {
                         color: Theme.winTextSecond
                     }
                 }
+            }
+        }
+
+        // The tray's chevron: apps' notification icons open below it.
+        RailButton {
+            id: tray
+            visible: Tray.count > 0
+            width: win.px(28)
+            onClicked: win.trayClicked(win.x + right.x + tray.x + tray.width / 2, win.y + win.height)
+            Text {
+                anchors.centerIn: parent
+                text: ""
+                font.family: Theme.fontIcons
+                font.pixelSize: win.px(12)
+                color: Theme.winText
+                rotation: win.trayOpen ? 180 : 0
+                Behavior on rotation { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
             }
         }
 

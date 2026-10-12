@@ -49,5 +49,6 @@ private:
     HWND m_host = nullptr;
     Bar m_bar[3];
     UINT m_taskbarCreated = 0;
+    HWND m_explorer = nullptr;            // Explorer's taskbar when the bars were registered
     HPOWERNOTIFY m_batteryNotify = nullptr;
 };

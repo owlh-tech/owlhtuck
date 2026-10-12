@@ -56,6 +56,8 @@ public:
     static HWND fromHex(const QString &s);
     static bool visibleRect(HWND h, RECT &out);
     static bool isShellWindow(HWND h);
+    // Explorer's taskbar: the first Shell_TrayWnd that isn't our own (Tray.h).
+    static HWND explorerTray();
     static bool ownProcess(HWND h);
     // A press and release of an unassigned key (VK 0xE8): makes us the
     // process that sent the last input, and breaks up a Win key press so its

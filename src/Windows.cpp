@@ -118,6 +118,13 @@ bool Windows::isShellWindow(HWND h)
     return GetClassNameW(h, cls, 256) && shellClass(cls);
 }
 
+HWND Windows::explorerTray()
+{
+    for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"Shell_TrayWnd", nullptr));)
+        if (!ownProcess(h)) return h;
+    return nullptr;
+}
+
 bool Windows::ownProcess(HWND h)
 {
     DWORD pid = 0;

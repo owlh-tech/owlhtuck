@@ -243,7 +243,8 @@ void Backend::showTaskbars(bool show)
 {
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
         wchar_t cls[32];
-        if (GetClassNameW(h, cls, 32) && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd"))) {
+        if (!Windows::ownProcess(h) && GetClassNameW(h, cls, 32)
+            && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd"))) {
             bool show = lp != 0;
             if (bool(IsWindowVisible(h)) != show) ShowWindow(h, show ? SW_SHOWNA : SW_HIDE);
         }
@@ -255,8 +256,9 @@ void Backend::suppressTaskbar(bool on)
 {
     const QString name = QStringLiteral("taskbar.json");
     QVariantMap saved = m_store.read(name).toMap();
+    Tray::stepAside();   // the taskbar's state is an AppBar call too
     APPBARDATA abd{ sizeof(abd) };
-    abd.hWnd = FindWindowW(L"Shell_TrayWnd", nullptr);
+    abd.hWnd = Windows::explorerTray();
     if (on) {
         if (!saved.contains("state")) {
             UINT state = UINT(SHAppBarMessage(ABM_GETSTATE, &abd));
@@ -333,7 +335,7 @@ void Backend::openShell(const QString &what)
 {
     if (what == "palette" && openLink(L"x-cmdpal:")) return;
     if (what == "start" || what == "palette") {
-        if (HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr)) PostMessageW(tray, WM_SYSCOMMAND, SC_TASKLIST, 0);
+        if (HWND tray = Windows::explorerTray()) PostMessageW(tray, WM_SYSCOMMAND, SC_TASKLIST, 0);
         return;
     }
     const wchar_t *uri = what == "quick" ? L"ms-actioncenter:controlcenter/&showFooter=true"

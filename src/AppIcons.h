@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QQuickImageProvider>
+#include <windows.h>
 
 // "image://appicon/<hwnd>/<exe>[/<n>]": a window's icon for the rail, as
 // Windows would show it on the taskbar, at the requested size in pixels. In
@@ -14,4 +15,9 @@ class AppIcons : public QQuickImageProvider
 public:
     AppIcons() : QQuickImageProvider(QQuickImageProvider::Image) {}
     QImage requestImage(const QString &id, QSize *size, const QSize &requested) override;
+
+    // Shared with the tray (Tray.h): an icon at its own size, with its alpha
+    // as it is meant, and an image fitted to px square.
+    static QImage readIcon(HICON icon);
+    static QImage fitTo(const QImage &img, int px);
 };

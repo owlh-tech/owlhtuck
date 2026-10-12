@@ -22,6 +22,7 @@ qt_add_executable(tuck-win WIN32
     src/Radios.h src/Radios.cpp
     src/Brightness.h src/Brightness.cpp
     src/AppIcons.h src/AppIcons.cpp
+    src/Tray.h src/Tray.cpp
     src/tuck-win.manifest
 )
 
@@ -42,6 +43,7 @@ qt_add_qml_module(tuck-win
         qml/Rail.qml
         qml/Calendar.qml
         qml/StatusPanel.qml
+        qml/TrayPanel.qml
         qml/StashGeometry.js
 )
 

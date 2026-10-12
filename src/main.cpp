@@ -1,6 +1,7 @@
 #include "AppBar.h"
 #include "AppIcons.h"
 #include "Backend.h"
+#include "Tray.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -81,7 +82,9 @@ int main(int argc, char **argv)
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Backend"), &backend);
     engine.rootContext()->setContextProperty(QStringLiteral("Sys"), backend.status());
+    engine.rootContext()->setContextProperty(QStringLiteral("Tray"), backend.tray());
     engine.addImageProvider(QStringLiteral("appicon"), new AppIcons);
+    engine.addImageProvider(QStringLiteral("trayicon"), new TrayIcons(backend.tray()));
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(2); }, Qt::QueuedConnection);
     engine.loadFromModule("TuckWin", "Main");

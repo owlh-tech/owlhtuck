@@ -5,6 +5,7 @@
 #include "Motion.h"
 #include "Status.h"
 #include "Store.h"
+#include "Tray.h"
 #include "Windows.h"
 
 #include <QAbstractNativeEventFilter>
@@ -38,6 +39,7 @@ public:
     QString stateDir() const { return m_store.dir(); }
     bool debug() const { return qEnvironmentVariableIsSet("TUCK_DEBUG"); }
     Status *status() { return &m_status; }
+    Tray *tray() { return &m_notifyArea; }
 
     // ── QML → C++ ─────────────────────────────────────────────────────
     // Every eligible-looking top-level window and the monitors (Windows.h).
@@ -135,4 +137,5 @@ private:
     QAction *m_enableAct = nullptr;
     bool m_taskbarHidden = false;
     Status m_status;
+    Tray m_notifyArea;
 };

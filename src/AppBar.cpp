@@ -1,4 +1,6 @@
 #include "AppBar.h"
+#include "Windows.h"
+#include "Tray.h"
 
 #include <shellapi.h>
 
@@ -39,6 +41,7 @@ AppBars::AppBars(Events ev) : m_ev(std::move(ev))
     // A real top-level window, never shown: message-only windows miss broadcasts.
     m_host = CreateWindowExW(WS_EX_TOOLWINDOW, kHostClass, L"tuck-win", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
     m_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    m_explorer = Windows::explorerTray();
     // PBT_APMPOWERSTATUSCHANGE covers plugging in and out but not every
     // percent the battery drains; this does.
     m_batteryNotify = RegisterPowerSettingNotification(m_host, &kBatteryPercent, DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -81,6 +84,7 @@ void AppBars::unregister(int side)
 {
     Bar &b = m_bar[side];
     if (!b.registered) return;
+    Tray::stepAside();
     APPBARDATA abd{ sizeof(abd) };
     abd.hWnd = b.h;
     SHAppBarMessage(ABM_REMOVE, &abd);
@@ -101,6 +105,7 @@ void AppBars::place(int side, bool force)
     abd.hWnd = b.h;
     if (!b.registered) {
         abd.uCallbackMessage = kBarCallback;
+        Tray::stepAside();
         if (!SHAppBarMessage(ABM_NEW, &abd)) return;
         b.registered = true;
         force = true;
@@ -116,6 +121,7 @@ void AppBars::place(int side, bool force)
     SHAppBarMessage(ABM_QUERYPOS, &abd);
     fit();
     if (!force && EqualRect(&abd.rc, &b.rc)) return;
+    Tray::stepAside();   // only a change: Explorer nudges every bar now and then
     SHAppBarMessage(ABM_SETPOS, &abd);
     b.rc = abd.rc;
     SetWindowPos(b.h, HWND_BOTTOM, b.rc.left, b.rc.top, b.rc.right - b.rc.left, b.rc.bottom - b.rc.top,
@@ -126,6 +132,12 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (s_self) {
         if (msg == s_self->m_taskbarCreated && msg != 0) {
+            // Explorer sends this when it starts again, having dropped every
+            // AppBar. The rail's tray sends it too (Tray.h), and then the
+            // taskbar, and every bar, is still there.
+            HWND explorer = Windows::explorerTray();
+            if (explorer == s_self->m_explorer) return 0;
+            s_self->m_explorer = explorer;
             for (int s = 0; s < 3; ++s) {
                 s_self->m_bar[s].registered = false;
                 s_self->place(s, true);
