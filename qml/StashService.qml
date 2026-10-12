@@ -57,11 +57,31 @@ QtObject {
     property var    exclude:     ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
                                   "textinputhost\\.exe", "lockapp\\.exe"]
 
-    readonly property var limits: ({
+    // The plain settings, as `set <key> <value>` and settings.json take
+    // them: a range for numbers, the choices for strings, or "bool".
+    readonly property var _settings: ({
+        sides:       ["both", "left", "right"],
         ratio:       [0.10, 0.30],
         minHeight:   [80, 240],
-        stageMargin: [50, 150]
+        stageMargin: [50, 150],
+        gutterTint:  "bool",
+        clickHold:   "bool",
+        motion:      "bool",
+        hideTaskbar: "bool",
+        rail:        "bool",
+        startButton: ["palette", "start"]
     })
+    // A value for `key` from outside, or undefined if it isn't one.
+    function _valid(key, v) {
+        var spec = _settings[key]
+        if (spec === undefined || v === undefined || v === null) return undefined
+        if (spec === "bool") return v === true || v === 1 || v === "1" || v === "true"
+        if (typeof spec[0] === "string") return spec.indexOf(v) >= 0 ? v : undefined
+        v = Number(v)
+        if (isNaN(v)) return undefined
+        v = Math.max(spec[0], Math.min(spec[1], v))
+        return key === "ratio" ? v : Math.round(v)
+    }
 
     // ── Constants, in logical px; px() scales by the primary's DPI ──
     property real s: 1                         // primary DPI / 96
@@ -132,18 +152,8 @@ QtObject {
     }
 
     function setValue(key, v) {
-        if (["sides", "ratio", "gutterTint", "clickHold", "minHeight", "stageMargin", "motion", "hideTaskbar", "rail", "startButton"].indexOf(key) < 0) return
-        if (typeof root[key] === "number") {
-            v = Number(v)
-            if (isNaN(v)) return
-            if (limits[key]) v = Math.max(limits[key][0], Math.min(limits[key][1], v))
-            if (key !== "ratio") v = Math.round(v)
-        } else if (typeof root[key] === "boolean") {
-            v = v === true || v === "1" || v === "true"
-        } else if (key === "startButton" && ["palette", "start"].indexOf(v) < 0) {
-            return
-        }
-        if (root[key] === v) return
+        v = _valid(key, v)
+        if (v === undefined || root[key] === v) return
         root[key] = v
         _save()
         if (!enabled) return
@@ -176,7 +186,7 @@ QtObject {
     function swapActive(hwnd) {
         if (!enabled) return "off"
         _query(function(st) {
-            var a = hwnd ? hwnd : records[st.active] ? st.active
+            var a = hwnd ? _hwndArg(hwnd) : records[st.active] ? st.active
                   : (_ptr.where === "on" && records[_ptr.addr] ? _ptr.addr : "")
             if (records[a]) _swap(st, a)
         })
@@ -235,10 +245,13 @@ QtObject {
         _save()
     }
 
+    // A handle as `tuck-win.exe <command> 0x1A2B` gives it: our keys are
+    // lowercase hex without the 0x.
+    function _hwndArg(h) { return ("" + h).toLowerCase().replace(/^0x/, "") }
     function _onActive(fn, hwnd) {
         if (!enabled) return "off"
         _query(function(st) {
-            var c = st.byAddr[hwnd ? ("" + hwnd).toLowerCase().replace(/^0x/, "") : st.active]
+            var c = st.byAddr[hwnd ? _hwndArg(hwnd) : st.active]
             if (c) fn(st, c.addr, c, records[c.addr])
         })
         return "ok"
@@ -1121,13 +1134,9 @@ QtObject {
 
     function _readSettings(d) {
         if (!d) return
-        var strs = { sides: ["both", "left", "right"], startButton: ["palette", "start"] }
-        for (var k in strs) if (strs[k].indexOf(d[k]) >= 0) root[k] = d[k]
-        var bools = ["gutterTint", "clickHold", "motion", "hideTaskbar", "rail"]
-        for (var i = 0; i < bools.length; i++) if (d[bools[i]] !== undefined) root[bools[i]] = !!d[bools[i]]
-        for (var key in limits) {
-            var v = d[key]
-            if (v !== undefined && !isNaN(v)) root[key] = Math.max(limits[key][0], Math.min(limits[key][1], v))
+        for (var k in _settings) {
+            var v = _valid(k, d[k])
+            if (v !== undefined && root[k] !== v) root[k] = v
         }
         if (Array.isArray(d.exclude)) exclude = d.exclude.filter(function(s) { return typeof s === "string" })
         if (d.sizes && typeof d.sizes === "object") sizeMemory = d.sizes
@@ -1143,9 +1152,15 @@ QtObject {
         }
         // Edited by hand: take it, then lay out again (or switch).
         onChangedOutside: (d) => {
+            var held = root.clickHold
             root._readSettings(d)
             if (d.enabled !== undefined && !!d.enabled !== root.enabled) root.setEnabled(!!d.enabled)
-            else if (root.enabled) { Backend.suppressTaskbar(root.hideTaskbar); root._applyTopBar(); root._relayoutSoon() }
+            else if (root.enabled) {
+                if (held && !root.clickHold) root.released()
+                Backend.suppressTaskbar(root.hideTaskbar)
+                root._applyTopBar()
+                root._relayoutSoon()
+            }
         }
     }
 
@@ -1165,9 +1180,10 @@ QtObject {
 
     function _save() {
         if (!_loaded) return
-        _store.save({
-            enabled: enabled, sides: sides, ratio: ratio, gutterTint: gutterTint, clickHold: clickHold,
-            motion: motion, hideTaskbar: hideTaskbar, rail: rail, startButton: startButton, minHeight: minHeight, stageMargin: stageMargin, exclude: exclude, sizes: sizeMemory
-        })
+        var d = { enabled: enabled }
+        for (var k in _settings) d[k] = root[k]
+        d.exclude = exclude
+        d.sizes = sizeMemory
+        _store.save(d)
     }
 }
