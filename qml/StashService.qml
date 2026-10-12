@@ -435,10 +435,16 @@ QtObject {
             spinePad: spinePad, spineW: spineW, castGap: castGap, gaps: { t: g, r: g, b: g, l: g }
         })
         if (!r) return
-        compact = r.compact; leftOn = r.leftOn; rightOn = r.rightOn; narrowFallback = r.narrowFallback
-        zones = r.zones
-        primaryId = p.id
-        _zoneSig = JSON.stringify(r) + s
+        // Every snapshot comes through here, and a new `zones` object would
+        // re-evaluate every binding over it (the backdrops, the rail): only
+        // a real change is assigned.
+        var sig = JSON.stringify(r) + s
+        if (sig !== _zoneSig) {
+            _zoneSig = sig
+            compact = r.compact; leftOn = r.leftOn; rightOn = r.rightOn; narrowFallback = r.narrowFallback
+            zones = r.zones
+            primaryId = p.id
+        }
         if (enabled) { hairLeft = r.GL; hairRight = r.GR }
     }
 
