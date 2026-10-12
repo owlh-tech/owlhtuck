@@ -304,11 +304,10 @@ QtObject {
     // The diff: every record's place against where its window is in the
     // snapshot, sent as one batch. `changed` (addr -> previous pose): a
     // window that just came out is raised without activation, one that
-    // tucked goes behind the stage; once nothing is out the stash's depth
-    // order comes back (see _frontOrder), so a small window never stays
-    // buried behind a bigger one and hovering around never reshuffles which
-    // spines show.
-    function _emit(st, ops, changed) {
+    // tucked goes behind the stage (see _lower). `restack`: put the stash
+    // back in its depth order even if no pose changed.
+    function _emit(st, ops, changed, restack) {
+        var lower = !!restack
         for (var a in records) {
             var rec = records[a], c = st.byAddr[a]
             var z = c ? zones[rec.monitor] : null
@@ -323,15 +322,18 @@ QtObject {
             }
             c.at = [p.x, p.y]; c.size = [p.w, p.h]; c.minimized = false; c.maximized = false
             if (changed && changed[a] !== undefined && !_underFullscreen(a)) {
-                var nowOut = _isOut(rec.pose), before = _isOut(changed[a])
-                if (nowOut && !before) { op.z = "top"; any = true }
-                else if (rec.pose === "tucked") { op.z = "bottom"; any = true }
+                if (_isOut(rec.pose) && !_isOut(changed[a])) { op.z = "top"; any = true }
+                else lower = true
             }
             if (any) ops.push(op)
         }
-        if (changed && Object.keys(changed).length) {
-            if (!_anyOut() && !dragging) ops = ops.concat(_restackOps(st))
-            _tidySoon()
+        if (changed && Object.keys(changed).length) _tidySoon()
+        if (lower) {
+            // Lowered at once, a stash on its way back would slide under the
+            // stage windows for the whole trip: with motion it waits until
+            // the move is over.
+            if (motion) _lowerT.restart()
+            else ops = ops.concat(_lowerOps())
         }
         _send(ops)
     }
@@ -522,8 +524,7 @@ QtObject {
         }
         // And the stash in its depth order, which a restart or a new layout
         // may have lost.
-        if (!_anyOut() && !dragging) fops = fops.concat(_restackOps(st))
-        _emit(st, fops, _model.dispatch({ type: "zonesChanged" }))
+        _emit(st, fops, _model.dispatch({ type: "zonesChanged" }), true)
         _model.touched()
         _tidySoon()
     }
@@ -800,9 +801,8 @@ QtObject {
         _fsMon = m
         if (!enabled || !m || m === was) return
         _query(function(st) {
-            var ops = []
-            for (var k in records) if (records[k].monitor === m && st.byAddr[k]) ops.push({ hwnd: k, z: "bottom" })
-            _emit(st, ops, _model.dispatch({ type: "fullscreenChanged" }))
+            var list = Object.keys(records).filter(function(k) { return records[k].monitor === m && st.byAddr[k] })
+            _emit(st, _bottomOps(list), _model.dispatch({ type: "fullscreenChanged" }))
         })
     }
 
@@ -855,12 +855,25 @@ QtObject {
             return area(p) - area(q) || (records[q].z || 0) - (records[p].z || 0)
         })
     }
-    // That order, kept behind the stage: each goes to the bottom in turn,
+    // Behind the stage, in that order: each goes to the bottom in turn,
     // front first, so the front one ends on top.
-    function _restackOps(st) {
-        var list = []
-        for (var k in records) if (st.byAddr[k] && !_underFullscreen(k)) list.push(k)
-        return _frontOrder(list).map(function(k) { return { hwnd: k, z: "bottom" } })
+    function _bottomOps(addrs) {
+        return _frontOrder(addrs).map(function(k) { return { hwnd: k, z: "bottom" } })
+    }
+    // What is tucked goes behind the stage, and once nothing is out (and
+    // nothing is in the hand) the whole stash takes its depth order back,
+    // so a small window never stays buried behind a bigger one and
+    // hovering around never reshuffles which spines show. Windows that are
+    // gone are skipped by Backend.
+    function _lowerOps() {
+        var all = !_anyOut() && !dragging
+        return _bottomOps(Object.keys(records).filter(function(k) {
+            return !_underFullscreen(k) && (all || records[k].pose === "tucked")
+        }))
+    }
+    property Timer _lowerT: Timer {
+        interval: Theme.stashMs
+        onTriggered: if (root.enabled) Backend.apply(root._lowerOps())
     }
 
     // ── Drops ─────────────────────────────────────────────────────
