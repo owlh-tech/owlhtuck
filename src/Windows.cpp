@@ -39,14 +39,6 @@ bool covers(const RECT &outer, const RECT &inner)
         && outer.right >= inner.right && outer.bottom >= inner.bottom;
 }
 
-QString deviceName(HMONITOR m)
-{
-    MONITORINFOEXW mi{};
-    mi.cbSize = sizeof(mi);
-    if (!GetMonitorInfoW(m, &mi)) return {};
-    return QString::fromWCharArray(mi.szDevice);
-}
-
 // The program's own name for itself ("Windows Terminal"), from its version
 // resource; empty when it has none.
 QString fileDescription(const wchar_t *path)
@@ -77,12 +69,28 @@ bool selfElevated()
     return r;
 }
 
+// Whether the window already has the size of window rect `w`, so a move
+// can leave its size (and the app's layout) alone.
+bool sameSize(HWND h, const RECT &w)
+{
+    RECT cur;
+    return GetWindowRect(h, &cur) && cur.right - cur.left == w.right - w.left && cur.bottom - cur.top == w.bottom - w.top;
+}
+
+// rcNormalPosition is in workspace coordinates (relative to the work area of
+// the window's monitor) for every window without WS_EX_TOOLWINDOW.
+POINT workspaceOffset(HWND h)
+{
+    if (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) return { 0, 0 };
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+    return { mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top };
+}
+
 } // namespace
 
-Windows::Windows()
-    : m_pid(GetCurrentProcessId()), m_selfElevated(selfElevated())
-{
-}
+Windows::Windows() : m_selfElevated(selfElevated()) {}
 
 QString Windows::hex(HWND h)
 {
@@ -110,11 +118,28 @@ bool Windows::isShellWindow(HWND h)
     return GetClassNameW(h, cls, 256) && shellClass(cls);
 }
 
-bool Windows::isOwn(HWND h) const
+bool Windows::ownProcess(HWND h)
 {
     DWORD pid = 0;
     GetWindowThreadProcessId(h, &pid);
-    return pid == m_pid;
+    return pid == GetCurrentProcessId();
+}
+
+QString Windows::monitorName(HMONITOR m)
+{
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(m, &mi)) return {};
+    return QString::fromWCharArray(mi.szDevice);
+}
+
+void Windows::sendUnassignedKey()
+{
+    INPUT in[2]{};
+    in[0].type = in[1].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = in[1].ki.wVk = 0xE8;
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, in, sizeof(INPUT));
 }
 
 Windows::Proc Windows::procOf(DWORD pid)
@@ -173,17 +198,6 @@ RECT Windows::margins(HWND h)
     return m;
 }
 
-// rcNormalPosition is in workspace coordinates (relative to the work area of
-// the window's monitor) for every window without WS_EX_TOOLWINDOW.
-static POINT workspaceOffset(HWND h)
-{
-    if (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) return { 0, 0 };
-    MONITORINFO mi{};
-    mi.cbSize = sizeof(mi);
-    GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
-    return { mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top };
-}
-
 RECT Windows::normalRect(HWND h, const WINDOWPLACEMENT &wp)
 {
     POINT o = workspaceOffset(h);
@@ -203,6 +217,21 @@ void Windows::setNormal(HWND h, const RECT &v, UINT showCmd)
     wp.showCmd = showCmd;
     wp.flags = 0;
     SetWindowPlacement(h, &wp);
+}
+
+// The window rect for visible bounds: the invisible frame added back.
+RECT Windows::outer(HWND h, const RECT &v)
+{
+    RECT m = margins(h);
+    return { v.left - m.left, v.top - m.top, v.right + m.right, v.bottom + m.bottom };
+}
+
+void Windows::step(HWND h, const RECT &v)
+{
+    if (!IsWindow(h) || IsIconic(h) || IsZoomed(h)) return;
+    RECT w = outer(h, v);
+    UINT f = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS | (sameSize(h, w) ? SWP_NOSIZE : 0);
+    SetWindowPos(h, nullptr, w.left, w.top, w.right - w.left, w.bottom - w.top, f);
 }
 
 QVariantList Windows::monitors() const
@@ -243,6 +272,9 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
 
     QVariantList clients;
     QHash<DWORD, Proc> seen;
+    struct Mon { RECT rc; QString name; };
+    QHash<HMONITOR, Mon> mons;          // asked once per monitor, not per window
+    const DWORD self = GetCurrentProcessId();
     int order = 0;
     for (HWND h : all) {
         if (!IsWindowVisible(h)) continue;
@@ -256,9 +288,14 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         if (shellClass(cls)) continue;
         DWORD pid = 0;
         GetWindowThreadProcessId(h, &pid);
-        if (pid == m_pid) continue;
-        RECT vr;
-        if (!visibleRect(h, vr)) continue;
+        if (pid == self) continue;
+        // Window rect and visible bounds, each asked once: together they are
+        // also the frame margins (as in visibleRect and margins()).
+        RECT wr, vr;
+        if (!GetWindowRect(h, &wr)) continue;
+        bool framed = SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &vr, sizeof(vr)))
+                   && vr.right > vr.left;
+        if (!framed) vr = wr;
         bool iconic = IsIconic(h);
         if (!iconic && (vr.right - vr.left < 8 || vr.bottom - vr.top < 8)) continue;
 
@@ -267,18 +304,25 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         DWORD cloaked = 0;
         DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
         bool zoomed = IsZoomed(h);
-        WINDOWPLACEMENT wp{};
-        wp.length = sizeof(wp);
-        GetWindowPlacement(h, &wp);
-        RECT normal = (iconic || zoomed) ? normalRect(h, wp) : vr;
-        if (!iconic && !zoomed) margins(h);   // remember the frame while it can be measured
+        RECT normal = vr;
+        if (iconic || zoomed) {
+            WINDOWPLACEMENT wp{};
+            wp.length = sizeof(wp);
+            GetWindowPlacement(h, &wp);
+            normal = normalRect(h, wp);
+        } else if (framed) {
+            // Remember the frame while it can be measured.
+            m_margins.insert(h, RECT{ vr.left - wr.left, vr.top - wr.top, wr.right - vr.right, wr.bottom - vr.bottom });
+        }
 
         HMONITOR hm = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO mi{};
-        mi.cbSize = sizeof(mi);
-        GetMonitorInfoW(hm, &mi);
-        RECT wr;
-        GetWindowRect(h, &wr);
+        auto mit = mons.find(hm);
+        if (mit == mons.end()) {
+            MONITORINFOEXW mi{};
+            mi.cbSize = sizeof(mi);
+            GetMonitorInfoW(hm, &mi);
+            mit = mons.insert(hm, { mi.rcMonitor, QString::fromWCharArray(mi.szDevice) });
+        }
         wchar_t title[512];
         int tn = GetWindowTextW(h, title, 512);
 
@@ -293,8 +337,8 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         c.insert("normal", rectMap(normal));
         c.insert("maximized", zoomed);
         c.insert("minimized", iconic);
-        c.insert("fullscreen", !zoomed && !iconic && covers(wr, mi.rcMonitor));
-        c.insert("monitor", deviceName(hm));
+        c.insert("fullscreen", !zoomed && !iconic && covers(wr, mit->rc));
+        c.insert("monitor", mit->name);
         c.insert("cloaked", cloaked != 0);
         c.insert("eligible", cloaked == 0 && !p.exe.isEmpty() && (m_selfElevated || !p.elevated)
                              && !IsHungAppWindow(h));
@@ -356,12 +400,8 @@ void Windows::apply(const QVariantList &ops)
             if (!o.hung) setNormal(o.h, o.r, IsIconic(o.h) ? SW_SHOWMINNOACTIVE : SW_SHOWMAXIMIZED);
             continue;
         }
-        RECT m = margins(o.h);
-        RECT w{ o.r.left - m.left, o.r.top - m.top, o.r.right + m.right, o.r.bottom + m.bottom };
-        RECT cur;
-        GetWindowRect(o.h, &cur);
-        UINT f = flags;
-        if (cur.right - cur.left == w.right - w.left && cur.bottom - cur.top == w.bottom - w.top) f |= SWP_NOSIZE;
+        RECT w = outer(o.h, o.r);
+        UINT f = flags | (sameSize(o.h, w) ? SWP_NOSIZE : 0);
         if (o.hung) { SetWindowPos(o.h, nullptr, w.left, w.top, w.right - w.left, w.bottom - w.top, f | SWP_ASYNCWINDOWPOS); continue; }
         batch.push_back({ o.h, w, f });
     }
@@ -405,14 +445,10 @@ void Windows::apply(const QVariantList &ops)
 bool Windows::focus(HWND h)
 {
     if (!h || !IsWindow(h)) return false;
-    if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
+    if (IsIconic(h)) (IsHungAppWindow(h) ? ShowWindowAsync : ShowWindow)(h, SW_RESTORE);
     if (SetForegroundWindow(h) && GetForegroundWindow() == h) return true;
     // The foreground lock lets the process that sent the last input take
-    // focus. An unassigned key (VK 0xE8) makes that us, harmlessly.
-    INPUT in[2]{};
-    in[0].type = in[1].type = INPUT_KEYBOARD;
-    in[0].ki.wVk = in[1].ki.wVk = 0xE8;
-    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    SendInput(2, in, sizeof(INPUT));
+    // focus. An unassigned key makes that us, harmlessly.
+    sendUnassignedKey();
     return SetForegroundWindow(h);
 }

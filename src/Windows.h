@@ -46,7 +46,6 @@ public:
     void apply(const QVariantList &ops);
 
     bool focus(HWND h);
-    bool isOwn(HWND h) const;
 
     // Our AppBars, so `base` can add their space back.
     void setAppBarRects(const RECT &left, const RECT &right) { m_barL = left; m_barR = right; }
@@ -57,6 +56,15 @@ public:
     static HWND fromHex(const QString &s);
     static bool visibleRect(HWND h, RECT &out);
     static bool isShellWindow(HWND h);
+    static bool ownProcess(HWND h);
+    static QString monitorName(HMONITOR m);
+    // A press and release of an unassigned key (VK 0xE8): makes us the
+    // process that sent the last input, and breaks up a Win key press so its
+    // release doesn't open Start.
+    static void sendUnassignedKey();
+    // One animation frame: a window in the normal state to a new place
+    // (visible bounds), posted so a slow app can't hold us up.
+    void step(HWND h, const RECT &visible);
 
 private:
     struct Proc { QString exe, app; bool elevated = false; };
@@ -64,8 +72,8 @@ private:
     RECT margins(HWND h);
     RECT normalRect(HWND h, const WINDOWPLACEMENT &wp);
     void setNormal(HWND h, const RECT &visible, UINT showCmd);
+    RECT outer(HWND h, const RECT &visible);
 
-    DWORD m_pid;
     bool m_selfElevated = false;
     QHash<DWORD, Proc> m_procs;
     QHash<HWND, RECT> m_margins;        // last frame margins seen in the normal state

@@ -58,6 +58,12 @@ void Motion::cancelMoves(const QVariantList &ops)
 void Motion::animate(const QVariantList &ops, int ms)
 {
     QVariantList now;
+    // What is left of an op once its move is taken over here: its show or
+    // z part, if it has one.
+    auto rest = [&now](QVariantMap m) {
+        m.remove("x"); m.remove("y"); m.remove("w"); m.remove("h");
+        if (m.size() > 1) now.append(m);
+    };
     qint64 t = m_clock.elapsed();
     for (const QVariant &v : ops) {
         QVariantMap m = v.toMap();
@@ -72,19 +78,10 @@ void Motion::animate(const QVariantList &ops, int ms)
         int x = m.value("x").toInt(), y = m.value("y").toInt();
         RECT to{ x, y, x + m.value("w").toInt(), y + m.value("h").toInt() };
         auto it = m_tracks.find(h);
-        if (it != m_tracks.end() && sameRect(it->to, to)) {
-            m.remove("x"); m.remove("y"); m.remove("w"); m.remove("h");   // already on its way there
-            if (m.size() > 1) now.append(m);
-            continue;
-        }
+        if (it != m_tracks.end() && sameRect(it->to, to)) { rest(m); continue; }   // already on its way there
         RECT cur;
         if (!Windows::visibleRect(h, cur)) { now.append(m); continue; }
-        if (sameRect(cur, to)) {
-            cancel(h);
-            m.remove("x"); m.remove("y"); m.remove("w"); m.remove("h");
-            if (m.size() > 1) now.append(m);
-            continue;
-        }
+        if (sameRect(cur, to)) { cancel(h); rest(m); continue; }
         // A new size lands at once, around the window's centre; then it travels.
         int w = to.right - to.left, hh = to.bottom - to.top;
         RECT from = cur;
@@ -96,8 +93,7 @@ void Motion::animate(const QVariantList &ops, int ms)
             now.append(sized);
         }
         m_tracks.insert(h, { from, to, t, ms });
-        m.remove("x"); m.remove("y"); m.remove("w"); m.remove("h");
-        if (m.size() > 1) now.append(m);                 // its show / z part
+        rest(m);
     }
     if (!now.isEmpty()) m_win->apply(now);
     if (!m_tracks.isEmpty() && !m_timer.isActive()) m_timer.start();
@@ -105,22 +101,19 @@ void Motion::animate(const QVariantList &ops, int ms)
 
 void Motion::tick()
 {
+    // Straight to the window, not through apply's ops: this runs every frame.
     qint64 t = m_clock.elapsed();
-    QVariantList step;
     for (auto it = m_tracks.begin(); it != m_tracks.end();) {
         HWND h = it.key();
         const Track &k = it.value();
         if (!IsWindow(h)) { it = m_tracks.erase(it); continue; }
         double p = std::min(1.0, double(t - k.start) / k.ms);
         double e = ease(p);
-        auto lerp = [e](LONG a, LONG b) { return int(std::lround(a + (b - a) * e)); };
-        int x = lerp(k.from.left, k.to.left), y = lerp(k.from.top, k.to.top);
-        step.append(QVariantMap{ { "hwnd", Windows::hex(h) }, { "x", x }, { "y", y },
-                                 { "w", int(k.to.right - k.to.left) }, { "h", int(k.to.bottom - k.to.top) },
-                                 { "async", true } });
+        auto lerp = [e](LONG a, LONG b) { return LONG(std::lround(a + (b - a) * e)); };
+        LONG x = lerp(k.from.left, k.to.left), y = lerp(k.from.top, k.to.top);
+        m_win->step(h, { x, y, x + (k.to.right - k.to.left), y + (k.to.bottom - k.to.top) });
         if (p >= 1.0) it = m_tracks.erase(it);
         else ++it;
     }
-    if (!step.isEmpty()) m_win->apply(step);
     if (m_tracks.isEmpty()) m_timer.stop();
 }
