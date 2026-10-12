@@ -21,7 +21,7 @@ public:
     // { clients: [...], monitors: [...], active: hwnd | "" }. A client:
     //   { addr, cls, exe, app, title, at: [x, y], size: [w, h],
     //     normal: { x, y, w, h }, maximized, minimized, fullscreen,
-    //     monitor, cloaked, eligible, resizable, order }
+    //     monitor, cloaked, eligible, resizable, stashed, order }
     // `order` is the z-order, 0 on top. `normal` is the restored rect (the
     // one a maximized or minimized window comes back to).
     QVariantMap snapshot(const QSet<HWND> &stashes);
