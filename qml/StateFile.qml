@@ -5,8 +5,7 @@ import QtQuick
 // is ignored, so built-in defaults never overwrite settings not yet read.
 //
 //   StateFile { name: "settings.json"; onLoaded: (d) => ... }
-//   store.save(value)      debounced
-//   store.saveNow(value)   written before this returns
+//   store.save(value)      debounced, and written at the latest on quit
 QtObject {
     id: root
 
@@ -15,7 +14,6 @@ QtObject {
     // Report edits made from outside (an editor opened from the tray).
     property bool watch: false
 
-    readonly property bool ready: _ready
     signal loaded(var data)
     signal changedOutside(var data)
 
@@ -24,12 +22,6 @@ QtObject {
         _pending = value
         _dirty = true
         _timer.restart()
-    }
-    function saveNow(value) {
-        if (!_ready) return
-        _pending = value
-        _dirty = true
-        flush()
     }
     function flush() {
         _timer.stop()
@@ -42,6 +34,12 @@ QtObject {
     property bool _dirty: false
     property var _pending: null
     property Timer _timer: Timer { interval: root.delay; onTriggered: root.flush() }
+    // Quit tears the engine down without waiting for the timer, and a stash
+    // made just before it would be gone from the records on the next start.
+    property Connections _quit: Connections {
+        target: Qt.application
+        function onAboutToQuit() { root.flush() }
+    }
 
     property Connections _files: Connections {
         target: Backend

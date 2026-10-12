@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 
@@ -41,8 +42,9 @@ Window {
     onCrossingsChanged: { flash = true; flashT.restart() }
     Timer { id: flashT; interval: Theme.durSlow; onTriggered: win.flash = false }
 
-    readonly property int stageTop: zone ? zone.uy + service.inset - oy : 0
-    readonly property int stageBottom: zone ? zone.y1 + service.edgeGap - service.inset - oy : 0
+    readonly property var hair: zone ? service.hairline(zone) : null
+    readonly property int stageTop: hair ? hair.y - oy : 0
+    readonly property int stageBottom: hair ? hair.y + hair.h - oy : 0
 
     Repeater {
         model: [ { left: true }, { left: false } ]
@@ -55,8 +57,7 @@ Window {
             y: win.stageTop
             height: win.stageBottom - win.stageTop
             width: Math.max(0, g - win.service.inset)
-            x: !win.zone ? 0 : modelData.left ? win.zone.fl - win.service.inset - g + win.service.inset - win.ox
-                                               : win.zone.fr + win.service.inset - win.ox
+            x: !win.zone ? 0 : modelData.left ? win.zone.fl - g - win.ox : win.zone.fr + win.service.inset - win.ox
             radius: win.px(Theme.radiusHairline)
             color: Theme.gutterTint
         }

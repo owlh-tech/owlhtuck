@@ -57,11 +57,31 @@ QtObject {
     property var    exclude:     ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
                                   "textinputhost\\.exe", "lockapp\\.exe"]
 
-    readonly property var limits: ({
+    // The plain settings, as `set <key> <value>` and settings.json take
+    // them: a range for numbers, the choices for strings, or "bool".
+    readonly property var _settings: ({
+        sides:       ["both", "left", "right"],
         ratio:       [0.10, 0.30],
         minHeight:   [80, 240],
-        stageMargin: [50, 150]
+        stageMargin: [50, 150],
+        gutterTint:  "bool",
+        clickHold:   "bool",
+        motion:      "bool",
+        hideTaskbar: "bool",
+        rail:        "bool",
+        startButton: ["palette", "start"]
     })
+    // A value for `key` from outside, or undefined if it isn't one.
+    function _valid(key, v) {
+        var spec = _settings[key]
+        if (spec === undefined || v === undefined || v === null) return undefined
+        if (spec === "bool") return v === true || v === 1 || v === "1" || v === "true"
+        if (typeof spec[0] === "string") return spec.indexOf(v) >= 0 ? v : undefined
+        v = Number(v)
+        if (isNaN(v)) return undefined
+        v = Math.max(spec[0], Math.min(spec[1], v))
+        return key === "ratio" ? v : Math.round(v)
+    }
 
     // ── Constants, in logical px; px() scales by the primary's DPI ──
     property real s: 1                         // primary DPI / 96
@@ -132,18 +152,8 @@ QtObject {
     }
 
     function setValue(key, v) {
-        if (["sides", "ratio", "gutterTint", "clickHold", "minHeight", "stageMargin", "motion", "hideTaskbar", "rail", "startButton"].indexOf(key) < 0) return
-        if (typeof root[key] === "number") {
-            v = Number(v)
-            if (isNaN(v)) return
-            if (limits[key]) v = Math.max(limits[key][0], Math.min(limits[key][1], v))
-            if (key !== "ratio") v = Math.round(v)
-        } else if (typeof root[key] === "boolean") {
-            v = v === true || v === "1" || v === "true"
-        } else if (key === "startButton" && ["palette", "start"].indexOf(v) < 0) {
-            return
-        }
-        if (root[key] === v) return
+        v = _valid(key, v)
+        if (v === undefined || root[key] === v) return
         root[key] = v
         _save()
         if (!enabled) return
@@ -153,7 +163,6 @@ QtObject {
         else if (key === "rail") { _applyTopBar(); _relayoutSoon() }
     }
 
-    function isStashed(addr) { return records[addr] !== undefined }
     // Out in front because the pointer (or a click) is on it.
     function isPeeking(addr) { var p = _model.poseOf(addr); return p === "peek" || p === "held" }
     function zoneById(id) { return zones[id] || null }
@@ -177,7 +186,7 @@ QtObject {
     function swapActive(hwnd) {
         if (!enabled) return "off"
         _query(function(st) {
-            var a = hwnd ? hwnd : records[st.active] ? st.active
+            var a = hwnd ? _hwndArg(hwnd) : records[st.active] ? st.active
                   : (_ptr.where === "on" && records[_ptr.addr] ? _ptr.addr : "")
             if (records[a]) _swap(st, a)
         })
@@ -236,10 +245,13 @@ QtObject {
         _save()
     }
 
+    // A handle as `tuck-win.exe <command> 0x1A2B` gives it: our keys are
+    // lowercase hex without the 0x.
+    function _hwndArg(h) { return ("" + h).toLowerCase().replace(/^0x/, "") }
     function _onActive(fn, hwnd) {
         if (!enabled) return "off"
         _query(function(st) {
-            var c = st.byAddr[hwnd ? ("" + hwnd).toLowerCase().replace(/^0x/, "") : st.active]
+            var c = st.byAddr[hwnd ? _hwndArg(hwnd) : st.active]
             if (c) fn(st, c.addr, c, records[c.addr])
         })
         return "ok"
@@ -289,9 +301,12 @@ QtObject {
     // ── Events → poses → windows ──────────────────────────────────
     // Run events through the pose machine, then move every window whose
     // place changed. `replay`: after it, re-apply where the pointer is now
-    // (a released hold goes wherever the pointer says).
+    // (a released hold goes wherever the pointer says). Without one, events
+    // that change no pose (the pointer crossing from one stage window to
+    // the next) end here, without a snapshot.
     function _event(evs, replay) {
         if (!enabled) return
+        if (!replay && !evs.some(_movesAny)) return
         _query(function(st) {
             var changed = {}
             function merge(ch) { for (var a in ch) if (changed[a] === undefined) changed[a] = ch[a] }
@@ -305,11 +320,10 @@ QtObject {
     // The diff: every record's place against where its window is in the
     // snapshot, sent as one batch. `changed` (addr -> previous pose): a
     // window that just came out is raised without activation, one that
-    // tucked goes behind the stage; once nothing is out the stash's depth
-    // order comes back (see _frontOrder), so a small window never stays
-    // buried behind a bigger one and hovering around never reshuffles which
-    // spines show.
-    function _emit(st, ops, changed) {
+    // tucked goes behind the stage (see _lowerOps). `restack`: put the stash
+    // back in its depth order even if no pose changed.
+    function _emit(st, ops, changed, restack) {
+        var lower = !!restack
         for (var a in records) {
             var rec = records[a], c = st.byAddr[a]
             var z = c ? zones[rec.monitor] : null
@@ -324,17 +338,24 @@ QtObject {
             }
             c.at = [p.x, p.y]; c.size = [p.w, p.h]; c.minimized = false; c.maximized = false
             if (changed && changed[a] !== undefined && !_underFullscreen(a)) {
-                var nowOut = _isOut(rec.pose), before = _isOut(changed[a])
-                if (nowOut && !before) { op.z = "top"; any = true }
-                else if (rec.pose === "tucked") { op.z = "bottom"; any = true }
+                if (_isOut(rec.pose) && !_isOut(changed[a])) { op.z = "top"; any = true }
+                else lower = true
             }
             if (any) ops.push(op)
         }
-        if (changed && Object.keys(changed).length) {
-            if (!_anyOut() && !dragging) ops = ops.concat(_restackOps(st))
-            _tidySoon()
+        if (changed && Object.keys(changed).length) _tidySoon()
+        if (lower) {
+            // Lowered at once, a stash on its way back would slide under the
+            // stage windows for the whole trip: with motion it waits until
+            // the move is over.
+            if (motion) _lowerT.restart()
+            else ops = ops.concat(_lowerOps())
         }
         _send(ops)
+    }
+    function _movesAny(ev) {
+        for (var a in records) if (_model.transition(a, ev) !== records[a].pose) return true
+        return false
     }
     function _isOut(pose) { return pose === "peek" || pose === "held" }
     function _anyOut() { for (var a in records) if (_isOut(records[a].pose)) return true; return false }
@@ -436,10 +457,16 @@ QtObject {
             spinePad: spinePad, spineW: spineW, castGap: castGap, gaps: { t: g, r: g, b: g, l: g }
         })
         if (!r) return
-        compact = r.compact; leftOn = r.leftOn; rightOn = r.rightOn; narrowFallback = r.narrowFallback
-        zones = r.zones
-        primaryId = p.id
-        _zoneSig = JSON.stringify(r) + s
+        // Every snapshot comes through here, and a new `zones` object would
+        // re-evaluate every binding over it (the backdrops, the rail): only
+        // a real change is assigned.
+        var sig = JSON.stringify(r) + s
+        if (sig !== _zoneSig) {
+            _zoneSig = sig
+            compact = r.compact; leftOn = r.leftOn; rightOn = r.rightOn; narrowFallback = r.narrowFallback
+            zones = r.zones
+            primaryId = p.id
+        }
         if (enabled) { hairLeft = r.GL; hairRight = r.GR }
     }
 
@@ -469,10 +496,14 @@ QtObject {
 
     function _sideOn(side) { return side === "left" ? leftOn : side === "right" ? rightOn : false }
 
-    // The stage of a zone: the work area between the gutters.
+    // The stage of a zone: the work area between the gutters. The hairline
+    // runs `inset` inside it (Backdrop draws it from here), and a fill
+    // `fillGap` inside that.
     function _stage(z) {
         return { x: z.fl - inset, y: z.uy, w: (z.fr + inset) - (z.fl - inset), h: z.y1 + edgeGap - z.uy }
     }
+    function _shrink(r, d) { return { x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d } }
+    function hairline(z) { return _shrink(_stage(z), inset) }
     function _clampStage(r, z) {
         var S = _stage(z)
         var w = Math.min(r.w, S.w), h = Math.min(r.h, S.h)
@@ -517,8 +548,7 @@ QtObject {
         }
         // And the stash in its depth order, which a restart or a new layout
         // may have lost.
-        if (!_anyOut() && !dragging) fops = fops.concat(_restackOps(st))
-        _emit(st, fops, _model.dispatch({ type: "zonesChanged" }))
+        _emit(st, fops, _model.dispatch({ type: "zonesChanged" }), true)
         _model.touched()
         _tidySoon()
     }
@@ -528,10 +558,12 @@ QtObject {
         if (!c || !c.addr || !c.eligible || c.fullscreen) return false
         return !excluded(c.exe)
     }
+    // The rail asks for every window on every change: compiled once per edit.
+    readonly property var _excludeRe: exclude.map(function(x) {
+        try { return new RegExp("^(" + x + ")$", "i") } catch (e) { return null }
+    }).filter(function(re) { return re !== null })
     function excluded(exe) {
-        for (var i = 0; i < exclude.length; i++) {
-            try { if (new RegExp("^(" + exclude[i] + ")$", "i").test(exe)) return true } catch (e) {}
-        }
+        for (var i = 0; i < _excludeRe.length; i++) if (_excludeRe[i].test(exe)) return true
         return false
     }
 
@@ -551,13 +583,8 @@ QtObject {
             if (_near(pre ? pre.rect : _rectOf(c), _fills[a].at)) pre = { maximized: true, rect: _fills[a].rect }
             delete _fills[a]
         }
-        var rec = prev || { addr: a, exe: c.exe,
-                            pre: pre || { maximized: !!c.maximized,
-                                          rect: c.maximized || c.minimized ? c.normal
-                                                                           : { x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] } } }
-        var size = c.resizable
-            ? Geo.organicSize(z, compact, a, c.exe, [rec.pre.rect.w, rec.pre.rect.h], sizeMemory, px(minHeight))
-            : [c.size[0], c.size[1]]
+        var rec = prev || { addr: a, exe: c.exe, pre: pre || { maximized: !!c.maximized, rect: _rectOf(c) } }
+        var size = _arrivalSize(z, a, c, rec.pre.rect)
         // The first size an app gets in the stash is its size from then on.
         if (c.resizable) _remember(c.exe, size, z)
         rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe; rec.unit = z.unit
@@ -571,6 +598,17 @@ QtObject {
         _tidySoon(a)
     }
 
+    // The size `a` gets arriving in a gutter of z: its own if it can't be
+    // resized, else what its app last had there, or a preset picked from
+    // `pre` (its rect before).
+    function _arrivalSize(z, a, c, pre) {
+        if (!c.resizable) return [c.size[0], c.size[1]]
+        return Geo.organicSize(z, compact, a, c.exe, [pre.w, pre.h], sizeMemory, px(minHeight))
+    }
+    // A window's rect before it arrives: a fill's is the one it had before
+    // it filled the stage (as _stashAt will take it).
+    function _preRect(a, c) { return _filled(c) ? _fills[a].rect : _rectOf(c) }
+
     // A keyboard arrival lands loosely in the gutter and steps aside only
     // when it would sit almost exactly on another stash.
     function _stashScattered(st, a, side, cy) {
@@ -579,8 +617,7 @@ QtObject {
         var prev = records[a], mon = prev ? prev.monitor : c.monitor
         var z = zones[mon]
         if (!z) return
-        var pre = prev ? [prev.pre.rect.w, prev.pre.rect.h] : c.size
-        var w = c.resizable ? Geo.organicSize(z, compact, a, c.exe, pre, sizeMemory, px(minHeight))[0] : c.size[0]
+        var w = _arrivalSize(z, a, c, prev ? prev.pre.rect : _preRect(a, c))[0]
         var cx = Geo.scatterCx(z, side, a, w)
         var near = px(48), step = px(72)
         for (var n = 0; n < 8; n++) {
@@ -627,32 +664,38 @@ QtObject {
         _tidySoon()
     }
 
-    // The way back: the `pre` rect clamped to the stage, or filling the
-    // stage if it was maximized (or `fill`), with `pre` as its size before.
-    // With the mode off (or off the primary) that is a real maximize, with
-    // `pre` as its restored rect. `keep` ("min" | "max" | "hidden"):
-    // the window was just put in that state by its user or app; only its
+    // The way back for one stash (`c`: its window, if known): the `pre`
+    // rect clamped to the stage, centred on `drop` when it was dragged out
+    // (on the stage of the monitor it was dropped on), or filling the stage
+    // if it was maximized before or `fill` asks for it and it can be
+    // resized. On the primary's stage with the mode on that is a fill (`r`
+    // its size before); anywhere else a real maximize (`max`), with `r` as
+    // its restored rect. The ghost of an armed drag shows the same answer.
+    function _wayBack(rec, c, drop, fill) {
+        var z = (drop && Geo.zoneAt(zones, drop.x, drop.y)) || zones[rec.monitor] || zones[primaryId]
+        var pre = rec.pre || {}, r = pre.rect || rec.rest
+        if (drop) r = { x: drop.x - r.w / 2, y: drop.y - r.h / 2, w: r.w, h: r.h }
+        if (z) r = _clampStage(r, z)
+        var resizable = !!c && c.resizable
+        var big = !!pre.maximized || (!!fill && resizable)
+        var fills = big && enabled && resizable && !!z && z.id === primaryId
+        return { z: z, r: r, fill: fills, max: big && !fills }
+    }
+
+    // The ops for the way back. `keep` ("min" | "max" | "hidden"): the
+    // window was just put in that state by its user or app; only its
     // restored rect is set.
     function _unstashOps(st, addrs, drop, keep, fill) {
         var ops = []
         for (var i = 0; i < addrs.length; i++) {
             var a = addrs[i], rec = records[a]
             if (!rec) continue
-            var z = zones[rec.monitor] || zones[primaryId]
-            var pre = rec.pre || {}, r = pre.rect || rec.rest
-            if (drop) r = { x: drop.x - r.w / 2, y: drop.y - r.h / 2, w: r.w, h: r.h }
-            if (z) r = _clampStage(r, z)
-            var op = { hwnd: a, x: r.x, y: r.y, w: r.w, h: r.h }
-            if (keep) op.keep = keep
-            else {
-                op.show = true
-                if (fill || pre.maximized) {
-                    var c = st.byAddr[a]
-                    var fo = enabled && c && c.resizable && rec.monitor === primaryId ? _fillOp(a, r) : null
-                    if (fo) op = fo
-                    else op.maximize = true
-                }
-            }
+            var w = _wayBack(rec, st.byAddr[a], drop, fill)
+            var op = { hwnd: a, x: w.r.x, y: w.r.y, w: w.r.w, h: w.r.h }
+            var fo = !keep && w.fill ? _fillOp(a, w.r) : null
+            if (fo) op = fo
+            else if (keep) op.keep = keep
+            else { op.show = true; if (w.fill || w.max) op.maximize = true }
             ops.push(op)
         }
         return ops
@@ -676,10 +719,11 @@ QtObject {
 
     // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
     // The stash and the window on stage trade places: the stash takes the
-    // stage window's rect (filling the stage if it filled it or was
-    // maximized, or `fill`), the stage window
-    // takes the stash's spot (rest, size, depth). With several on stage it
-    // replaces the one in front; an empty stage just takes the stash.
+    // stage window's rect (filling the stage if that one filled it or was
+    // maximized, or `fill`; one that can't be resized keeps its size,
+    // centred there), and the stage window takes the stash's spot (rest,
+    // size, depth). With several on stage it replaces the one in front; an
+    // empty stage just takes the stash.
     function _swap(st, a, fill) {
         var S = st.byAddr[a], rec = records[a]
         var z = rec ? zones[rec.monitor] : null
@@ -701,9 +745,11 @@ QtObject {
             pre: { maximized: !!T.maximized || tf, rect: tr }, pose: "tucked"
         }
         if (!T.resizable) { nr.rest.w = T.size[0]; nr.rest.h = T.size[1] }
-        var big = !!T.maximized || tf || (!!fill && S.resizable)
-        var fo = big && S.resizable && rec.monitor === primaryId ? _fillOp(a, tr) : null
-        var ops = [fo || { hwnd: a, show: true, x: tr.x, y: tr.y, w: tr.w, h: tr.h, maximize: big }]
+        var big = S.resizable && (!!T.maximized || tf || !!fill)
+        var fo = big && rec.monitor === primaryId ? _fillOp(a, tr) : null
+        var to = S.resizable ? tr : _clampStage({ x: tr.x + (tr.w - S.size[0]) / 2, y: tr.y + (tr.h - S.size[1]) / 2,
+                                                  w: S.size[0], h: S.size[1] }, z)
+        var ops = [fo || { hwnd: a, show: true, x: to.x, y: to.y, w: to.w, h: to.h, maximize: big }]
         var next = Object.assign({}, records)
         delete next[a]
         next[t] = nr
@@ -724,10 +770,7 @@ QtObject {
     // Maximizing one fills; maximizing a fill puts it back to its size before.
     function _fillRect() {
         var z = zones[primaryId]
-        if (!z) return null
-        var top = z.uy + inset, bottom = z.y1 + edgeGap - inset   // the hairline's (Backdrop.qml)
-        var g = fillGap
-        return { x: z.fl + g, y: top + g, w: z.fr - z.fl - 2 * g, h: bottom - top - 2 * g }
+        return z ? _shrink(hairline(z), fillGap) : null
     }
     function _near(p, q) {
         return !!p && !!q && Math.abs(p.x - q.x) <= 4 && Math.abs(p.y - q.y) <= 4
@@ -795,9 +838,8 @@ QtObject {
         _fsMon = m
         if (!enabled || !m || m === was) return
         _query(function(st) {
-            var ops = []
-            for (var k in records) if (records[k].monitor === m && st.byAddr[k]) ops.push({ hwnd: k, z: "bottom" })
-            _emit(st, ops, _model.dispatch({ type: "fullscreenChanged" }))
+            var list = Object.keys(records).filter(function(k) { return records[k].monitor === m && st.byAddr[k] })
+            _emit(st, _bottomOps(list), _model.dispatch({ type: "fullscreenChanged" }))
         })
     }
 
@@ -813,7 +855,13 @@ QtObject {
     // mover: the window that just arrived or was put down; when it would
     // cost another window its name, IT steps aside.
     property string _tidyMover: ""
-    function _tidySoon(mover) { if (mover) _tidyMover = mover; _tidyT.restart() }
+    // Only compact screens have spines; elsewhere there is nothing to tidy
+    // and no snapshot to take for it.
+    function _tidySoon(mover) {
+        if (!enabled || !compact) { if (spines.length) spines = []; return }
+        if (mover) _tidyMover = mover
+        _tidyT.restart()
+    }
 
     function _appName(c) {
         if (c.app && c.app.length <= 32) return c.app
@@ -850,12 +898,25 @@ QtObject {
             return area(p) - area(q) || (records[q].z || 0) - (records[p].z || 0)
         })
     }
-    // That order, kept behind the stage: each goes to the bottom in turn,
+    // Behind the stage, in that order: each goes to the bottom in turn,
     // front first, so the front one ends on top.
-    function _restackOps(st) {
-        var list = []
-        for (var k in records) if (st.byAddr[k] && !_underFullscreen(k)) list.push(k)
-        return _frontOrder(list).map(function(k) { return { hwnd: k, z: "bottom" } })
+    function _bottomOps(addrs) {
+        return _frontOrder(addrs).map(function(k) { return { hwnd: k, z: "bottom" } })
+    }
+    // What is tucked goes behind the stage, and once nothing is out (and
+    // nothing is in the hand) the whole stash takes its depth order back,
+    // so a small window never stays buried behind a bigger one and
+    // hovering around never reshuffles which spines show. Windows that are
+    // gone are skipped by Backend.
+    function _lowerOps() {
+        var all = !_anyOut() && !dragging
+        return _bottomOps(Object.keys(records).filter(function(k) {
+            return !_underFullscreen(k) && (all || records[k].pose === "tucked")
+        }))
+    }
+    property Timer _lowerT: Timer {
+        interval: Theme.stashMs
+        onTriggered: if (root.enabled) Backend.apply(root._lowerOps())
     }
 
     // ── Drops ─────────────────────────────────────────────────────
@@ -874,10 +935,9 @@ QtObject {
     function _handleDrop(st, d) {
         var rec = records[d.addr], c = st.byAddr[d.addr]
         if (d.resized) {
-            // Resized by hand: it stays where it is, and its app remembers the size.
-            if (!rec || !c) return
-            _remember(c.exe, c.size, zones[rec.monitor])
-            _settle(st, d.addr)
+            // Resized by hand: it stays where it is (its app's new size was
+            // taken by _sync, as this snapshot came in).
+            if (rec && c) _settle(st, d.addr)
             return
         }
         if (d.maxd < clickSlop) return                                       // a click on the title bar
@@ -923,10 +983,11 @@ QtObject {
         var rec = records[dragAddr]
         // A stash dragged over the stage goes back unless it is held there,
         // so for it the hairline pulses once on ARMING, and the ghost shows
-        // where it will really land: its stash spot, or the stage once armed.
+        // where it will really land: its stash spot, or once armed its place
+        // on the stage.
         if (rec && zone === "focus") {
             if (dragArmed && !wasArmed) crossings++
-            ghost = dragArmed ? _stageGhost(x, y) : _ghostAt(dragAddr, rec.side, hcx, hcy)
+            ghost = dragArmed ? _outGhost(rec, x, y) : _ghostAt(dragAddr, rec.side, hcx, hcy)
             return
         }
         if (!rec && prev !== "" && prev !== zone && stashy(prev) !== stashy(zone) && zone !== "none" && prev !== "none")
@@ -934,22 +995,23 @@ QtObject {
         ghost = stashy(zone) ? _ghostAt(dragAddr, zone, hcx, hcy) : null
     }
 
-    // Where an armed stash goes: it fills the stage it is dropped on.
-    function _stageGhost(x, y) {
-        var z = Geo.zoneAt(zones, x, y)
-        if (!z || !records[dragAddr]) return null
-        var r = _stage(z)
-        return { x: r.x, y: r.y, w: r.w, h: r.h, monitor: z.id, mx: z.mx, my: z.my }
+    // Where an armed stash goes if let go at x, y (see _unstash: it fills).
+    function _outGhost(rec, x, y) {
+        var w = _wayBack(rec, _st ? _st.byAddr[rec.addr] : null, { x: x, y: y }, true)
+        if (!w.z) return null
+        var r = w.fill ? _fillRect() : w.max ? _stage(w.z) : w.r
+        return { x: r.x, y: r.y, w: r.w, h: r.h, monitor: w.z.id, mx: w.z.mx, my: w.z.my }
     }
 
     // Where a dragged window would rest in `side` with its centre at cx/cy.
     function _ghostAt(a, side, cx, cy) {
         var z = Geo.zoneAt(zones, cx, cy)
         if (!z) return null
+        // The window as of the last snapshot (none is taken while dragging).
         var c = _st ? _st.byAddr[a] : null, rec = records[a]
-        var size = (rec && rec.side === side && c) || (c && !c.resizable) ? c.size
-                 : Geo.organicSize(z, compact, a, c ? c.exe : "",
-                                   rec ? [rec.pre.rect.w, rec.pre.rect.h] : (c ? c.size : null), sizeMemory, px(minHeight))
+        var size = !c ? Geo.organicSize(z, compact, a, "", null, sizeMemory, px(minHeight))
+                 : rec && rec.side === side ? c.size
+                 : _arrivalSize(z, a, c, rec ? rec.pre.rect : _preRect(a, c))
         return { x: Geo.restX(z, compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
                  w: size[0], h: size[1], monitor: z.id, mx: z.mx, my: z.my }
     }
@@ -960,11 +1022,14 @@ QtObject {
     // dialog). Settled a beat late: focus can sweep through several windows.
     property Timer _focusT: Timer {
         interval: 140
-        onTriggered: if (root.enabled) root._query(function(st) {
-            var a = st.active
-            if (st.byAddr[a] && !root.records[a] && root._ptr.where !== "on")
-                root._emit(st, [], root._model.dispatch({ type: "stageFocused" }))
-        })
+        onTriggered: {
+            var ev = { type: "stageFocused" }
+            if (!root.enabled || root._ptr.where === "on" || !root._movesAny(ev)) return
+            root._query(function(st) {
+                var a = st.active
+                if (st.byAddr[a] && !root.records[a]) root._emit(st, [], root._model.dispatch(ev))
+            })
+        }
     }
 
     property Connections _backend: Connections {
@@ -991,7 +1056,7 @@ QtObject {
             else root._release(h, "hidden")
         }
         function onTitleChanged(h, t) {
-            if (!root.spines.length) return
+            if (!root.spines.some(function(sp) { return sp.addr === h && sp.title !== t })) return
             root.spines = root.spines.map(function(sp) { return sp.addr === h ? Object.assign({}, sp, { title: t }) : sp })
         }
         function onFullscreen(m) { root._onFullscreen(m) }
@@ -1032,9 +1097,7 @@ QtObject {
     // Coalesce bursts (a display change's event storm) into one pass.
     property Timer _relayoutT: Timer {
         interval: 120
-        onTriggered: root._query(function(st) {
-            if (!root.enabled) return
-            root._computeZones(st)
+        onTriggered: if (root.enabled) root._query(function(st) {
             root._applyGutters()
             root._applyTopBar()
             root._pushTracking()
@@ -1078,13 +1141,9 @@ QtObject {
 
     function _readSettings(d) {
         if (!d) return
-        var strs = { sides: ["both", "left", "right"], startButton: ["palette", "start"] }
-        for (var k in strs) if (strs[k].indexOf(d[k]) >= 0) root[k] = d[k]
-        var bools = ["gutterTint", "clickHold", "motion", "hideTaskbar", "rail"]
-        for (var i = 0; i < bools.length; i++) if (d[bools[i]] !== undefined) root[bools[i]] = !!d[bools[i]]
-        for (var key in limits) {
-            var v = d[key]
-            if (v !== undefined && !isNaN(v)) root[key] = Math.max(limits[key][0], Math.min(limits[key][1], v))
+        for (var k in _settings) {
+            var v = _valid(k, d[k])
+            if (v !== undefined && root[k] !== v) root[k] = v
         }
         if (Array.isArray(d.exclude)) exclude = d.exclude.filter(function(s) { return typeof s === "string" })
         if (d.sizes && typeof d.sizes === "object") sizeMemory = d.sizes
@@ -1100,9 +1159,15 @@ QtObject {
         }
         // Edited by hand: take it, then lay out again (or switch).
         onChangedOutside: (d) => {
+            var held = root.clickHold
             root._readSettings(d)
             if (d.enabled !== undefined && !!d.enabled !== root.enabled) root.setEnabled(!!d.enabled)
-            else if (root.enabled) { Backend.suppressTaskbar(root.hideTaskbar); root._applyTopBar(); root._relayoutSoon() }
+            else if (root.enabled) {
+                if (held && !root.clickHold) root.released()
+                Backend.suppressTaskbar(root.hideTaskbar)
+                root._applyTopBar()
+                root._relayoutSoon()
+            }
         }
     }
 
@@ -1122,9 +1187,10 @@ QtObject {
 
     function _save() {
         if (!_loaded) return
-        _store.save({
-            enabled: enabled, sides: sides, ratio: ratio, gutterTint: gutterTint, clickHold: clickHold,
-            motion: motion, hideTaskbar: hideTaskbar, rail: rail, startButton: startButton, minHeight: minHeight, stageMargin: stageMargin, exclude: exclude, sizes: sizeMemory
-        })
+        var d = { enabled: enabled }
+        for (var k in _settings) d[k] = root[k]
+        d.exclude = exclude
+        d.sizes = sizeMemory
+        _store.save(d)
     }
 }

@@ -17,16 +17,23 @@ Window {
     visible: g !== null && service.enabled
 
     // Hold the last slot through a re-target instead of snapping to 0,0.
+    // A ghost that appears starts on its slot; only a shown one glides
+    // (otherwise it would slide in from where the last drag left it).
     property var last: ({ x: 0, y: 0, w: 1, h: 1 })
-    onGChanged: if (g) last = g
+    property bool glide: false
+    onGChanged: {
+        if (!g) { glide = false; return }
+        last = g
+        glide = true
+    }
 
     x: last.x
     y: last.y
     width: Math.max(1, last.w)
     height: Math.max(1, last.h)
     // Follows the pointer's slot: short, arriving curve, re-targetable.
-    Behavior on y      { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
-    Behavior on height { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+    Behavior on y      { enabled: root.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+    Behavior on height { enabled: root.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
 
     Component.onCompleted: Backend.initOverlay(root, false)
 
