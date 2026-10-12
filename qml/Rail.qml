@@ -22,6 +22,15 @@ Window {
     readonly property rect statusRect: Qt.rect(win.x + status.x + right.x, win.y + status.y + right.y, status.width, status.height)
 
     function px(v) { return service.px(v) }
+    // The app icons' size: 20 px scaled, moved to the nearest size icons are
+    // drawn at (125% gives 24 rather than 25, 175% 36 rather than 35), so the
+    // app's own pixels land on the screen's instead of a rescale of them.
+    readonly property int iconSize: {
+        var want = px(20), sizes = [16, 20, 24, 30, 32, 36, 40, 48, 64, 72, 80, 96], best = sizes[0]
+        for (var i = 1; i < sizes.length; i++)
+            if (Math.abs(sizes[i] - want) < Math.abs(best - want)) best = sizes[i]
+        return Math.abs(best - want) <= Math.max(1, want / 16) ? best : want
+    }
 
     readonly property var zone: { service.zones; return service.zoneById(service.primaryId) }
     property var bar: Backend.topBar()
@@ -126,13 +135,23 @@ Window {
                 width: tasks.slot
                 onClicked: service.present(modelData)
 
+                // At its own size, one image pixel to a screen pixel. Asked
+                // again a moment after the window shows up (some set their
+                // icon only once they are on screen), and again if it failed.
+                property int asks: 0
+                Timer {
+                    interval: task.asks === 0 ? 2000 : 4000
+                    repeat: true
+                    running: task.asks === 0 || (icon.status === Image.Error && task.asks < 3)
+                    onTriggered: task.asks++
+                }
                 Image {
                     id: icon
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: -win.px(1)
-                    width: win.px(20); height: width
+                    width: win.iconSize; height: width
                     sourceSize: Qt.size(width, height)
-                    source: "image://appicon/" + task.modelData + "/" + (task.info.exe || "")
+                    source: "image://appicon/" + task.modelData + "/" + (task.info.exe || "") + "/" + task.asks
                     smooth: true
                     scale: task.down ? 0.86 : 1
                     Behavior on scale { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
