@@ -17,20 +17,30 @@ Window {
         if (open) { open = false; return }
         anchorRight = right
         anchorBottom = bottom
+        // Today first: the month on show follows it, and the app may have
+        // been running since another month.
+        today = new Date()
         shown = new Date(today.getFullYear(), today.getMonth(), 1)
         open = true
     }
+
+    // The primary monitor's work area: the calendar stays inside it.
+    readonly property var work: {
+        var ms = Backend.monitors
+        for (var i = 0; i < ms.length; i++) if (ms[i].primary) return ms[i].work
+        return null
+    }
+    readonly property color accentLight: Qt.lighter(Sys.accent, 1.35)
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
     visible: open && service.enabled
     width: px(320)
     height: col.implicitHeight + px(32)
-    x: anchorRight - width
+    x: Math.max(work ? work.x : 0, anchorRight - width)
     y: anchorBottom + px(Theme.railGap)
 
     Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win) }
-    onVisibleChanged: if (visible) today = new Date()
 
     Connections {
         target: Backend
@@ -129,7 +139,7 @@ Window {
                         anchors.centerIn: parent
                         width: win.px(34); height: width
                         radius: width / 2
-                        color: isToday ? Qt.lighter(Sys.accent, 1.35) : "transparent"
+                        color: isToday ? win.accentLight : "transparent"
                     }
                     Text {
                         anchors.centerIn: parent
