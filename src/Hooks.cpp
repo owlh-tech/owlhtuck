@@ -13,6 +13,7 @@ enum : UINT {
     MsgPress,
     MsgRelease,
     MsgTracking,
+    MsgOnTop,
 };
 
 // Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here.
@@ -28,6 +29,7 @@ const Hotkey kHotkeys[] = {
 
 constexpr int PT_MS = 50, PT_TICKS = 3;
 constexpr int DRAG_MS = 16;
+constexpr int TOP_MS = 30;
 constexpr int HOLD_MS = 450, HOLD_SLOP = 12, DISARM = 48, TRAVEL = 80;
 
 bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
@@ -98,8 +100,9 @@ void Hooks::resetPointer() { PostThreadMessageW(m_tid, MsgReset, 0, 0); }
 
 void Hooks::run()
 {
-    HHOOK mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
-    if (!mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
+    m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
+    if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
+    HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
     const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
     HWINEVENTHOOK hooks[] = {
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, winEventProc, 0, 0, flags),
@@ -119,12 +122,14 @@ void Hooks::run()
     };
     m_ptTimer = timer();
     m_dragTimer = timer();
-    HANDLE timers[2] = { m_ptTimer, m_dragTimer };
+    m_topTimer = timer();
+    HANDLE timers[3] = { m_ptTimer, m_dragTimer, m_topTimer };
     MSG msg;
     for (bool quit = false; !quit;) {
-        DWORD r = MsgWaitForMultipleObjectsEx(2, timers, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        DWORD r = MsgWaitForMultipleObjectsEx(3, timers, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (r == WAIT_OBJECT_0) { if (m_ptOn) pointerTick(); continue; }
         if (r == WAIT_OBJECT_0 + 1) { if (m_dragOn) dragTick(); continue; }
+        if (r == WAIT_OBJECT_0 + 2) { rehookMouse(); continue; }
         // A bounded batch, then the timers get a look in again.
         for (int n = 0; n < 64 && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE); ++n) {
             if (msg.message == WM_QUIT) { quit = true; break; }
@@ -135,11 +140,13 @@ void Hooks::run()
     stopTimer(m_dragTimer, m_dragOn);
     CloseHandle(m_ptTimer);
     CloseHandle(m_dragTimer);
+    CloseHandle(m_topTimer);
 
     m_enabled = false;
     syncHotkeys();
     for (auto h : hooks) if (h) UnhookWinEvent(h);
-    if (mouse) UnhookWindowsHookEx(mouse);
+    if (keys) UnhookWindowsHookEx(keys);
+    if (m_mouse) UnhookWindowsHookEx(m_mouse);
 }
 
 void Hooks::onMessage(MSG &msg)
@@ -158,6 +165,13 @@ void Hooks::onMessage(MSG &msg)
         break;
     case MsgRelease:
         onRelease();
+        break;
+    case MsgOnTop:
+        if (m_topTimer) {
+            LARGE_INTEGER due;
+            due.QuadPart = -LONGLONG(TOP_MS) * 10000;
+            SetWaitableTimer(m_topTimer, &due, 0, nullptr, nullptr, FALSE);
+        }
         break;
     case MsgTracking:
         syncHotkeys();
@@ -216,6 +230,29 @@ LRESULT CALLBACK Hooks::mouseProc(int code, WPARAM wp, LPARAM lp)
         }
     }
     return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+// Alt+drag tools (AltSnap) install their own mouse hook the moment Alt goes
+// down, which puts it ahead of ours and eats the Win+Alt+click before we see
+// it. The newest low-level hook runs first, so when Win+Alt comes down we
+// hook again, a beat later so we land after theirs.
+LRESULT CALLBACK Hooks::keyProc(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION && s_self && s_self->m_enabled && (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN)) {
+        DWORD vk = reinterpret_cast<KBDLLHOOKSTRUCT *>(lp)->vkCode;
+        bool win = vk == VK_LWIN || vk == VK_RWIN, alt = vk == VK_LMENU || vk == VK_RMENU;
+        if ((win && down(VK_MENU)) || (alt && (down(VK_LWIN) || down(VK_RWIN))))
+            PostThreadMessageW(s_self->m_tid, MsgOnTop, 0, 0);
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+void Hooks::rehookMouse()
+{
+    HHOOK h = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
+    if (!h) return;
+    if (m_mouse) UnhookWindowsHookEx(m_mouse);
+    m_mouse = h;
 }
 
 void Hooks::onMove()

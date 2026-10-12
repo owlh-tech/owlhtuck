@@ -69,6 +69,7 @@ public:
 
 private:
     static LRESULT CALLBACK mouseProc(int code, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK keyProc(int code, WPARAM wp, LPARAM lp);
     static void CALLBACK winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD);
 
     void run();
@@ -91,6 +92,7 @@ private:
     bool holdTick(POINT p, const char *z);
     void checkFullscreen();
     void syncHotkeys();
+    void rehookMouse();
 
     HWND stashAt(POINT p);
     bool isStash(HWND h);
@@ -107,6 +109,8 @@ private:
     std::mutex m_mx;
     Tracking m_t;                     // guarded by m_mx
     bool m_hotkeys = false;
+    HHOOK m_mouse = nullptr;
+    HANDLE m_topTimer = nullptr;      // one-shot: put the mouse hook back on top
 
     // Pointer tracker (hook thread only).
     HANDLE m_ptTimer = nullptr;
