@@ -252,6 +252,8 @@ bool Hooks::onUp()
 
 void Hooks::onPress(POINT p)
 {
+    m_downAt = p;
+    m_btn = true;
     if (m_ev.anyPress) m_ev.anyPress(p.x, p.y);
     if (HWND s = stashAt(p)) {
         m_pStash = m_pDown = true;
@@ -264,6 +266,7 @@ void Hooks::onPress(POINT p)
 
 void Hooks::onRelease()
 {
+    m_btn = false;
     if (!m_pDown) return;
     m_pDown = false;
     if (m_ev.released) m_ev.released();
@@ -307,18 +310,23 @@ void Hooks::pointerTick()
 // A title-bar drag runs Windows' own move loop, bracketed by MOVESIZESTART
 // and MOVESIZEEND. In between a timer samples the cursor and streams the
 // hovered zone; on release the drop goes to StashService, which decides.
-// MOVESIZE also brackets resizes, told apart at the start by where the
-// window was grabbed: on its edge band (the invisible resize frame, or just
-// inside the visible edge) is a resize, reported as `resized`, never as a
-// drop. The size can't decide it: Windows Snap (if edge snapping is on)
-// resizes a moved window just before the move ends.
+// MOVESIZE also brackets resizes, told apart at the start by what the
+// window says is where it was grabbed (its own hit test: apps that draw
+// their own frame have resize bands of their own depth), reported as
+// `resized`, never as a drop. Without an answer, an edge band (the invisible
+// resize frame, or just inside the visible edge) stands in. The size can't
+// decide it: Windows Snap (if edge snapping is on) resizes a moved window
+// just before the move ends.
 // The window's rect at the start comes along, since by the time it is dropped
 // the window is wherever the hand (or Snap) left it.
 // During a move Windows clips the cursor to the work area, which our AppBars
 // keep off the gutters: the window would stop at the stage's edge, and a
 // stash grabbed in its gutter would have the cursor yanked onto the stage.
-// So a move lets go of the clip (releaseClip); the move loop follows the
-// cursor out, and puts the clip back itself when it ends. Resizes keep it.
+// So a move lets go of the clip (unclip); the move loop follows the cursor
+// out, and puts the clip back itself when it ends. Resizes keep it.
+// The clip can already have pulled the cursor (and the window with it) onto
+// the stage by the time we hear of the move, so the drag is measured from
+// where the button went down, and the cursor goes back there.
 
 void Hooks::dragBegin(HWND h)
 {
@@ -326,6 +334,7 @@ void Hooks::dragBegin(HWND h)
     POINT p;
     RECT r;
     if (!GetCursorPos(&p) || !Windows::visibleRect(h, r)) return;
+    if (m_btn) p = m_downAt;   // a mouse drag: its grab point (a keyboard move has none)
     D = {};
     D.active = true;
     D.h = h;
@@ -335,12 +344,17 @@ void Hooks::dragBegin(HWND h)
     D.cx0 = r.left + D.w0 / 2; D.cy0 = r.top + D.h0 / 2;
     D.stashed = isStash(h);
     D.max0 = IsZoomed(h);
-    int band = px(6);
-    D.sized = !D.max0 && (p.x < r.left + band || p.x >= r.right - band || p.y >= r.bottom - band
-                          || p.y < r.top + px(3));
+    DWORD_PTR hit = 0;
+    if (D.max0) D.sized = false;
+    else if (m_btn && SendMessageTimeoutW(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y), SMTO_ABORTIFHUNG, 50, &hit))
+        D.sized = (LONG(hit) >= HTLEFT && LONG(hit) <= HTBOTTOMRIGHT) || LONG(hit) == HTSIZE;
+    else {
+        int band = px(6);
+        D.sized = p.x < r.left + band || p.x >= r.right - band || p.y >= r.bottom - band || p.y < r.top + px(3);
+    }
     D.ht = GetTickCount64();
-    if (!D.sized) releaseClip();
-    debug(QStringLiteral("drag begin %1 stashed=%2 sized=%3").arg(Windows::hex(h)).arg(D.stashed).arg(D.sized));
+    if (!D.sized) unclip();
+    debug(QStringLiteral("drag begin %1 stashed=%2 sized=%3 hit=%4").arg(Windows::hex(h)).arg(D.stashed).arg(D.sized).arg(LONG(hit)));
     stopTimer(m_ptTimer, m_ptOn);
     startTimer(m_dragTimer, m_dragOn, DRAG_MS);
     if (m_ev.dragBegin) m_ev.dragBegin(h);
@@ -374,14 +388,19 @@ void Hooks::dragTick()
     D.maxd = std::max(D.maxd, int(std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y)));
     // A resize lands nowhere: no ghost, no hairline flash, no arming.
     if (D.sized) { D.prev = p; return; }
-    releaseClip();
+    unclip();
     auto [cx, cy] = dragCentre(p);
     bool byCenter;
     {
         std::lock_guard<std::mutex> g(m_mx);
         byCenter = m_t.byCenter && !D.stashed;
     }
-    const char *z = byCenter ? zoneAt(cx, cy) : zoneAt(p.x, p.y);
+    // The cursor in a gutter says that gutter. Otherwise a wide screen goes by
+    // the window's centre, so a narrow gutter needn't be hit with the cursor
+    // (a wide window can't get its centre over the hairline before the cursor
+    // reaches the screen's edge, hence the cursor first).
+    const char *z = zoneAt(p.x, p.y);
+    if (byCenter && strcmp(z, "left") && strcmp(z, "right")) z = zoneAt(cx, cy);
     bool armChanged = holdTick(p, z);
     bool inGutter = !strcmp(z, "left") || !strcmp(z, "right") || (D.stashed && !strcmp(z, "focus"));
     bool moved = std::abs(p.y - D.lastY) > px(6) || (byCenter && p.x != D.prev.x);
@@ -409,13 +428,24 @@ std::pair<int, int> Hooks::dragCentre(POINT p)
 
 // The move loop sets its clip as it starts, which can be just after
 // MOVESIZESTART reaches us, so every drag tick checks it again.
-void Hooks::releaseClip()
+bool Hooks::releaseClip(RECT &c)
 {
-    RECT c;
     RECT vs{ GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN) };
     vs.right = vs.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
     vs.bottom = vs.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    if (GetClipCursor(&c) && !EqualRect(&c, &vs)) ClipCursor(nullptr);
+    if (!GetClipCursor(&c) || EqualRect(&c, &vs)) return false;
+    ClipCursor(nullptr);
+    return true;
+}
+
+// The first time it lets go, a cursor the clip pulled off the grab point
+// goes back to it, and the move loop brings the window back under it.
+void Hooks::unclip()
+{
+    RECT c;
+    if (!releaseClip(c) || D.unclipped) return;
+    D.unclipped = true;
+    if (!PtInRect(&c, D.p0)) SetCursorPos(D.p0.x, D.p0.y);
 }
 
 void Hooks::dragEnd(HWND h)

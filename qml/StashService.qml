@@ -859,10 +859,11 @@ QtObject {
     }
 
     // ── Drops ─────────────────────────────────────────────────────
-    // One press, one result, decided on release by the whole path. A wide
-    // screen judges a window by its centre; a compact one by the cursor (a
-    // deep tuck puts the centre off screen, and the gutter is too narrow to
-    // aim a centre at).
+    // One press, one result, decided on release by the whole path. The
+    // cursor in a gutter always counts. Past that, a wide screen judges an
+    // arriving window by its centre; a stash, and anything on a compact
+    // screen, by the cursor alone (a deep tuck puts the centre off screen,
+    // and the gutter is too narrow to aim a centre at).
     function dropped(d) {
         _dbg("dropped", JSON.stringify(d))
         if (!enabled) return "off"
@@ -885,8 +886,12 @@ QtObject {
                 _send([{ hwnd: d.addr, x: d.ax, y: d.ay, w: c.size[0], h: c.size[1] }])
             return
         }
-        var bc = !compact
-        var where = Geo.classify(zones, leftOn, rightOn, bc ? d.cx : d.x, bc ? d.cy : d.y)
+        // As the drag tracker judged it: the gutter under the cursor, else
+        // on a wide screen an arriving window's centre.
+        var where = Geo.classify(zones, leftOn, rightOn, d.x, d.y)
+        var bc = !compact && !rec
+        if (bc && where.side !== "left" && where.side !== "right")
+            where = Geo.classify(zones, leftOn, rightOn, d.cx, d.cy)
         if (where.side === "left" || where.side === "right") {
             if (rec && rec.side === where.side && rec.monitor === where.zone.id) _settle(st, d.addr)
             else _stashAt(st, d.addr, where.side, d.cx, d.cy, where.zone.id,
@@ -895,7 +900,7 @@ QtObject {
         } else if (where.side === "focus" && rec) {
             // Only a drop held over the stage takes a stash out (HOLD TO
             // COMMIT); anything else was rearranging.
-            if (d.armed) _unstash(st, [d.addr], { x: bc ? d.cx : d.x, y: bc ? d.cy : d.y }, true)
+            if (d.armed) _unstash(st, [d.addr], { x: d.x, y: d.y }, true)
             else _settle(st, d.addr)
         }
     }

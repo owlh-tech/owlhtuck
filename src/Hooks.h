@@ -85,7 +85,8 @@ private:
     void dragBegin(HWND h);
     void dragTick();
     void dragEnd(HWND h);
-    void releaseClip();
+    bool releaseClip(RECT &was);
+    void unclip();
     std::pair<int, int> dragCentre(POINT p);
     bool holdTick(POINT p, const char *z);
     void checkFullscreen();
@@ -115,11 +116,13 @@ private:
 
     // Click watch.
     bool m_pStash = false, m_pDown = false;
+    POINT m_downAt{};                 // where the left button last went down
+    bool m_btn = false;               // ... and it is still down
     std::atomic<bool> m_swallowUp{ false };
 
     // Drag tracker.
     struct {
-        bool active = false, stashed = false, armed = false, sized = false, max0 = false;
+        bool active = false, stashed = false, armed = false, sized = false, max0 = false, unclipped = false;
         HWND h = nullptr;
         int ticks = 0, lastWrite = -100, lastY = -1;
         POINT p0{}, prev{};
