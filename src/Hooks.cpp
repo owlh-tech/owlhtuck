@@ -34,30 +34,6 @@ constexpr int HOLD_MS = 450, HOLD_SLOP = 12, DISARM = 48, TRAVEL = 80;
 
 bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
 
-void sendUnassignedKey()
-{
-    INPUT in[2]{};
-    in[0].type = in[1].type = INPUT_KEYBOARD;
-    in[0].ki.wVk = in[1].ki.wVk = 0xE8;
-    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    SendInput(2, in, sizeof(INPUT));
-}
-
-bool ownProcess(HWND h)
-{
-    DWORD pid = 0;
-    GetWindowThreadProcessId(h, &pid);
-    return pid == GetCurrentProcessId();
-}
-
-QString monitorName(HWND h)
-{
-    MONITORINFOEXW mi{};
-    mi.cbSize = sizeof(mi);
-    GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
-    return QString::fromWCharArray(mi.szDevice);
-}
-
 } // namespace
 
 Hooks::~Hooks() { stop(); }
@@ -157,7 +133,7 @@ void Hooks::onMessage(MSG &msg)
             if (int(msg.wParam) == k.id && m_ev.hotkey) m_ev.hotkey(QString::fromLatin1(k.name));
         break;
     case MsgReset:
-        m_sent.clear();
+        m_sent = {};
         if (m_enabled && !D.active) startTimer(m_ptTimer, m_ptOn, PT_MS);
         break;
     case MsgPress:
@@ -177,7 +153,7 @@ void Hooks::onMessage(MSG &msg)
         syncHotkeys();
         if (!m_enabled) {
             stopTimer(m_ptTimer, m_ptOn);
-            m_cand.clear(); m_sent.clear(); m_n = 0;
+            m_cand = m_sent = {}; m_n = 0;
             m_pStash = m_pDown = false;
         }
         break;
@@ -262,16 +238,21 @@ void Hooks::onMove()
 
 // Win+Alt+click on a stash is a swap: swallowed here, so the app never sees
 // it. Everything else is only noted and looked at after the hook returns.
+// The button state itself is kept right here (the hook runs on this thread):
+// the app's move loop can start, and its MOVESIZESTART reach us, before a
+// posted press would have been read.
 bool Hooks::onDown(POINT p)
 {
     if ((down(VK_LWIN) || down(VK_RWIN)) && down(VK_MENU)) {
         if (HWND s = stashAt(p)) {
             m_swallowUp = true;
-            sendUnassignedKey();          // or the Win release opens Start
+            Windows::sendUnassignedKey();   // or the Win release opens Start
             if (m_ev.swap) m_ev.swap(s);
             return true;
         }
     }
+    m_downAt = p;
+    m_btn = true;
     PostThreadMessageW(m_tid, MsgPress, WPARAM(p.x), LPARAM(p.y));
     return false;
 }
@@ -279,6 +260,7 @@ bool Hooks::onDown(POINT p)
 bool Hooks::onUp()
 {
     if (m_swallowUp.exchange(false)) return true;
+    m_btn = false;
     PostThreadMessageW(m_tid, MsgRelease, 0, 0);
     return false;
 }
@@ -289,8 +271,6 @@ bool Hooks::onUp()
 
 void Hooks::onPress(POINT p)
 {
-    m_downAt = p;
-    m_btn = true;
     if (m_ev.anyPress) m_ev.anyPress(p.x, p.y);
     if (HWND s = stashAt(p)) {
         m_pStash = m_pDown = true;
@@ -303,7 +283,6 @@ void Hooks::onPress(POINT p)
 
 void Hooks::onRelease()
 {
-    m_btn = false;
     if (!m_pDown) return;
     m_pDown = false;
     if (m_ev.released) m_ev.released();
@@ -317,7 +296,7 @@ void Hooks::onRelease()
 
 void Hooks::pointerTick()
 {
-    if (!m_enabled || D.active) { m_cand.clear(); m_n = 0; stopTimer(m_ptTimer, m_ptOn); return; }
+    if (!m_enabled || D.active) { m_cand = {}; m_n = 0; stopTimer(m_ptTimer, m_ptOn); return; }
     POINT p;
     if (!GetCursorPos(&p)) return;
     HWND h = WindowFromPoint(p);
@@ -326,19 +305,18 @@ void Hooks::pointerTick()
     // about the stash, so the state stands.
     wchar_t cls[64] = {};
     if (root) GetClassNameW(root, cls, 64);
-    bool skip = root && (ownProcess(root) || wcscmp(cls, L"#32768") == 0 || wcscmp(cls, L"tooltips_class32") == 0);
+    bool skip = root && (Windows::ownProcess(root) || wcscmp(cls, L"#32768") == 0 || wcscmp(cls, L"tooltips_class32") == 0);
     if (!skip) {
-        HWND s = nullptr;
-        for (HWND r = root; r && !s; r = GetWindow(r, GW_OWNER))
-            if (isStash(r)) s = r;
-        std::string key = s ? Windows::hex(s).toStdString() + " on" : (onStage(p) ? "- stage" : "- edge");
-        if (key == m_cand) ++m_n;
-        else { m_cand = key; m_n = 1; }
-        if (m_n >= PT_TICKS && key != m_sent) {
-            m_sent = key;
-            if (m_ev.pointer) m_ev.pointer(s, QString::fromStdString(key.substr(key.find(' ') + 1)));
+        HWND s = stashAt(root);
+        Rest now{ s, s ? Where::On : onStage(p) ? Where::Stage : Where::Edge };
+        if (now == m_cand) ++m_n;
+        else { m_cand = now; m_n = 1; }
+        if (m_n < PT_TICKS) return;
+        if (now != m_sent) {
+            m_sent = now;
+            static const QString names[] = { {}, QStringLiteral("on"), QStringLiteral("stage"), QStringLiteral("edge") };
+            if (m_ev.pointer) m_ev.pointer(s, names[int(now.where)]);
         }
-        if (m_n < PT_TICKS || key != m_sent) return;
     }
     stopTimer(m_ptTimer, m_ptOn);
 }
@@ -399,12 +377,12 @@ void Hooks::dragBegin(HWND h)
 
 // HOLD TO COMMIT (see stash.lua): a stash dragged over the stage leaves the
 // stash only after a pause there, once the drag has travelled far enough.
-bool Hooks::holdTick(POINT p, const char *z)
+bool Hooks::holdTick(POINT p, Area z)
 {
     if (!D.stashed) return false;
     bool was = D.armed;
     ULONGLONG now = GetTickCount64();
-    if (strcmp(z, "focus") != 0) {
+    if (z != Area::Focus) {
         D.armed = false; D.hold = p; D.ht = now;
     } else if (D.armed) {
         if (std::abs(p.x - D.hold.x) + std::abs(p.y - D.hold.y) > px(DISARM)) { D.armed = false; D.hold = p; D.ht = now; }
@@ -436,14 +414,15 @@ void Hooks::dragTick()
     // the window's centre, so a narrow gutter needn't be hit with the cursor
     // (a wide window can't get its centre over the hairline before the cursor
     // reaches the screen's edge, hence the cursor first).
-    const char *z = zoneAt(p.x, p.y);
-    if (byCenter && strcmp(z, "left") && strcmp(z, "right")) z = zoneAt(cx, cy);
+    Area z = zoneAt(p.x, p.y);
+    auto side = [](Area a) { return a == Area::Left || a == Area::Right; };
+    if (byCenter && !side(z)) z = zoneAt(cx, cy);
     bool armChanged = holdTick(p, z);
-    bool inGutter = !strcmp(z, "left") || !strcmp(z, "right") || (D.stashed && !strcmp(z, "focus"));
+    bool inGutter = side(z) || (D.stashed && z == Area::Focus);
     bool moved = std::abs(p.y - D.lastY) > px(6) || (byCenter && p.x != D.prev.x);
     if (D.zone != z || armChanged || (inGutter && moved && D.ticks - D.lastWrite >= 2)) {
         D.zone = z; D.lastY = p.y; D.lastWrite = D.ticks;
-        if (m_ev.dragHover) m_ev.dragHover(QString::fromLatin1(z), p.x, p.y, D.h, cx, cy, D.armed);
+        if (m_ev.dragHover) m_ev.dragHover(QString::fromLatin1(name(z)), p.x, p.y, D.h, cx, cy, D.armed);
     }
     D.prev = p;
 }
@@ -500,7 +479,7 @@ void Hooks::dragEnd(HWND h)
     D.maxd = std::max(D.maxd, moved);
     if (m_ev.dropped)
         m_ev.dropped({ h, p.x, p.y, moved, cx, cy, D.maxd, D.ax, D.ay, D.w0, D.h0, D.armed, D.sized, D.max0 });
-    m_sent.clear();
+    m_sent = {};
     if (m_enabled) startTimer(m_ptTimer, m_ptOn, PT_MS);
 }
 
@@ -534,7 +513,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         if (!m_enabled) { m_zoomed.clear(); break; }
         if (GetAncestor(h, GA_ROOT) != h) break;
         if (!IsZoomed(h)) { m_zoomed.erase(h); break; }
-        if (m_zoomed.insert({ h, true }).second && m_ev.maximized) m_ev.maximized(h);
+        if (m_zoomed.insert(h).second && m_ev.maximized) m_ev.maximized(h);
         break;
     }
     case EVENT_OBJECT_NAMECHANGE:
@@ -577,19 +556,19 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
 void Hooks::checkFullscreen()
 {
     HWND fg = GetForegroundWindow();
-    std::string mon;
+    QString mon;
     RECT wr;
     if (fg && !IsZoomed(fg) && !IsIconic(fg) && !Windows::isShellWindow(fg) && GetWindowRect(fg, &wr)) {
         MONITORINFOEXW mi{};
         mi.cbSize = sizeof(mi);
-        GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi);
-        if (wr.left <= mi.rcMonitor.left && wr.top <= mi.rcMonitor.top
+        if (GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi)
+            && wr.left <= mi.rcMonitor.left && wr.top <= mi.rcMonitor.top
             && wr.right >= mi.rcMonitor.right && wr.bottom >= mi.rcMonitor.bottom)
-            mon = monitorName(fg).toStdString();
+            mon = QString::fromWCharArray(mi.szDevice);
     }
     if (mon == m_fsMon) return;
     m_fsMon = mon;
-    if (m_ev.fullscreen) m_ev.fullscreen(QString::fromStdString(mon));
+    if (m_ev.fullscreen) m_ev.fullscreen(mon);
 }
 
 // ── Lookups ────────────────────────────────────────────────────────────
@@ -605,23 +584,37 @@ bool Hooks::isStash(HWND h)
 HWND Hooks::stashAt(POINT p)
 {
     HWND h = WindowFromPoint(p);
-    HWND root = h ? GetAncestor(h, GA_ROOT) : nullptr;
+    return stashAt(h ? GetAncestor(h, GA_ROOT) : nullptr);
+}
+
+HWND Hooks::stashAt(HWND root)
+{
     for (HWND r = root; r; r = GetWindow(r, GW_OWNER))
         if (isStash(r)) return r;
     return nullptr;
 }
 
-const char *Hooks::zoneAt(int x, int y)
+const char *Hooks::name(Area a)
+{
+    switch (a) {
+    case Area::Left: return "left";
+    case Area::Right: return "right";
+    case Area::Focus: return "focus";
+    default: return "none";
+    }
+}
+
+Hooks::Area Hooks::zoneAt(int x, int y)
 {
     std::lock_guard<std::mutex> g(m_mx);
     for (auto &z : m_t.zones) {
         if (x >= z.x0 && x < z.x1 && y >= z.y0 && y < z.y1) {
-            if (z.left && x < z.fl) return "left";
-            if (z.right && x > z.fr) return "right";
-            return "focus";
+            if (z.left && x < z.fl) return Area::Left;
+            if (z.right && x > z.fr) return Area::Right;
+            return Area::Focus;
         }
     }
-    return "none";
+    return Area::None;
 }
 
 bool Hooks::onStage(POINT p)

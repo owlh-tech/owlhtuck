@@ -5,7 +5,6 @@
 #include <functional>
 #include <mutex>
 #include <thread>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -89,14 +88,20 @@ private:
     bool releaseClip(RECT &was);
     void unclip();
     std::pair<int, int> dragCentre(POINT p);
-    bool holdTick(POINT p, const char *z);
     void checkFullscreen();
     void syncHotkeys();
     void rehookMouse();
 
+    // Where a point is among the zones: a gutter, the stage between them
+    // ("focus"), or outside every zone. Unset only starts a drag.
+    enum class Area { Unset, None, Left, Right, Focus };
+    static const char *name(Area a);
+    bool holdTick(POINT p, Area a);
+
     HWND stashAt(POINT p);
+    HWND stashAt(HWND root);          // root, or the first of its owners that is a stash
     bool isStash(HWND h);
-    const char *zoneAt(int x, int y);
+    Area zoneAt(int x, int y);
     bool onStage(POINT p);
     int px(int v) const { return int(v * m_t.scale + 0.5); }
     void debug(const QString &s) { if (m_debug && m_ev.log) m_ev.log(s); }
@@ -112,16 +117,23 @@ private:
     HHOOK m_mouse = nullptr;
     HANDLE m_topTimer = nullptr;      // one-shot: put the mouse hook back on top
 
-    // Pointer tracker (hook thread only).
+    // Pointer tracker (hook thread only). What the pointer rests on: a stash
+    // (on), or off every stash the stage or the edge; None is no state yet.
+    enum class Where { None, On, Stage, Edge };
+    struct Rest {
+        HWND h = nullptr;
+        Where where = Where::None;
+        bool operator==(const Rest &) const = default;
+    };
     HANDLE m_ptTimer = nullptr;
     bool m_ptOn = false;
-    std::string m_cand, m_sent;
+    Rest m_cand, m_sent;
     int m_n = 0;
 
     // Click watch.
     bool m_pStash = false, m_pDown = false;
     POINT m_downAt{};                 // where the left button last went down
-    bool m_btn = false;               // ... and it is still down
+    bool m_btn = false;               // ... and it is still down (both set in the hook itself)
     std::atomic<bool> m_swallowUp{ false };
 
     // Drag tracker.
@@ -133,11 +145,11 @@ private:
         int cx0 = 0, cy0 = 0, ax = 0, ay = 0, w0 = 0, h0 = 0, maxd = 0;
         POINT hold{};
         ULONGLONG ht = 0;
-        std::string zone;
+        Area zone = Area::Unset;
     } D;
     HANDLE m_dragTimer = nullptr;
     bool m_dragOn = false;
 
-    std::unordered_map<HWND, bool> m_zoomed;
-    std::string m_fsMon;
+    std::unordered_set<HWND> m_zoomed;
+    QString m_fsMon;
 };
