@@ -48,9 +48,16 @@ are named in the log.
 Drag a window by its title bar into a gutter to stash it. Dragging a stash
 over the stage takes it out only if you pause there (hold to commit); the
 hairline flashes when it arms, and the ghost outline shows where it will
-land. A window taken out of the stash fills the stage (maximized, with its
-old size as its restored size); restore all and switching the mode off put
-windows back where they were.
+land. A window taken out of the stash fills the stage; restore all and
+switching the mode off put windows back where they were.
+
+Filling is not maximizing: Windows 11 squares a maximized window's corners,
+so while the mode is on a window that fills the stage is a normal window
+sized to just inside the hairline (a few pixels clear of it), and keeps its
+rounded corners. Maximizing a window on the stage (the button, a double
+click, Win+Up) fills it; maximizing it again puts it back to its size
+before. Switching the mode on turns maximized windows into fills, and
+switching it off turns fills back into maximized windows.
 
 The first size an app gets in the stash is its size from then on, for all of
 its windows; resizing a stash by its edge (or an app insisting on its own
@@ -61,7 +68,7 @@ minimum) updates it. `forgetSizes` clears them.
 While the mode is on, a rail runs across the top of the stage, tuck's top
 rail as a Windows cousin: Start on the left (PowerToys Command Palette, or
 Windows' Start with `startButton: "start"` or without Command Palette);
-every open window in the middle (a click puts it on the stage, maximized,
+every open window in the middle (a click puts it on the stage, filling it,
 whether it was stashed, minimized or behind);
 network, sound and battery on the right (scroll to set the volume), then the
 date and time (click for the calendar). It narrows with the hairline, hides

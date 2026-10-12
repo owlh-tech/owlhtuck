@@ -10,7 +10,8 @@ import "StashGeometry.js" as Geo
 // reserves the gutters, so maximized and snapped windows keep to the middle.
 // Windows doesn't tile, so a stashed window is simply one we placed in a
 // gutter and keep a record of, and unstashing puts it back where it was
-// before (`pre`), or maximizes it if it was maximized.
+// before (`pre`), or fills the stage with it if it was maximized. Filling
+// is not maximizing (see Fill): Windows 11 squares a maximized window.
 //
 // THREE PARTS, as in tuck.
 //   StashGeometry.js  pure numbers: zones, sizes, and `place`
@@ -77,6 +78,7 @@ QtObject {
     readonly property int spineMinGlyph:   px(44)    // last resort: a few letters
     readonly property int inset:           px(6)     // the hairline's distance from the stage edge
     readonly property int edgeGap:         px(8)     // what a peek keeps clear of the work area's edges
+    readonly property int fillGap:         px(3)     // a fill's clearance inside the hairline
 
     // ── State ─────────────────────────────────────────────────────
     property StashModel _model: StashModel { onReady: root._loadDone() }
@@ -107,6 +109,9 @@ QtObject {
 
     // Where the pointer is: { addr, where: on|stage|edge }.
     property var _ptr: ({ addr: "", where: "" })
+    // Windows filling the primary's stage: addr -> { rect: where it was
+    // before, at: the fill it was given }. Kept in memory only.
+    property var _fills: ({})
     // The monitor showing a fullscreen foreground window, or "".
     property string _fsMon: ""
     readonly property string fullscreenMonitor: _fsMon
@@ -179,7 +184,7 @@ QtObject {
         return "ok"
     }
     // The rail's window list: a click puts that window on the primary's
-    // stage, maximized and focused, whatever it was doing. A stash trades
+    // stage, filling it, and focused, whatever it was doing. A stash trades
     // places with the window in front (a swap, but filling the stage);
     // anything else (minimized, behind, on another monitor) is restored there.
     function present(hwnd) {
@@ -188,11 +193,12 @@ QtObject {
             var c = st.byAddr[hwnd], z = zones[primaryId]
             if (!c) return
             if (records[hwnd]) { _swap(st, hwnd, true); return }
-            var op = { hwnd: hwnd, show: true, maximize: c.resizable }
-            if (z && (c.monitor !== primaryId || !c.resizable)) {
+            var op = { hwnd: hwnd, show: true }
+            if (z && c.resizable) {
+                if (!_filled(c)) op = _fillOp(hwnd, _clampStage(_rectOf(c), z))
+            } else if (z && c.monitor !== primaryId) {
                 var S = _stage(z), n = c.normal
-                var r = c.resizable ? _clampStage(n, z)
-                      : _clampStage({ x: S.x + (S.w - n.w) / 2, y: S.y + (S.h - n.h) / 2, w: n.w, h: n.h }, z)
+                var r = _clampStage({ x: S.x + (S.w - n.w) / 2, y: S.y + (S.h - n.h) / 2, w: n.w, h: n.h }, z)
                 op.x = r.x; op.y = r.y; op.w = r.w; op.h = r.h
             }
             Backend.apply([op])
@@ -345,6 +351,7 @@ QtObject {
     // minimum, a resize while we were down) is taken as is, and becomes what
     // its app gets in the stash from now on.
     function _sync(st) {
+        for (var f in _fills) if (!st.byAddr[f]) delete _fills[f]
         var gone = []
         for (var a in records) {
             var r = records[a], c = st.byAddr[a]
@@ -373,6 +380,7 @@ QtObject {
         _applyTopBar()
         _adopt(st)
         _relayout(st)
+        _fillMaximized(st)
         _pushTracking()
         _save()
     }
@@ -380,6 +388,12 @@ QtObject {
     // Lossless: every stashed window goes back and the gutters are released.
     function _disable(st) {
         var ops = _unstashOps(st, Object.keys(records), null, "")
+        // Fills go back to being maximized, with their old size as restored.
+        for (var a in _fills) {
+            var c = st.byAddr[a], f = _fills[a]
+            if (c && _filled(c)) ops.push({ hwnd: a, x: f.rect.x, y: f.rect.y, w: f.rect.w, h: f.rect.h, maximize: true })
+        }
+        _fills = ({})
         _model.replace({})
         _send(ops)
         hairLeft = 0; hairRight = 0
@@ -494,7 +508,15 @@ QtObject {
             rec.rest = { x: Geo.restX(z, compact, rec.side, w, cx), y: Geo.restY(z, h, y), w: w, h: h }
             rec.unit = z.unit
         }
-        _emit(st, [], _model.dispatch({ type: "zonesChanged" }))
+        // A window filling the stage keeps filling it.
+        var F = _fillRect(), fops = []
+        for (var k in _fills) {
+            var fc = st.byAddr[k], fl = _fills[k]
+            if (!F || !fc || !_filled(fc) || _near(fl.at, F)) continue
+            fops.push({ hwnd: k, x: F.x, y: F.y, w: F.w, h: F.h })
+            fl.at = F
+        }
+        _emit(st, fops, _model.dispatch({ type: "zonesChanged" }))
         _model.touched()
         _tidySoon()
     }
@@ -522,6 +544,11 @@ QtObject {
         mon = mon || (prev ? prev.monitor : c.monitor)
         var z = zones[mon]
         if (!z) return
+        // A window that filled the stage comes back filling it.
+        if (!prev && _fills[a]) {
+            if (_near(pre ? pre.rect : _rectOf(c), _fills[a].at)) pre = { maximized: true, rect: _fills[a].rect }
+            delete _fills[a]
+        }
         var rec = prev || { addr: a, exe: c.exe,
                             pre: pre || { maximized: !!c.maximized,
                                           rect: c.maximized || c.minimized ? c.normal
@@ -598,9 +625,10 @@ QtObject {
         _tidySoon()
     }
 
-    // The way back: the `pre` rect clamped to the stage, or maximized if it
-    // was maximized (or `fill`: maximized, which the AppBars make the stage,
-    // with `pre` as its restored rect). `keep` ("min" | "max" | "hidden"):
+    // The way back: the `pre` rect clamped to the stage, or filling the
+    // stage if it was maximized (or `fill`), with `pre` as its size before.
+    // With the mode off (or off the primary) that is a real maximize, with
+    // `pre` as its restored rect. `keep` ("min" | "max" | "hidden"):
     // the window was just put in that state by its user or app; only its
     // restored rect is set.
     function _unstashOps(st, addrs, drop, keep, fill) {
@@ -614,7 +642,15 @@ QtObject {
             if (z) r = _clampStage(r, z)
             var op = { hwnd: a, x: r.x, y: r.y, w: r.w, h: r.h }
             if (keep) op.keep = keep
-            else { op.show = true; op.maximize = !!fill || !!pre.maximized }
+            else {
+                op.show = true
+                if (fill || pre.maximized) {
+                    var c = st.byAddr[a]
+                    var fo = enabled && c && c.resizable && rec.monitor === primaryId ? _fillOp(a, r) : null
+                    if (fo) op = fo
+                    else op.maximize = true
+                }
+            }
             ops.push(op)
         }
         return ops
@@ -638,7 +674,8 @@ QtObject {
 
     // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
     // The stash and the window on stage trade places: the stash takes the
-    // stage window's rect (maximized if it was, or `fill`), the stage window
+    // stage window's rect (filling the stage if it filled it or was
+    // maximized, or `fill`), the stage window
     // takes the stash's spot (rest, size, depth). With several on stage it
     // replaces the one in front; an empty stage just takes the stash.
     function _swap(st, a, fill) {
@@ -653,15 +690,18 @@ QtObject {
             if (!T || c.order < T.order) T = c
         }
         if (!T) { _unstash(st, [a], null, true); Backend.focus(a); return }
-        var t = T.addr
-        var tr = T.maximized || T.minimized ? T.normal : { x: T.at[0], y: T.at[1], w: T.size[0], h: T.size[1] }
+        var t = T.addr, tf = _filled(T)
+        var tr = tf ? _fills[t].rect : _rectOf(T)
+        delete _fills[t]
         var nr = {
             addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, unit: rec.unit, z: rec.z,
             rest: { x: rec.rest.x, y: rec.rest.y, w: rec.rest.w, h: rec.rest.h },
-            pre: { maximized: !!T.maximized, rect: tr }, pose: "tucked"
+            pre: { maximized: !!T.maximized || tf, rect: tr }, pose: "tucked"
         }
         if (!T.resizable) { nr.rest.w = T.size[0]; nr.rest.h = T.size[1] }
-        var ops = [{ hwnd: a, show: true, x: tr.x, y: tr.y, w: tr.w, h: tr.h, maximize: !!T.maximized || (!!fill && S.resizable) }]
+        var big = !!T.maximized || tf || (!!fill && S.resizable)
+        var fo = big && S.resizable && rec.monitor === primaryId ? _fillOp(a, tr) : null
+        var ops = [fo || { hwnd: a, show: true, x: tr.x, y: tr.y, w: tr.w, h: tr.h, maximize: big }]
         var next = Object.assign({}, records)
         delete next[a]
         next[t] = nr
@@ -672,6 +712,73 @@ QtObject {
         Backend.focus(a)
         Backend.resetPointer()
         _tidySoon()
+    }
+
+    // ── Fill ──────────────────────────────────────────────────────
+    // Windows 11 squares a maximized window's corners whatever it asks for,
+    // so while the mode is on nothing is maximized on the primary's stage: a
+    // window that fills it is a normal window just inside the hairline
+    // (`fillGap`, so the two don't fight), which keeps its rounded corners.
+    // Maximizing one fills; maximizing a fill puts it back to its size before.
+    function _fillRect() {
+        var z = zones[primaryId]
+        if (!z) return null
+        var top = z.uy + inset, bottom = z.y1 + edgeGap - inset   // the hairline's (Backdrop.qml)
+        var g = fillGap
+        return { x: z.fl + g, y: top + g, w: z.fr - z.fl - 2 * g, h: bottom - top - 2 * g }
+    }
+    function _near(p, q) {
+        return !!p && !!q && Math.abs(p.x - q.x) <= 4 && Math.abs(p.y - q.y) <= 4
+            && Math.abs(p.w - q.w) <= 4 && Math.abs(p.h - q.h) <= 4
+    }
+    function _rectOf(c) {
+        return c.maximized || c.minimized ? c.normal : { x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] }
+    }
+    // Still the fill it was given: not moved, resized, minimized or maximized since.
+    function _filled(c) {
+        var f = _fills[c.addr]
+        return !!f && !c.minimized && !c.maximized && _near(_rectOf(c), f.at)
+    }
+    // The op that fills the stage with `a`; `before`: its rect to go back to.
+    function _fillOp(a, before) {
+        var F = _fillRect()
+        if (!F) return null
+        _fills[a] = { rect: before, at: F }
+        return { hwnd: a, show: true, x: F.x, y: F.y, w: F.w, h: F.h }
+    }
+
+    // Maximized by its user (the button, a double click, Win+Up). A stash
+    // leaves the stash; on the primary's stage it fills, and a fill goes
+    // back to its size before (made up if a restart forgot it).
+    function _onMaximized(h) {
+        if (!enabled) return
+        if (records[h]) _release(h, "max")
+        _query(function(st) {
+            var c = st.byAddr[h], z = zones[primaryId], F = _fillRect()
+            if (!c || !c.maximized || !c.resizable || c.monitor !== primaryId || !_eligible(c) || !z || !F) return
+            var f = _fills[h]
+            if (_near(c.normal, F) || (f && _near(c.normal, f.at))) {
+                var S = _stage(z)
+                var r = f ? _clampStage(f.rect, z)
+                          : _clampStage({ x: S.x + S.w / 6, y: S.y + S.h / 8, w: S.w * 2 / 3, h: S.h * 3 / 4 }, z)
+                delete _fills[h]
+                _send([{ hwnd: h, show: true, x: r.x, y: r.y, w: r.w, h: r.h }])
+            } else {
+                _send([_fillOp(h, _clampStage(c.normal, z))])
+            }
+        })
+    }
+
+    // Switching the mode on: what is maximized on the primary fills instead.
+    function _fillMaximized(st) {
+        var ops = []
+        for (var i = 0; i < st.clients.length; i++) {
+            var c = st.clients[i]
+            if (!c.maximized || !c.resizable || c.cloaked || c.monitor !== primaryId || records[c.addr] || !_eligible(c)) continue
+            var op = _fillOp(c.addr, _clampStage(c.normal, zones[primaryId]))
+            if (op) ops.push(op)
+        }
+        _send(ops)
     }
 
     // ── Fullscreen ────────────────────────────────────────────────
@@ -857,10 +964,10 @@ QtObject {
         function onForeground(h) {
             if (root.enabled && !root.records[h] && root._ptr.where !== "on") root._focusT.restart()
         }
-        // Minimized or maximized by its user, or hidden by its app: it leaves
-        // the stash, coming back on stage when it is restored.
+        // Minimized by its user, or hidden by its app: it leaves the stash,
+        // coming back on stage when it is restored. Maximized: see Fill.
         function onMinimized(h) { root._release(h, "min") }
-        function onMaximized(h) { root._release(h, "max") }
+        function onMaximized(h) { root._onMaximized(h) }
         function onWindowGone(h, destroyed) {
             if (!root.records[h]) return
             if (destroyed) { root._model.remove([h]); root._tidySoon(); Backend.resetPointer() }

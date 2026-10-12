@@ -462,12 +462,12 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     switch (ev) {
     case EVENT_OBJECT_LOCATIONCHANGE: {
         if (h == GetForegroundWindow()) checkFullscreen();
-        if (!isStash(h)) break;
-        // A stash the user maximizes leaves the stash.
-        bool z = IsZoomed(h);
-        bool &was = m_zoomed[h];
-        if (z && !was && m_ev.maximized) m_ev.maximized(h);
-        was = z;
+        // A top-level window going maximized, reported once: a stash leaves
+        // the stash, and on the stage it fills instead (StashService's Fill).
+        if (!m_enabled) { m_zoomed.clear(); break; }
+        if (GetAncestor(h, GA_ROOT) != h) break;
+        if (!IsZoomed(h)) { m_zoomed.erase(h); break; }
+        if (m_zoomed.insert({ h, true }).second && m_ev.maximized) m_ev.maximized(h);
         break;
     }
     case EVENT_OBJECT_NAMECHANGE:
@@ -497,8 +497,8 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     }
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
+        if (ev == EVENT_OBJECT_DESTROY) m_zoomed.erase(h);
         if (isStash(h)) {
-            m_zoomed.erase(h);
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
         }
         break;

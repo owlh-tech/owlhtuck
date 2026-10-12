@@ -333,8 +333,15 @@ void Windows::apply(const QVariantList &ops)
     }
     if (list.empty()) return;
 
-    for (auto &o : list)
-        if (o.show && !o.hung && (IsIconic(o.h) || IsZoomed(o.h))) ShowWindow(o.h, SW_SHOWNOACTIVATE);
+    // Shown from minimized or maximized: to its new rect when it has one,
+    // not first back to its old restored one. The rect is also set again
+    // below, as a move: some apps (WinForms, WPF) restore to a size of their
+    // own whatever the placement says.
+    for (auto &o : list) {
+        if (!o.show || o.hung || !(IsIconic(o.h) || IsZoomed(o.h))) continue;
+        if (o.move && !o.keep) setNormal(o.h, o.r, IsIconic(o.h) ? SW_SHOWMINNOACTIVE : SW_SHOWMAXIMIZED);
+        ShowWindow(o.h, SW_SHOWNOACTIVATE);
+    }
 
     // Moves: windows in the normal state go in one deferred batch; a window
     // still minimized or maximized gets the rect as its restored one; hung
