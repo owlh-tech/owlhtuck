@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // tuck-win's root: the service, one backdrop per monitor (hairline, gutter
