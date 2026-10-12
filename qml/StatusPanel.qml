@@ -10,6 +10,7 @@ import QtQuick.Window
 //             disconnect, the radio's switch
 //   outputs   the playback devices; a click makes one the default
 // A click anywhere else closes it, and so does Esc.
+// Glyphs are Segoe Fluent Icons code points.
 Window {
     id: win
     required property var service
@@ -46,16 +47,25 @@ Window {
         win.requestActivate()
         item.forceActiveFocus()
     }
+    // A row that was asking gave its keys back; Esc still closes.
+    onJoiningChanged: if (!joining) keys.forceActiveFocus()
+
+    // The primary monitor's work area: the panel stays inside it.
+    readonly property var work: {
+        var ms = Backend.monitors
+        for (var i = 0; i < ms.length; i++) if (ms[i].primary) return ms[i].work
+        return null
+    }
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     visible: open && service.enabled
     width: px(360)
     height: body.implicitHeight + px(32)
-    x: Math.max(minX, anchorRight - width)
+    x: Math.max(minX, work ? work.x : 0, anchorRight - width)
     y: anchorBottom + px(Theme.railGap)
 
-    Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win) }
+    Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win); syncNetworks() }
 
     Connections {
         target: Backend
@@ -72,6 +82,29 @@ Window {
         function onWifiResult(ssid, ok) {
             if (ok) { if (win.joining === ssid) win.joining = ""; win.failed = "" }
             else win.failed = ssid
+        }
+        function onNetworksChanged() { win.syncNetworks() }
+    }
+
+    // The networks, updated in place row by row: Windows rescans every so
+    // often while the page is open, and a fresh list each time would build
+    // every row anew, taking a password half typed with it.
+    ListModel { id: networks }
+    function syncNetworks() {
+        var list = Sys.networks
+        for (var i = networks.count - 1; i >= 0; i--) {
+            var gone = networks.get(i).ssid
+            if (!list.some(function(n) { return n.ssid === gone })) networks.remove(i)
+        }
+        for (var j = 0; j < list.length; j++) {
+            var n = list[j]
+            var row = { ssid: n.ssid, strength: n.signal, secure: n.secure, known: n.known,
+                        connected: n.connected, joinable: n.joinable }
+            var k = j
+            while (k < networks.count && networks.get(k).ssid !== n.ssid) k++
+            if (k === networks.count) { networks.insert(j, row); continue }
+            if (k !== j) networks.move(k, j, 1)
+            networks.set(j, row)
         }
     }
 
@@ -188,7 +221,7 @@ Window {
                 }
             }
 
-            Rectangle { width: parent.width; height: 1; color: Theme.winDivider }
+            Divider {}
 
             Item {
                 width: parent.width
@@ -228,6 +261,7 @@ Window {
             spacing: win.px(8)
 
             PageHeader {
+                id: wifiHeader
                 title: "Wi-Fi"
                 Switch {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -237,23 +271,52 @@ Window {
             }
 
             Caption {
-                visible: Sys.wifiRadio !== 1 || Sys.networks.length === 0
+                visible: Sys.wifiRadio !== 1 || networks.count === 0
                 topPadding: win.px(8); bottomPadding: win.px(8)
                 text: Sys.wifiRadio !== 1 ? "Wi-Fi is turned off" : "Looking for networks..."
             }
 
-            Column {
+            // Scrolls once the list is longer than the screen has room for
+            // (eight networks and a password at 175% on a 1080p screen).
+            Flickable {
+                id: netList
+                // What the rest of the page takes: header, divider, link and
+                // the gaps between them.
+                readonly property real room: win.work
+                    ? win.work.y + win.work.h - win.y - win.px(32 + 12)
+                      - wifiHeader.height - wifiLink.height - 1 - 3 * wifiPage.spacing
+                    : contentHeight
                 width: parent.width
+                height: Math.min(contentHeight, Math.max(win.px(96), room))
                 visible: Sys.wifiRadio === 1
-                spacing: win.px(2)
-                Repeater {
-                    model: Sys.networks
-                    NetworkRow { required property var modelData; net: modelData }
+                contentHeight: netColumn.implicitHeight
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+
+                // Brings a row that just opened (its password or its
+                // disconnect) fully into view.
+                function reveal(top, h) {
+                    Qt.callLater(function() {
+                        var bottom = Math.min(top + h, contentHeight)
+                        if (top < contentY) contentY = top
+                        else if (bottom > contentY + height) contentY = Math.min(top, bottom - height)
+                    })
+                }
+
+                Column {
+                    id: netColumn
+                    width: netList.width
+                    spacing: win.px(2)
+                    Repeater {
+                        model: networks
+                        NetworkRow { required property var model; net: model }
+                    }
                 }
             }
 
-            Rectangle { width: parent.width; height: 1; color: Theme.winDivider }
-            LinkButton { text: "More Wi-Fi settings"; onClicked: { win.close(); Backend.openSettings("network-wifi") } }
+            Divider {}
+            LinkButton { id: wifiLink; text: "More Wi-Fi settings"; onClicked: { win.close(); Backend.openSettings("network-wifi") } }
         }
 
         // ── Sound output ───────────────────────────────────────────
@@ -295,7 +358,7 @@ Window {
                     }
                 }
             }
-            Rectangle { width: parent.width; height: 1; color: Theme.winDivider }
+            Divider {}
             LinkButton { text: "More volume settings"; onClicked: { win.close(); Backend.openSettings("sound") } }
         }
     }
@@ -335,6 +398,26 @@ Window {
         font.family: Theme.fontSans
         font.pixelSize: win.px(12)
         color: Theme.winTextSecond
+    }
+
+    component Divider: Rectangle {
+        width: parent ? parent.width : 0
+        height: 1
+        color: Theme.winDivider
+    }
+
+    // A control's fill: the accent when it is on, a faint one when off,
+    // each a shade lighter under the pointer.
+    component Fill: Rectangle {
+        property bool on
+        property bool hot
+        anchors.fill: parent
+        radius: win.px(Theme.radiusControl)
+        color: on ? (hot ? Qt.lighter(win.accentLight, 1.08) : win.accentLight)
+                  : Qt.rgba(1, 1, 1, hot ? 0.083 : 0.061)
+        border.width: on ? 0 : 1
+        border.color: Qt.rgba(1, 1, 1, 0.07)
+        Behavior on color { ColorAnimation { duration: Theme.durFast } }
     }
 
     // A surface that answers the pointer the Fluent way: no fill at rest, a
@@ -411,16 +494,10 @@ Window {
         spacing: win.px(6)
         opacity: enabledTile ? 1 : 0.4
 
-        Rectangle {
+        Item {
             width: parent.width
             height: win.px(48)
-            radius: win.px(Theme.radiusControl)
-            readonly property bool hot: faceMa.containsMouse || moreMa.containsMouse
-            color: tile.active ? (hot ? Qt.lighter(win.accentLight, 1.08) : win.accentLight)
-                           : Qt.rgba(1, 1, 1, hot ? 0.083 : 0.061)
-            border.width: tile.active ? 0 : 1
-            border.color: Qt.rgba(1, 1, 1, 0.07)
-            Behavior on color { ColorAnimation { duration: Theme.durFast } }
+            Fill { on: tile.active; hot: faceMa.containsMouse || moreMa.containsMouse }
 
             MouseArea {
                 id: faceMa
@@ -469,18 +546,24 @@ Window {
     }
 
     // Fluent's slider: a thin track, the accent up to the thumb, and the
-    // thumb's accent dot that grows under the pointer.
+    // thumb's accent dot that grows under the pointer. The thumb follows the
+    // hand, not `value`, while dragging or turning the wheel and for a
+    // moment after: the value comes back from Windows a beat later
+    // (brightness from WMI, tens of milliseconds), and would pull the thumb
+    // back meanwhile.
     component FluentSlider: Item {
         id: sl
         property real value
         property bool dim: false
         property real local: 0
-        readonly property real shown: drag.pressed ? local : value
+        readonly property real shown: drag.pressed || settle.running ? local : value
         signal moved(int v)
         height: win.px(32)
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
 
         function at(mx) { return Math.max(0, Math.min(100, (mx - track.x) / track.width * 100)) }
+
+        Timer { id: settle; interval: 600 }
 
         Rectangle {
             id: track
@@ -519,7 +602,14 @@ Window {
                 if (Math.round(v) !== Math.round(sl.local)) sl.moved(Math.round(v))
                 sl.local = v
             }
-            onWheel: (w) => sl.moved(Math.max(0, Math.min(100, Math.round(sl.value) + (w.angleDelta.y > 0 ? 2 : -2))))
+            onReleased: settle.restart()
+            onWheel: (w) => {
+                if (!w.angleDelta.y) return
+                var base = settle.running ? sl.local : sl.value
+                sl.local = Math.max(0, Math.min(100, Math.round(base) + (w.angleDelta.y > 0 ? 2 : -2)))
+                settle.restart()
+                sl.moved(sl.local)
+            }
         }
     }
 
@@ -528,13 +618,7 @@ Window {
         property string text
         property bool active
         height: win.px(32)
-        Rectangle {
-            anchors.fill: parent
-            radius: win.px(Theme.radiusControl)
-            color: seg.active ? win.accentLight : Qt.rgba(1, 1, 1, 0.061)
-            border.width: seg.active ? 0 : 1
-            border.color: Qt.rgba(1, 1, 1, 0.07)
-        }
+        Fill { on: seg.active; hot: seg.hovered }
         Text {
             anchors.centerIn: parent
             text: seg.text
@@ -569,7 +653,9 @@ Window {
     }
 
     // One network: a click joins it (a password asked for first if it is
-    // new and locked); the connected one offers to disconnect.
+    // new and locked); the connected one offers to disconnect. `net` is
+    // the row's model entry: ssid, strength, secure, known, connected,
+    // joinable.
     component NetworkRow: Column {
         id: row
         property var net
@@ -577,20 +663,34 @@ Window {
         readonly property bool busy: Sys.connecting === net.ssid
         width: parent ? parent.width : 0
 
+        // The row outlives a rescan, so a password is dropped here once the
+        // row stops asking for it (another row, the panel closing).
+        onAskingChanged: {
+            if (!asking) { password.text = ""; return }
+            netList.reveal(y, win.px(48) + (net.connected ? win.px(44) : win.px(84)))
+            if (!net.connected) Qt.callLater(function() { win.takeKeys(password) })
+        }
+
+        Connections {
+            target: Sys
+            // A refused password is selected, so typing replaces it.
+            function onWifiResult(ssid, ok) {
+                if (!ok && row.asking && ssid === row.net.ssid) { password.selectAll(); password.forceActiveFocus() }
+            }
+        }
+
         Pressable {
             width: parent.width
             height: win.px(48)
             selected: row.net.connected || row.asking
             onClicked: {
                 win.failed = ""
-                if (row.net.connected) win.joining = row.asking ? "" : row.net.ssid
-                else if (row.net.known || !row.net.secure) Sys.connectWifi(row.net.ssid)
-                else if (row.net.joinable) {
+                if (row.net.connected || (row.net.joinable && !row.net.known && row.net.secure))
                     win.joining = row.asking ? "" : row.net.ssid
-                    if (win.joining) Qt.callLater(function() { win.takeKeys(password) })
-                } else { win.close(); Backend.openSettings("network-wifi") }
+                else if (row.net.joinable) Sys.connectWifi(row.net.ssid)
+                else { win.close(); Backend.openSettings("network-wifi") }
             }
-            Glyph { x: win.px(12); text: win.signalGlyph(row.net.signal) }
+            Glyph { x: win.px(12); text: win.signalGlyph(row.net.strength) }
             Glyph {
                 visible: row.net.secure
                 x: win.px(22); y: win.px(26)
@@ -631,11 +731,14 @@ Window {
             }
         }
 
-        // A new locked network: its password.
+        // A new locked network: its password. A pre-shared key is 8 to 63
+        // characters, so neither Enter nor Connect sends a shorter one.
         Item {
+            id: ask
             visible: row.asking && !row.net.connected
             width: parent.width
             height: visible ? win.px(84) : 0
+            readonly property bool ready: password.text.length >= 8 && !row.busy
             Rectangle {
                 x: win.px(4); y: win.px(4)
                 width: parent.width - win.px(8); height: win.px(32)
@@ -654,13 +757,15 @@ Window {
                     anchors { fill: parent; leftMargin: win.px(10); rightMargin: win.px(10) }
                     verticalAlignment: TextInput.AlignVCenter
                     echoMode: TextInput.Password
+                    maximumLength: 63
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(13)
                     color: Theme.winText
                     selectionColor: win.accentLight
                     selectedTextColor: "#000000"
+                    selectByMouse: true
                     clip: true
-                    onAccepted: if (text.length) Sys.connectWifi(row.net.ssid, text)
+                    onAccepted: if (ask.ready) Sys.connectWifi(row.net.ssid, text)
                     Keys.onEscapePressed: win.close()
                     Text {
                         visible: !password.text.length
@@ -680,7 +785,7 @@ Window {
                 anchors { right: parent.right; rightMargin: win.px(4); bottom: parent.bottom; bottomMargin: win.px(4) }
                 text: "Connect"
                 accent: true
-                enabled: password.text.length >= 8 && !row.busy
+                enabled: ask.ready
                 onClicked: Sys.connectWifi(row.net.ssid, password.text)
             }
         }
@@ -694,14 +799,7 @@ Window {
         width: Math.max(win.px(96), label.implicitWidth + win.px(24))
         height: win.px(32)
         opacity: enabled ? 1 : 0.5
-        Rectangle {
-            anchors.fill: parent
-            radius: win.px(Theme.radiusControl)
-            color: ab.accent ? (abMa.containsMouse ? Qt.lighter(win.accentLight, 1.08) : win.accentLight)
-                             : Qt.rgba(1, 1, 1, abMa.containsMouse ? 0.083 : 0.061)
-            border.width: ab.accent ? 0 : 1
-            border.color: Qt.rgba(1, 1, 1, 0.07)
-        }
+        Fill { on: ab.accent; hot: abMa.containsMouse }
         Text {
             id: label
             anchors.centerIn: parent
