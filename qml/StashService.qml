@@ -496,10 +496,14 @@ QtObject {
 
     function _sideOn(side) { return side === "left" ? leftOn : side === "right" ? rightOn : false }
 
-    // The stage of a zone: the work area between the gutters.
+    // The stage of a zone: the work area between the gutters. The hairline
+    // runs `inset` inside it (Backdrop draws it from here), and a fill
+    // `fillGap` inside that.
     function _stage(z) {
         return { x: z.fl - inset, y: z.uy, w: (z.fr + inset) - (z.fl - inset), h: z.y1 + edgeGap - z.uy }
     }
+    function _shrink(r, d) { return { x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d } }
+    function hairline(z) { return _shrink(_stage(z), inset) }
     function _clampStage(r, z) {
         var S = _stage(z)
         var w = Math.min(r.w, S.w), h = Math.min(r.h, S.h)
@@ -579,13 +583,8 @@ QtObject {
             if (_near(pre ? pre.rect : _rectOf(c), _fills[a].at)) pre = { maximized: true, rect: _fills[a].rect }
             delete _fills[a]
         }
-        var rec = prev || { addr: a, exe: c.exe,
-                            pre: pre || { maximized: !!c.maximized,
-                                          rect: c.maximized || c.minimized ? c.normal
-                                                                           : { x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] } } }
-        var size = c.resizable
-            ? Geo.organicSize(z, compact, a, c.exe, [rec.pre.rect.w, rec.pre.rect.h], sizeMemory, px(minHeight))
-            : [c.size[0], c.size[1]]
+        var rec = prev || { addr: a, exe: c.exe, pre: pre || { maximized: !!c.maximized, rect: _rectOf(c) } }
+        var size = _arrivalSize(z, a, c, rec.pre.rect)
         // The first size an app gets in the stash is its size from then on.
         if (c.resizable) _remember(c.exe, size, z)
         rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe; rec.unit = z.unit
@@ -599,6 +598,17 @@ QtObject {
         _tidySoon(a)
     }
 
+    // The size `a` gets arriving in a gutter of z: its own if it can't be
+    // resized, else what its app last had there, or a preset picked from
+    // `pre` (its rect before).
+    function _arrivalSize(z, a, c, pre) {
+        if (!c.resizable) return [c.size[0], c.size[1]]
+        return Geo.organicSize(z, compact, a, c.exe, [pre.w, pre.h], sizeMemory, px(minHeight))
+    }
+    // A window's rect before it arrives: a fill's is the one it had before
+    // it filled the stage (as _stashAt will take it).
+    function _preRect(a, c) { return _filled(c) ? _fills[a].rect : _rectOf(c) }
+
     // A keyboard arrival lands loosely in the gutter and steps aside only
     // when it would sit almost exactly on another stash.
     function _stashScattered(st, a, side, cy) {
@@ -607,8 +617,7 @@ QtObject {
         var prev = records[a], mon = prev ? prev.monitor : c.monitor
         var z = zones[mon]
         if (!z) return
-        var pre = prev ? [prev.pre.rect.w, prev.pre.rect.h] : c.size
-        var w = c.resizable ? Geo.organicSize(z, compact, a, c.exe, pre, sizeMemory, px(minHeight))[0] : c.size[0]
+        var w = _arrivalSize(z, a, c, prev ? prev.pre.rect : _preRect(a, c))[0]
         var cx = Geo.scatterCx(z, side, a, w)
         var near = px(48), step = px(72)
         for (var n = 0; n < 8; n++) {
@@ -761,10 +770,7 @@ QtObject {
     // Maximizing one fills; maximizing a fill puts it back to its size before.
     function _fillRect() {
         var z = zones[primaryId]
-        if (!z) return null
-        var top = z.uy + inset, bottom = z.y1 + edgeGap - inset   // the hairline's (Backdrop.qml)
-        var g = fillGap
-        return { x: z.fl + g, y: top + g, w: z.fr - z.fl - 2 * g, h: bottom - top - 2 * g }
+        return z ? _shrink(hairline(z), fillGap) : null
     }
     function _near(p, q) {
         return !!p && !!q && Math.abs(p.x - q.x) <= 4 && Math.abs(p.y - q.y) <= 4
@@ -1001,10 +1007,11 @@ QtObject {
     function _ghostAt(a, side, cx, cy) {
         var z = Geo.zoneAt(zones, cx, cy)
         if (!z) return null
+        // The window as of the last snapshot (none is taken while dragging).
         var c = _st ? _st.byAddr[a] : null, rec = records[a]
-        var size = (rec && rec.side === side && c) || (c && !c.resizable) ? c.size
-                 : Geo.organicSize(z, compact, a, c ? c.exe : "",
-                                   rec ? [rec.pre.rect.w, rec.pre.rect.h] : (c ? c.size : null), sizeMemory, px(minHeight))
+        var size = !c ? Geo.organicSize(z, compact, a, "", null, sizeMemory, px(minHeight))
+                 : rec && rec.side === side ? c.size
+                 : _arrivalSize(z, a, c, rec ? rec.pre.rect : _preRect(a, c))
         return { x: Geo.restX(z, compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
                  w: size[0], h: size[1], monitor: z.id, mx: z.mx, my: z.my }
     }
