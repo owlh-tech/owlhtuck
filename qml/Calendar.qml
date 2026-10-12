@@ -56,7 +56,13 @@ Window {
         return out
     }
 
-    Rectangle { anchors.fill: parent; color: "#01000000" }
+    // Takes the pointer everywhere, and is solid when the surface is, for
+    // crisp text (Theme.winSolid).
+    Rectangle {
+        anchors.fill: parent
+        radius: Sys.transparency ? 0 : win.px(Theme.radiusSurface)
+        color: Sys.transparency ? "#01000000" : Theme.winSolid
+    }
 
     Column {
         id: col

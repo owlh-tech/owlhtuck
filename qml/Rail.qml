@@ -45,8 +45,13 @@ Window {
     Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win); refreshTasks() }
 
     // Not quite clear, so the whole strip takes the pointer (a layered
-    // window lets clicks through where it is fully transparent).
-    Rectangle { anchors.fill: parent; color: "#01000000" }
+    // window lets clicks through where it is fully transparent). Solid when
+    // the surface is, for crisp text (Theme.winSolid).
+    Rectangle {
+        anchors.fill: parent
+        radius: Sys.transparency ? 0 : win.px(Theme.radiusSurface)
+        color: Sys.transparency ? "#01000000" : Theme.winSolid
+    }
 
     // ── Left: Start ────────────────────────────────────────────────
     RailButton {
@@ -259,10 +264,11 @@ Window {
         if (Sys.muted || v < 0) return ""
         return v === 0 ? "" : v < 34 ? "" : v < 67 ? "" : ""
     }
+    // The full-size batteries (Windows 11's taskbar set), not E850's small
+    // ones: at 16 px those leave a plug and a fill a few pixels across.
     function batteryGlyph() {
         var i = Math.max(0, Math.min(10, Math.round(Sys.batteryPercent / 10)))
-        if (Sys.charging || Sys.pluggedIn) return String.fromCharCode(i < 10 ? 0xE85A + i : 0xE83E)
-        return String.fromCharCode(i < 10 ? 0xE850 + i : 0xE83F)
+        return String.fromCharCode((Sys.charging || Sys.pluggedIn ? 0xEBAB : 0xEBA0) + i)
     }
 
     component Glyph: Text {

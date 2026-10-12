@@ -75,7 +75,13 @@ Window {
         }
     }
 
-    Rectangle { anchors.fill: parent; color: "#01000000" }
+    // Takes the pointer everywhere, and is solid when the surface is, for
+    // crisp text (Theme.winSolid).
+    Rectangle {
+        anchors.fill: parent
+        radius: Sys.transparency ? 0 : win.px(Theme.radiusSurface)
+        color: Sys.transparency ? "#01000000" : Theme.winSolid
+    }
 
     Item {
         id: keys
@@ -304,8 +310,7 @@ Window {
     }
     function batteryGlyph() {
         var i = Math.max(0, Math.min(10, Math.round(Sys.batteryPercent / 10)))
-        if (Sys.charging || Sys.pluggedIn) return String.fromCharCode(i < 10 ? 0xE85A + i : 0xE83E)
-        return String.fromCharCode(i < 10 ? 0xE850 + i : 0xE83F)
+        return String.fromCharCode((Sys.charging || Sys.pluggedIn ? 0xEBAB : 0xEBA0) + i)   // as the rail's
     }
     function batteryNote() {
         if (Sys.charging) return "  ·  Charging"

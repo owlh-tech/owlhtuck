@@ -30,6 +30,11 @@ QtObject {
     readonly property color winHover:       Qt.rgba(1, 1, 1, 0.0605)
     readonly property color winPressed:     Qt.rgba(1, 1, 1, 0.0419)
     readonly property color winDivider:     Qt.rgba(1, 1, 1, 0.0837)
+    // The native surface's solid layer (Surface.cpp's kSolid). With
+    // transparency effects off, the overlays paint it themselves: text drawn
+    // on clear pixels gets thin grey edges, on opaque ones ClearType.
+    readonly property color winSolid:       "#202020"
+    readonly property int radiusSurface:    8      // the surface's own (DWM) corners
     readonly property string fontIcons:     "Segoe Fluent Icons"
     readonly property string fontDisplay:   "Segoe UI Variable Display"
     readonly property int railHeight:       40
