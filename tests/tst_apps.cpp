@@ -214,7 +214,7 @@ private slots:
         QFETCH(QString, source);
         QFETCH(int, asked);
         QFETCH(int, expected);
-        AppIcons provider{ pocket::AppIcons::Kind(kind) };
+        pocket::AppIcons provider{ pocket::AppIcons::Kind(kind) };
         const QString id = source.section(u'/', 3);
         QQuickImageResponse *r = provider.requestImageResponse(id, QSize(asked, asked));
         QSignalSpy spy(r, &QQuickImageResponse::finished);
