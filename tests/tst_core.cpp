@@ -1,0 +1,146 @@
+#include "core/Hotkey.h"
+#include "core/Settings.h"
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QtTest>
+
+class TestCore : public QObject
+{
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+    QString path() const { return m_dir.filePath(QStringLiteral("settings.json")); }
+    void write(const QByteArray &text)
+    {
+        QFile f(path());
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(text);
+    }
+    QJsonObject reread()
+    {
+        QFile f(path());
+        if (!f.open(QIODevice::ReadOnly)) return {};
+        return QJsonDocument::fromJson(f.readAll()).object();
+    }
+
+private slots:
+    void cleanup() { QFile::remove(path()); }
+
+    // Hotkey
+
+    void parsesDefault()
+    {
+        auto h = parseHotkey(QStringLiteral("ctrl+shift+space"));
+        QVERIFY(h);
+        QVERIFY(h->ctrl && h->shift && !h->alt && !h->win);
+        QCOMPARE(h->key, QStringLiteral("space"));
+    }
+    void ignoresCaseAndSpaces()
+    {
+        auto h = parseHotkey(QStringLiteral(" Alt + Space "));
+        QVERIFY(h);
+        QVERIFY(h->alt && !h->ctrl);
+        QCOMPARE(h->key, QStringLiteral("space"));
+    }
+    void parsesLettersDigitsAndFunctionKeys()
+    {
+        QCOMPARE(parseHotkey(QStringLiteral("win+alt+P"))->key, QStringLiteral("p"));
+        QCOMPARE(parseHotkey(QStringLiteral("ctrl+7"))->key, QStringLiteral("7"));
+        QCOMPARE(parseHotkey(QStringLiteral("ctrl+F12"))->key, QStringLiteral("f12"));
+        QVERIFY(parseHotkey(QStringLiteral("control+alt+space")));
+    }
+    void rejectsGarbage()
+    {
+        QVERIFY(!parseHotkey(QString()));
+        QVERIFY(!parseHotkey(QStringLiteral("space")));          // no modifier
+        QVERIFY(!parseHotkey(QStringLiteral("ctrl+")));
+        QVERIFY(!parseHotkey(QStringLiteral("ctrl+shift")));     // no key
+        QVERIFY(!parseHotkey(QStringLiteral("ctrl+a+b")));       // two keys
+        QVERIFY(!parseHotkey(QStringLiteral("ctrl+banana")));
+        QVERIFY(!parseHotkey(QStringLiteral("ctrl+f25")));
+    }
+    void describesForKeycaps()
+    {
+        QCOMPARE(hotkeyText(*parseHotkey(QStringLiteral("shift+ctrl+space"))), QStringLiteral("Ctrl Shift Space"));
+        QCOMPARE(hotkeyText(*parseHotkey(QStringLiteral("alt+f1"))), QStringLiteral("Alt F1"));
+    }
+
+    // Settings
+
+    void settingsDefaultsWhenMissing()
+    {
+        Settings s(path());
+        QCOMPARE(s.hotkey(), QStringLiteral("ctrl+shift+space"));
+        QCOMPARE(s.homeCurrency(), QStringLiteral("SEK"));
+        QCOMPARE(s.webSearch(), QStringLiteral("https://www.google.com/search?q=%s"));
+        QCOMPARE(s.recentCount(), 5);
+        QVERIFY(!s.autostart());
+    }
+    void settingsDefaultsWhenMalformed()
+    {
+        write("{ not json");
+        Settings s(path());
+        QCOMPARE(s.hotkey(), QStringLiteral("ctrl+shift+space"));
+        QCOMPARE(s.recentCount(), 5);
+    }
+    void settingsWrongTypesFallBack()
+    {
+        write(R"({"recentCount":"many","autostart":"yes","hotkey":3,"homeCurrency":"kronor","webSearch":"no placeholder"})");
+        Settings s(path());
+        QCOMPARE(s.recentCount(), 5);
+        QVERIFY(!s.autostart());
+        QCOMPARE(s.hotkey(), QStringLiteral("ctrl+shift+space"));
+        QCOMPARE(s.homeCurrency(), QStringLiteral("SEK"));
+        QCOMPARE(s.webSearch(), QStringLiteral("https://www.google.com/search?q=%s"));
+    }
+    void settingsReadsValues()
+    {
+        write(R"({"hotkey":"alt+space","homeCurrency":"eur","recentCount":8,"autostart":true})");
+        Settings s(path());
+        QCOMPARE(s.hotkey(), QStringLiteral("alt+space"));
+        QCOMPARE(s.homeCurrency(), QStringLiteral("EUR"));
+        QCOMPARE(s.recentCount(), 8);
+        QVERIFY(s.autostart());
+    }
+    void settingsClampsRecentCount()
+    {
+        write(R"({"recentCount":500})");
+        QCOMPARE(Settings(path()).recentCount(), 20);
+        write(R"({"recentCount":-3})");
+        QCOMPARE(Settings(path()).recentCount(), 0);
+    }
+    void setValueKeepsOtherKeys()
+    {
+        write(R"({"hotkey":"alt+space","custom":1})");
+        Settings s(path());
+        s.setValue(QStringLiteral("autostart"), true);
+        QJsonObject o = reread();
+        QCOMPARE(o.value(QStringLiteral("custom")).toInt(), 1);
+        QCOMPARE(o.value(QStringLiteral("hotkey")).toString(), QStringLiteral("alt+space"));
+        QVERIFY(o.value(QStringLiteral("autostart")).toBool());
+        QVERIFY(s.autostart());
+    }
+    void setValueCreatesFolderAndFile()
+    {
+        QString nested = m_dir.filePath(QStringLiteral("sub/dir/settings.json"));
+        Settings s(nested);
+        s.setValue(QStringLiteral("recentCount"), 3);
+        QVERIFY(QFile::exists(nested));
+        QCOMPARE(Settings(nested).recentCount(), 3);
+    }
+    void reloadsWhenFileChanges()
+    {
+        write(R"({"hotkey":"alt+space"})");
+        Settings s(path());
+        QSignalSpy spy(&s, &Settings::changed);
+        write(R"({"hotkey":"ctrl+alt+k"})");
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 3000);
+        QCOMPARE(s.hotkey(), QStringLiteral("ctrl+alt+k"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestCore)
+#include "tst_core.moc"
