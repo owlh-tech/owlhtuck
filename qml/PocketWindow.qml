@@ -55,6 +55,7 @@ Window {
         function onOpenChanged() { win.pocket.open ? win.appear() : win.disappear() }
         // New results: the top hit (or the first row) is selected.
         function onResultsChanged() { win.selectResult(win.pocket.results.first()) }
+        function onQueryRequested(q) { input.text = q; input.cursorPosition = q.length }
     }
 
     function appear() {
@@ -65,8 +66,9 @@ Window {
         start.reset()
         input.selectAll()
         if (searching) selectResult(pocket.results.first())
+        if (pocket.passive) flags = flags | Qt.WindowDoesNotAcceptFocus
         visible = true
-        requestActivate()
+        if (!pocket.passive) requestActivate()
         input.forceActiveFocus()
         if (pocket.motion) {
             slide = -px(8)
@@ -245,10 +247,10 @@ Window {
         }
 
         // The start page.
-        if (k === Qt.Key_Down) start.down()
-        else if (k === Qt.Key_Up) start.up()
-        else if (k === Qt.Key_Left) start.left()
-        else if (k === Qt.Key_Right) start.right()
+        if (k === Qt.Key_Down) start.moveDown()
+        else if (k === Qt.Key_Up) start.moveUp()
+        else if (k === Qt.Key_Left) start.moveLeft()
+        else if (k === Qt.Key_Right) start.moveRight()
         else if (k === Qt.Key_Tab) openActions()
         else return
         e.accepted = true

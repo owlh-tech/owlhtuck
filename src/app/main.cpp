@@ -22,7 +22,7 @@
 //   pocket.exe              start (one instance per session); if one is
 //                           already running, it opens
 //   pocket.exe <command>    send a command to the running instance:
-//                           toggle | show | hide | quit
+//                           toggle | show | hide | quit | search <text>
 //                           (with none running, Pocket starts and runs it)
 
 namespace {
@@ -46,9 +46,12 @@ void logHandler(QtMsgType type, const QMessageLogContext &, const QString &msg)
     OutputDebugStringW(reinterpret_cast<LPCWSTR>(line.utf16()));
 }
 
+// The command and its argument, as one string: "search 5 km in mi".
 QString commandOf(int argc, char **argv)
 {
-    return argc > 1 ? QString::fromLocal8Bit(argv[1]).trimmed().toLower() : QString();
+    QStringList parts;
+    for (int i = 1; i < argc; ++i) parts << QString::fromLocal8Bit(argv[i]);
+    return parts.join(u' ').trimmed();
 }
 
 // A second start hands its command to the first and exits. It holds the
@@ -70,9 +73,11 @@ bool forward(const QString &command)
 
 Pocket *s_pocket = nullptr;
 
-void run(const QString &command)
+void run(const QString &line)
 {
-    if (command == u"toggle") s_pocket->toggle();
+    QString command = line.section(u' ', 0, 0).toLower();
+    if (command == u"search") s_pocket->showQuery(line.section(u' ', 1));
+    else if (command == u"toggle") s_pocket->toggle();
     else if (command == u"show") s_pocket->show();
     else if (command == u"hide") s_pocket->hide();
     else if (command == u"quit") QCoreApplication::quit();

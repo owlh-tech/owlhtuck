@@ -29,7 +29,7 @@ Item {
     }
     function currentList() { return zone === "pins" ? "pins" : zone === "recent" ? "recent" : "" }
 
-    function down() {
+    function moveDown() {
         if (zone === "allApps") { if (pinCount > 0) { zone = "pins"; index = 0 } else if (recentCount > 0) { zone = "recent"; index = 0 } }
         else if (zone === "pins") {
             if (index + columns < pinCount) index += columns
@@ -37,7 +37,7 @@ Item {
             else if (recentCount > 0) { zone = "recent"; index = 0 }
         } else if (zone === "recent" && index + 1 < recentCount) index++
     }
-    function up() {
+    function moveUp() {
         if (zone === "recent") {
             if (index > 0) index--
             else if (pinCount > 0) { zone = "pins"; index = Math.floor((pinCount - 1) / columns) * columns }
@@ -47,8 +47,8 @@ Item {
             else zone = "allApps"
         }
     }
-    function left() { if (zone === "pins" && index > 0) index-- }
-    function right() { if (zone === "pins" && index + 1 < pinCount) index++ }
+    function moveLeft() { if (zone === "pins" && index > 0) index-- }
+    function moveRight() { if (zone === "pins" && index + 1 < pinCount) index++ }
     function enter() {
         if (zone === "allApps") openAllApps()
         else if (zone === "pins" || zone === "recent") activated(zone, index)

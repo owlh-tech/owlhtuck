@@ -70,12 +70,12 @@ Item {
             required property string titleHtml
             required property string subtitle
             required property string icon
-            required property bool top
+            required property bool topHit
             required property bool header
 
             readonly property bool numeric: kind === "calculation" || kind === "conversion"
             width: ListView.view.width
-            height: header ? view.px(30) : top ? (numeric ? view.px(84) : view.px(68)) : view.px(44)
+            height: header ? view.px(30) : topHit ? (numeric ? view.px(84) : view.px(68)) : view.px(44)
 
             // A section header.
             Text {
@@ -101,8 +101,8 @@ Item {
             ItemIcon {
                 id: rowIcon
                 visible: !row.header && !row.numeric
-                anchors { left: parent.left; leftMargin: row.top ? view.px(14) : view.px(10); verticalCenter: parent.verticalCenter }
-                size: row.top ? view.iconSize(40) : view.iconSize(24)
+                anchors { left: parent.left; leftMargin: row.topHit ? view.px(14) : view.px(10); verticalCenter: parent.verticalCenter }
+                size: row.topHit ? view.iconSize(40) : view.iconSize(24)
                 source: row.icon
             }
 
@@ -110,19 +110,19 @@ Item {
                 visible: !row.header
                 anchors {
                     left: row.numeric ? parent.left : rowIcon.right
-                    leftMargin: row.numeric ? view.px(14) : row.top ? view.px(16) : view.px(12)
+                    leftMargin: row.numeric ? view.px(14) : row.topHit ? view.px(16) : view.px(12)
                     right: parent.right; rightMargin: view.px(12)
                     verticalCenter: parent.verticalCenter
                 }
-                spacing: row.top ? view.px(3) : view.px(1)
+                spacing: row.topHit ? view.px(3) : view.px(1)
                 Text {
                     width: parent.width
                     text: row.numeric ? row.title : row.titleHtml
                     textFormat: row.numeric ? Text.PlainText : Text.StyledText
                     elide: Text.ElideRight
-                    font.family: row.top ? Theme.fontDisplay : Theme.fontText
-                    font.pixelSize: row.numeric ? view.px(30) : row.top ? view.px(18) : view.px(14)
-                    font.weight: row.top ? Font.DemiBold : Font.Normal
+                    font.family: row.topHit ? Theme.fontDisplay : Theme.fontText
+                    font.pixelSize: row.numeric ? view.px(30) : row.topHit ? view.px(18) : view.px(14)
+                    font.weight: row.topHit ? Font.DemiBold : Font.Normal
                     font.features: row.numeric ? { "tnum": 1 } : {}
                     color: Theme.text
                 }

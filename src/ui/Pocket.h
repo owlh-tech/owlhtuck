@@ -47,6 +47,9 @@ class Pocket : public QObject
     Q_PROPERTY(bool motion READ motion NOTIFY placed)
     Q_PROPERTY(QString hotkeyText READ hotkeyText NOTIFY hotkeyChanged)
     Q_PROPERTY(bool hosted READ hosted CONSTANT)
+    // POCKET_PASSIVE=1: opens without taking the focus (for screenshots
+    // while someone else is typing); it then closes only by command.
+    Q_PROPERTY(bool passive READ passive CONSTANT)
 
     Q_PROPERTY(QObject *results READ results CONSTANT)
     Q_PROPERTY(QObject *pins READ pins CONSTANT)
@@ -66,6 +69,8 @@ public:
     Q_INVOKABLE void toggle();
     Q_INVOKABLE void show();
     Q_INVOKABLE void hide();
+    // Opens with this in the search box.
+    Q_INVOKABLE void showQuery(const QString &query);
 
     // Overrides the settings file's hotkey (a host passes its own setting
     // through). An empty spec goes back to the settings file's.
@@ -105,6 +110,7 @@ public:
     bool motion() const { return m_motion && m_hostMotion; }
     QString hotkeyText() const { return m_hotkeyText; }
     bool hosted() const { return m_host != nullptr; }
+    bool passive() const { return m_passive; }
     QObject *results() const;
     QObject *pins() const;
     QObject *recent() const;
@@ -118,6 +124,7 @@ public:
 
 signals:
     void openChanged();
+    void queryRequested(const QString &query);
     void placed();
     void hotkeyChanged();
     void resultsChanged();
@@ -130,6 +137,7 @@ private:
     void applyHotkey();
     void place();
     void rebuildStart();
+    void seedPins();
     void refreshWindows();
     void refreshProfile();
     QList<Item> candidates() const;
@@ -145,6 +153,7 @@ private:
     Settings *m_settings;
     HotkeyWin *m_hotkey;
     History *m_history;
+    bool m_seedPins;
     Pins *m_pinStore;
     Apps *m_appIndex;
     RecentFiles *m_recentFiles;
@@ -182,4 +191,5 @@ private:
     bool m_transparency = true;
     bool m_motion = true;
     bool m_hostMotion = true;
+    bool m_passive = qEnvironmentVariableIntValue("POCKET_PASSIVE") != 0;
 };

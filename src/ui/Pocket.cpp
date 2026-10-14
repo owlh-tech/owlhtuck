@@ -98,6 +98,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     , m_settings(new Settings(settingsDir() + QStringLiteral("/settings.json"), this))
     , m_hotkey(new HotkeyWin(this))
     , m_history(new History(stateDir() + QStringLiteral("/history.json"), this))
+    , m_seedPins(!QFile::exists(stateDir() + QStringLiteral("/pins.json")))
     , m_pinStore(new Pins(stateDir() + QStringLiteral("/pins.json"), this))
     , m_appIndex(new Apps(this))
     , m_recentFiles(new RecentFiles(this))
@@ -126,13 +127,13 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
         rebuildStart();
         if (!m_query.isEmpty()) search(m_query);
     };
+    connect(m_appIndex, &Apps::changed, this, [this] { seedPins(); });
     connect(m_appIndex, &Apps::changed, this, refreshAll);
     connect(m_recentFiles, &RecentFiles::changed, this, refreshAll);
     connect(m_pinStore, &Pins::changed, this, refreshAll);
     connect(m_history, &History::changed, this, [this] { rebuildStart(); });
     connect(m_rates, &RatesFeed::changed, this, [this] { if (!m_query.isEmpty()) search(m_query); });
-    m_appIndex->refresh();
-    m_recentFiles->refresh();
+    m_recentFiles->refresh();      // Apps starts itself
     m_rates->refreshIfStale();
     // The first of each is the slow one (tables, caches): pay for it now
     // rather than on the first open or the first keystroke.
@@ -231,7 +232,7 @@ void Pocket::show()
 {
     if (!m_window) return;
     if (m_open) {
-        Desktop::takeFocus(HWND(m_window->winId()));
+        if (!m_passive) Desktop::takeFocus(HWND(m_window->winId()));
         return;
     }
     place();
@@ -245,7 +246,13 @@ void Pocket::show()
     rebuildStart();
     m_open = true;
     emit openChanged();          // the QML shows the window and starts its motion
-    Desktop::takeFocus(HWND(m_window->winId()));
+    if (!m_passive) Desktop::takeFocus(HWND(m_window->winId()));
+}
+
+void Pocket::showQuery(const QString &query)
+{
+    show();
+    emit queryRequested(query);
 }
 
 void Pocket::hide()
@@ -336,6 +343,29 @@ void Pocket::rebuildStart()
     m_apps->setItems(apps);
 }
 
+// The first start: a few apps nearly everyone has, so the start page is a
+// menu from the first open rather than an empty grid. Once only; after that
+// the pins are the user's.
+void Pocket::seedPins()
+{
+    if (!m_seedPins || m_appIndex->items().isEmpty()) return;
+    m_seedPins = false;
+    static const char *const wanted[] = {
+        "Microsoft.Windows.Explorer", "windows.immersivecontrolpanel", "Microsoft.WindowsTerminal",
+        "MSEdge", "Microsoft.WindowsNotepad", "Microsoft.WindowsCalculator", "Microsoft.Paint",
+        "Microsoft.ScreenSketch",
+    };
+    const QList<Item> apps = m_appIndex->items();
+    for (const char *w : wanted) {
+        const QString id = QString::fromLatin1(w);
+        for (const Item &it : apps)
+            if (it.target.startsWith(id, Qt::CaseInsensitive)) {
+                m_pinStore->pin(it);
+                break;
+            }
+    }
+}
+
 // Everything that is matched by name. One entry per key: a pinned app is
 // still the app.
 QList<Item> Pocket::candidates() const
@@ -370,7 +400,7 @@ void Pocket::search(const QString &query)
     if (!query.trimmed().isEmpty()) {
         if (auto pq = parsePathQuery(query, home())) {
             browsing = true;
-            crumbs = breadcrumb(pq->folder, home());
+            crumbs = ::breadcrumb(pq->folder, home());
             const QList<Item> items = listFolder(*pq, home());
             for (const Item &it : items) {
                 ItemModel::Row r{ it };

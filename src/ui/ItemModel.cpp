@@ -127,7 +127,7 @@ QHash<int, QByteArray> ItemModel::roleNames() const
     return {
         { KindRole, "kind" },       { KeyRole, "key" },       { TitleRole, "title" },
         { TitleHtmlRole, "titleHtml" }, { SubtitleRole, "subtitle" }, { IconRole, "icon" },
-        { TargetRole, "target" },   { TopRole, "top" },       { HeaderRole, "header" },
+        { TargetRole, "target" },   { TopRole, "topHit" },       { HeaderRole, "header" },
         { WhenRole, "when" },       { DataRole, "data" },
     };
 }
