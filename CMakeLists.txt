@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Qml Quick Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Concurrent Qml Quick Test)
 qt_standard_project_setup(REQUIRES 6.5)
 qt_policy(SET QTP0004 NEW)
 
@@ -14,6 +14,7 @@ add_library(pocket-core STATIC
     src/core/Item.h
     src/core/Hotkey.h src/core/Hotkey.cpp
     src/core/Settings.h src/core/Settings.cpp
+    src/core/Actions.h src/core/Actions.cpp
 )
 target_include_directories(pocket-core PUBLIC src)
 target_link_libraries(pocket-core PUBLIC Qt6::Core Qt6::Network)
@@ -41,6 +42,7 @@ qt_add_library(pocket STATIC
     src/win/HotkeyWin.h src/win/HotkeyWin.cpp
     src/win/Autostart.h src/win/Autostart.cpp
     src/ui/Pocket.h src/ui/Pocket.cpp
+    src/ui/ItemModel.h src/ui/ItemModel.cpp
 )
 
 # win: apps (shell:AppsFolder, icons, launching)
@@ -68,6 +70,14 @@ qt_add_qml_module(pocket
         qml/Theme.qml
         qml/PocketWindow.qml
         qml/KeyCap.qml
+        qml/ItemIcon.qml
+        qml/Selection.qml
+        qml/ResultsView.qml
+        qml/PreviewPane.qml
+        qml/ActionsList.qml
+        qml/StartPage.qml
+        qml/ProfileCard.qml
+        qml/AllApps.qml
 )
 
 # pocket.lib would clash with pocket.exe's import library.
@@ -75,7 +85,7 @@ set_target_properties(pocket PROPERTIES OUTPUT_NAME pocket-lib)
 target_include_directories(pocket PUBLIC src)
 target_compile_definitions(pocket PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(pocket PUBLIC
-    pocket-core Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick
+    pocket-core Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Qml Qt6::Quick
     user32 shell32 dwmapi advapi32 shcore)
 # Pocket.cpp imports the static QML plugin, so whoever links `pocket` (the app,
 # or a host such as wintuck) gets the plugin with it.

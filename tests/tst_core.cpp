@@ -1,3 +1,4 @@
+#include "core/Actions.h"
 #include "core/Hotkey.h"
 #include "core/Settings.h"
 
@@ -66,6 +67,38 @@ private slots:
     {
         QCOMPARE(hotkeyText(*parseHotkey(QStringLiteral("shift+ctrl+space"))), QStringLiteral("Ctrl Shift Space"));
         QCOMPARE(hotkeyText(*parseHotkey(QStringLiteral("alt+f1"))), QStringLiteral("Alt F1"));
+    }
+
+    // Actions
+
+    void actionDefaultsComeFirst()
+    {
+        auto first = [](ItemKind k) { Item it; it.kind = k; return actionsFor(it, {}).value(0).id; };
+        QCOMPARE(first(ItemKind::App), QStringLiteral("open"));
+        QCOMPARE(first(ItemKind::Window), QStringLiteral("switch"));
+        QCOMPARE(first(ItemKind::Folder), QStringLiteral("explorer"));
+        QCOMPARE(first(ItemKind::File), QStringLiteral("open"));
+        QCOMPARE(first(ItemKind::Setting), QStringLiteral("open"));
+        QCOMPARE(first(ItemKind::System), QStringLiteral("run"));
+        QCOMPARE(first(ItemKind::Calculation), QStringLiteral("copyResult"));
+        QCOMPARE(first(ItemKind::Conversion), QStringLiteral("copyResult"));
+        QCOMPARE(first(ItemKind::Web), QStringLiteral("search"));
+    }
+    void actionsFollowContext()
+    {
+        auto ids = [](ItemKind k, ActionContext c) {
+            Item it; it.kind = k;
+            QStringList out;
+            for (const Action &a : actionsFor(it, c)) out << a.id;
+            return out;
+        };
+        QVERIFY(!ids(ItemKind::Window, {}).contains(QStringLiteral("stashLeft")));
+        QVERIFY(ids(ItemKind::Window, { false, true, false }).contains(QStringLiteral("stashRight")));
+        QVERIFY(ids(ItemKind::App, {}).contains(QStringLiteral("pin")));
+        QVERIFY(ids(ItemKind::App, { true, false, false }).contains(QStringLiteral("unpin")));
+        QVERIFY(!ids(ItemKind::App, { true, false, false }).contains(QStringLiteral("moveLeft")));
+        QVERIFY(ids(ItemKind::Folder, { true, false, true }).contains(QStringLiteral("moveLeft")));
+        QVERIFY(!ids(ItemKind::Calculation, {}).contains(QStringLiteral("pin")));
     }
 
     // Settings
