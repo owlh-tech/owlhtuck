@@ -272,9 +272,9 @@ private slots:
         QCOMPARE(f.title, QStringLiteral("Coding"));
         QCOMPARE(f.subtitle, QStringLiteral("~\\Documents"));
         QCOMPARE(f.target, abs);
-        QVERIFY(f.icon.startsWith(QStringLiteral("image://fileicon/")));
-        QCOMPARE(QUrl::fromPercentEncoding(f.icon.mid(17).toUtf8()), abs);
-        QVERIFY(!f.icon.mid(17).contains(QLatin1Char('\\')));
+        QVERIFY(f.icon.startsWith(QStringLiteral("image://pocket-fileicon/")));
+        QCOMPARE(QUrl::fromPercentEncoding(f.icon.mid(QStringLiteral("image://pocket-fileicon/").size()).toUtf8()), abs);
+        QVERIFY(!f.icon.mid(QStringLiteral("image://pocket-fileicon/").size()).contains(QLatin1Char('\\')));
     }
     void listsDriveRoot()
     {

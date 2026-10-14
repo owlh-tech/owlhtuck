@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Item.h"
+#include "ui/ItemModel.h"
 
 #include <QColor>
 #include <QObject>
@@ -61,6 +62,9 @@ class Pocket : public QObject
     Q_PROPERTY(QObject *apps READ apps CONSTANT)
     Q_PROPERTY(bool browsing READ browsing NOTIFY resultsChanged)          // the query is a path
     Q_PROPERTY(QStringList breadcrumb READ breadcrumb NOTIFY resultsChanged)
+    // The row to select after new results: the top hit, or after a refresh
+    // in the background, the row that was selected before.
+    Q_PROPERTY(int selectIndex READ selectIndex NOTIFY resultsChanged)
     Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
     Q_PROPERTY(QVariantMap stats READ stats NOTIFY statsChanged)
     Q_PROPERTY(QVariantMap preview READ preview NOTIFY previewChanged)
@@ -89,11 +93,17 @@ public:
     static QString stateDir();      // %LOCALAPPDATA%\pocket
 
     // ── For the QML ──────────────────────────────────────────────────
-    Q_INVOKABLE void search(const QString &query);
+    // keep: a refresh in the background, not a keystroke; the selection
+    // stays on the same item if it is still there.
+    Q_INVOKABLE void search(const QString &query, bool keep = false);
     // The selection moved: the preview pane follows (pane rect in window px).
     Q_INVOKABLE void select(const QString &list, int index);
     Q_INVOKABLE void setPreviewRect(int x, int y, int w, int h);
     Q_INVOKABLE QVariantList actions(const QString &list, int index) const;
+    // Tab: the actions for the item at index, which is remembered, so a
+    // list refreshed meanwhile can't turn them onto another item.
+    Q_INVOKABLE QVariantList beginActions(const QString &list, int index);
+    Q_INVOKABLE void runAction(const QString &actionId);
     // Runs an action (the default when id is empty). Opening closes Pocket.
     Q_INVOKABLE void run(const QString &list, int index, const QString &actionId = QString());
     // A system command by name (the start page's power menu); asks first
@@ -123,6 +133,7 @@ public:
     QObject *apps() const;
     bool browsing() const { return m_browsing; }
     QStringList breadcrumb() const { return m_breadcrumb; }
+    int selectIndex() const { return m_selectIndex; }
     QVariantMap profile() const { return m_profile; }
     QVariantMap stats() const { return m_stats; }
     QVariantMap preview() const { return m_preview; }
@@ -147,6 +158,8 @@ private:
     void refreshWindows();
     void refreshProfile();
     QList<Item> candidates() const;
+    QList<ItemModel::Row> rankRows(const QString &query) const;
+    void applyResults(const QList<ItemModel::Row> &rows, bool browsing, const QStringList &crumbs, bool keep);
     ItemModel *model(const QString &list) const;
     const Item *itemAt(const QString &list, int index) const;
     bool runItem(const Item &item, const QString &actionId);
@@ -180,6 +193,9 @@ private:
     QString m_handlerPath;
 
     QString m_query;
+    quint64 m_generation = 0;       // the newest search; older answers from workers are dropped
+    int m_selectIndex = -1;
+    Item m_actionItem;
     QString m_hotkeyOverride;
     QString m_hotkeyText;
     bool m_open = false;

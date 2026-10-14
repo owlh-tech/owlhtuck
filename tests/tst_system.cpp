@@ -70,7 +70,7 @@ private slots:
             QVERIFY(w.data.value(QStringLiteral("pid")).toInt() > 0);
             QVERIFY(w.key.startsWith(QLatin1String("window:")));
             QCOMPARE(w.key, QStringLiteral("window:") + w.target);
-            QCOMPARE(w.icon, QStringLiteral("image://windowicon/") + w.target);
+            QCOMPARE(w.icon, QStringLiteral("image://pocket-windowicon/") + w.target);
             QVERIFY(IsWindow(windowFromHex(w.target)));
             QCOMPARE(windowHex(windowFromHex(w.target)), w.target);
             QVERIFY(!keys.contains(w.key));

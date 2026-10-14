@@ -26,7 +26,7 @@ class QTimer;
 // Items: kind App, key "app:<parsing name>", title the display name, target
 // the parsing name (an AppUserModelID for packaged apps and most classic
 // ones, else a known-folder path such as "{6D809377-...}\VideoLAN\VLC\vlc.exe"),
-// icon "image://appicon/<parsing name, percent-encoded>". keywords hold the
+// icon "image://pocket-appicon/<parsing name, percent-encoded>". keywords hold the
 // description where the shell has one and the program's file name ("taskmgr"
 // for Task Manager, whatever the display language). data: "packaged" (bool),
 // and for classic shortcuts "path" (the target's file system path, when it

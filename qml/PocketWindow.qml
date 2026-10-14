@@ -54,7 +54,7 @@ Window {
         target: win.pocket
         function onOpenChanged() { win.pocket.open ? win.appear() : win.disappear() }
         // New results: the top hit (or the first row) is selected.
-        function onResultsChanged() { win.selectResult(win.pocket.results.first()) }
+        function onResultsChanged() { win.selectResult(win.pocket.selectIndex) }
         function onQueryRequested(q) { input.text = q; input.cursorPosition = q.length }
     }
 
@@ -126,7 +126,7 @@ Window {
     function openActions() {
         var t = target()
         if (t.index < 0 || !t.list) return
-        var list = pocket.actions(t.list, t.index)
+        var list = pocket.beginActions(t.list, t.index)
         if (list.length === 0) return
         actionList = list
         actionsOn = t.list
@@ -139,7 +139,11 @@ Window {
     function runAction(i) {
         var a = actionList[i]
         actionsOpen = false
-        if (a) pocket.run(actionsOn, actionsIndex, a.id)
+        if (!a) return
+        // A moved tile stays selected.
+        if (actionsOn === "pins" && a.id === "moveLeft") start.index = Math.max(0, start.index - 1)
+        if (actionsOn === "pins" && a.id === "moveRight") start.index = Math.min(start.pinCount - 1, start.index + 1)
+        pocket.runAction(a.id)
     }
     function runDefault() {
         var t = target()
@@ -159,6 +163,14 @@ Window {
     // A folder selected in the results: its query, to browse it.
     function folderQuery() {
         return searching && current >= 0 ? pocket.browseQuery("results", current) : ""
+    }
+    // While browsing, a backslash goes into the selected folder only once a
+    // name is being typed ("C:\Us", then \). Right after "C:", "~" or a
+    // backslash, it is the next character of the path being typed.
+    function backslashBrowses() {
+        if (!pocket.browsing) return true
+        var t = input.text
+        return !/[\\\/]$/.test(t) && !/^\s*[A-Za-z]:$/.test(t) && !/^\s*~$/.test(t)
     }
 
     function handleKey(e) {
@@ -210,10 +222,14 @@ Window {
         if (searching) {
             if (k === Qt.Key_Down) { var n = pocket.results.next(current); if (n >= 0) selectResult(n); e.accepted = true; return }
             if (k === Qt.Key_Up) { var p = pocket.results.prev(current); if (p >= 0) selectResult(p); e.accepted = true; return }
-            if (k === Qt.Key_Tab || (k === Qt.Key_Backslash && plain)) {
-                // A folder: go into it. Otherwise Tab opens the actions and
-                // a backslash is typed as usual.
-                var q = folderQuery()
+            // By the character, not the key: on a Swedish or German keyboard
+            // a backslash is AltGr+something, which Qt reports as Ctrl+Alt.
+            var backslash = e.text === "\\"
+            if (k === Qt.Key_Tab || backslash) {
+                // Tab while browsing, or a backslash, on a folder: go into it.
+                // Otherwise Tab opens the actions and a backslash is typed.
+                var into = k === Qt.Key_Tab ? pocket.browsing : backslashBrowses()
+                var q = into ? folderQuery() : ""
                 if (q) { input.text = q; input.cursorPosition = q.length; e.accepted = true; return }
                 if (k === Qt.Key_Tab) { openActions(); e.accepted = true }
                 return
@@ -271,6 +287,7 @@ Window {
         height: win.px(56)
 
         Text {
+            textFormat: Text.PlainText
             id: searchGlyph
             anchors { left: parent.left; leftMargin: win.px(18); verticalCenter: parent.verticalCenter }
             text: ""
@@ -304,6 +321,7 @@ Window {
             Keys.onPressed: (e) => win.handleKey(e)
 
             Text {
+                textFormat: Text.PlainText
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
                 visible: input.text.length === 0
@@ -404,6 +422,7 @@ Window {
                     source: win.pocket.confirming.icon || ""
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: (win.pocket.confirming.title || "") + "?"
                     font.family: Theme.fontDisplay
@@ -431,6 +450,7 @@ Window {
                     }
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "Enter confirms, Esc cancels"
                     font.family: Theme.fontText
@@ -476,6 +496,7 @@ Window {
                             pressed: pmouse.pressed
                         }
                         Text {
+                            textFormat: Text.PlainText
                             id: pglyph
                             anchors { left: parent.left; leftMargin: win.px(12); verticalCenter: parent.verticalCenter }
                             text: String.fromCodePoint(parseInt(prow.modelData.glyph, 16))
@@ -484,6 +505,7 @@ Window {
                             color: Theme.textSecond
                         }
                         Text {
+                            textFormat: Text.PlainText
                             anchors { left: pglyph.right; leftMargin: win.px(12); verticalCenter: parent.verticalCenter }
                             text: prow.modelData.label
                             font.family: Theme.fontText

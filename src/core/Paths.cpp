@@ -224,7 +224,7 @@ Item pathItem(const QString &absolute, bool isFolder, const QString &home)
     it.key = QStringLiteral("path:") + path;
     it.title = name;
     it.subtitle = parent.isEmpty() ? QString() : displayPath(parent, home);
-    it.icon = QStringLiteral("image://fileicon/") + QString::fromLatin1(QUrl::toPercentEncoding(path));
+    it.icon = QStringLiteral("image://pocket-fileicon/") + QString::fromLatin1(QUrl::toPercentEncoding(path));
     it.target = path;
     return it;
 }

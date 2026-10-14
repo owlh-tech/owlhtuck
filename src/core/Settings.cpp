@@ -95,4 +95,8 @@ void Settings::setValue(const QString &key, const QJsonValue &value)
         f.commit();
     }
     watch();
+    // Applied now, not when the watcher notices: on the first write there was
+    // no file, or even folder, being watched yet.
+    m_settle.stop();
+    emit changed();
 }

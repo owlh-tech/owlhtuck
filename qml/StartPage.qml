@@ -83,6 +83,7 @@ Item {
                 pressed: allAppsMouse.pressed
             }
             Text {
+                textFormat: Text.PlainText
                 id: allAppsLabel
                 anchors.centerIn: parent
                 text: "All apps  ›"
@@ -133,6 +134,7 @@ Item {
                     source: tile.icon
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors { left: parent.left; right: parent.right; top: tileIcon.bottom; topMargin: page.px(8); leftMargin: page.px(6); rightMargin: page.px(6) }
                     horizontalAlignment: Text.AlignHCenter
                     text: tile.title
@@ -152,6 +154,7 @@ Item {
     }
     }
     Text {
+        textFormat: Text.PlainText
         visible: page.pinCount === 0
         anchors { left: parent.left; top: pinnedHead.bottom; leftMargin: page.px(16); topMargin: page.px(10) }
         text: "Nothing pinned yet. Tab on any result offers Pin."
@@ -205,6 +208,7 @@ Item {
                             source: rrow.icon
                         }
                         Text {
+                            textFormat: Text.PlainText
                             anchors { left: ricon.right; leftMargin: page.px(12); right: rwhen.left; rightMargin: page.px(8); verticalCenter: parent.verticalCenter }
                             text: rrow.title
                             elide: Text.ElideRight
@@ -213,6 +217,7 @@ Item {
                             color: Theme.text
                         }
                         Text {
+                            textFormat: Text.PlainText
                             id: rwhen
                             anchors { right: parent.right; rightMargin: page.px(10); verticalCenter: parent.verticalCenter }
                             text: rrow.when
@@ -230,6 +235,7 @@ Item {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 visible: page.recentCount === 0
                 x: page.px(4)
                 anchors { top: recentTitle.bottom; topMargin: page.px(10) }

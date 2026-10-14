@@ -11,6 +11,7 @@ Item {
     signal activated(int index)
 
     Text {
+        textFormat: Text.PlainText
         id: heading
         anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: view.px(16); rightMargin: view.px(16); topMargin: view.px(14) }
         text: view.title
@@ -40,6 +41,7 @@ Item {
                     pressed: mouse.pressed
                 }
                 Text {
+                    textFormat: Text.PlainText
                     id: glyph
                     anchors { left: parent.left; leftMargin: view.px(14); verticalCenter: parent.verticalCenter }
                     text: String.fromCodePoint(parseInt(row.modelData.glyph, 16))
@@ -48,6 +50,7 @@ Item {
                     color: Theme.textSecond
                 }
                 Text {
+                    textFormat: Text.PlainText
                     anchors { left: glyph.right; leftMargin: view.px(14); verticalCenter: parent.verticalCenter }
                     text: row.modelData.label
                     font.family: Theme.fontText
@@ -55,6 +58,7 @@ Item {
                     color: Theme.text
                 }
                 Text {
+                    textFormat: Text.PlainText
                     visible: row.index === 0
                     anchors { right: parent.right; rightMargin: view.px(12); verticalCenter: parent.verticalCenter }
                     text: "Enter"

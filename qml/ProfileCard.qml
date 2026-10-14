@@ -32,6 +32,7 @@ Rectangle {
                 GradientStop { position: 1; color: Qt.darker(card.pocket.accent, 1.8) }
             }
             Text {
+                textFormat: Text.PlainText
                 anchors.centerIn: parent
                 text: card.profile.initials || ""
                 font.family: Theme.fontDisplay
@@ -64,6 +65,7 @@ Rectangle {
         anchors { left: avatar.right; leftMargin: card.px(14); right: power.left; rightMargin: card.px(6); verticalCenter: avatar.verticalCenter }
         spacing: card.px(2)
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: card.profile.name || ""
             elide: Text.ElideRight
@@ -73,6 +75,7 @@ Rectangle {
             color: Theme.text
         }
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: card.profile.machine || ""
             elide: Text.ElideRight
@@ -81,6 +84,7 @@ Rectangle {
             color: Theme.textSecond
         }
         Text {
+            textFormat: Text.PlainText
             width: parent.width
             text: card.profile.edition || ""
             elide: Text.ElideRight
@@ -101,6 +105,7 @@ Rectangle {
             pressed: powerMouse.pressed
         }
         Text {
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             text: ""
             font.family: Theme.fontIcons
@@ -133,6 +138,7 @@ Rectangle {
         width: parent ? parent.width : 0
         height: card.px(20)
         Text {
+            textFormat: Text.PlainText
             id: statLabel
             width: card.px(64)
             anchors.verticalCenter: parent.verticalCenter
@@ -142,6 +148,7 @@ Rectangle {
             color: Theme.textThird
         }
         Text {
+            textFormat: Text.PlainText
             id: statValue
             anchors { left: statLabel.right; verticalCenter: parent.verticalCenter }
             width: Math.min(implicitWidth, parent.width - statLabel.width - (stat.share >= 0 ? card.px(70) : 0))

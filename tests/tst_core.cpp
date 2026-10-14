@@ -161,6 +161,14 @@ private slots:
         QVERIFY(o.value(QStringLiteral("autostart")).toBool());
         QVERIFY(s.autostart());
     }
+    void setValueSaysChangedAtOnce()
+    {
+        Settings s(m_dir.filePath(QStringLiteral("fresh/settings.json")));
+        QSignalSpy spy(&s, &Settings::changed);
+        s.setValue(QStringLiteral("autostart"), true);
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(s.autostart());
+    }
     void setValueCreatesFolderAndFile()
     {
         QString nested = m_dir.filePath(QStringLiteral("sub/dir/settings.json"));

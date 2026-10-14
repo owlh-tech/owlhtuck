@@ -260,6 +260,13 @@ std::optional<Converted> convertUnits(const QString &query)
 
     // "<unit>" alone, or "<unit> in" while the target is still being typed.
     if (words.size() >= 2 && isConnector(words.last())) words.removeLast();
+    // A one-letter unit stuck to its number and nothing else ("3d", "5g",
+    // "2b", and "1st") reads as a name more often than a quantity: Paint 3D,
+    // 5G settings. Those convert only as "3 d" or with a target.
+    const bool attached = m.capturedStart(2) == m.capturedEnd(1);
+    const QString alone = words.join(QLatin1Char(' '));
+    if (attached && (alone.size() == 1 || alone.compare(QLatin1String("st"), Qt::CaseInsensitive) == 0))
+        return std::nullopt;
     const Unit *from = lookup(words.join(QLatin1Char(' ')), false);
     if (!from) return std::nullopt;
     const Table &t = table();

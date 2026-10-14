@@ -254,18 +254,18 @@ int AppIcons::snap(int px)
 
 QString AppIcons::appSource(const QString &parsingName)
 {
-    return QStringLiteral("image://appicon/") + QString::fromLatin1(QUrl::toPercentEncoding(parsingName));
+    return QStringLiteral("image://pocket-appicon/") + QString::fromLatin1(QUrl::toPercentEncoding(parsingName));
 }
 
 QString AppIcons::fileSource(const QString &path)
 {
-    return QStringLiteral("image://fileicon/") + QString::fromLatin1(QUrl::toPercentEncoding(path));
+    return QStringLiteral("image://pocket-fileicon/") + QString::fromLatin1(QUrl::toPercentEncoding(path));
 }
 
 void AppIcons::install(QQmlEngine *engine)
 {
-    engine->addImageProvider(QStringLiteral("appicon"), new AppIcons(App));
-    engine->addImageProvider(QStringLiteral("fileicon"), new AppIcons(File));
+    engine->addImageProvider(QStringLiteral("pocket-appicon"), new AppIcons(App));
+    engine->addImageProvider(QStringLiteral("pocket-fileicon"), new AppIcons(File));
 }
 
 QImage AppIcons::appIcon(const QString &parsingName, int px)

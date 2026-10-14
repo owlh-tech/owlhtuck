@@ -35,7 +35,7 @@ struct Item
     QString subtitle;       // a path, an app name, which page ... (quiet, second line)
     QStringList keywords;   // extra words that match (an app's description, a page's synonyms)
 
-    // What the row draws: "image://appicon/<id>", "image://thumb/<path>", or
+    // What the row draws: "image://pocket-appicon/<id>", "image://pocket-thumb/<path>", or
     // "glyph:<hex code point>" for a Segoe Fluent Icons glyph.
     QString icon;
 

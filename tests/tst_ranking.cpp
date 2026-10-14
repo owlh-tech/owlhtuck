@@ -289,7 +289,7 @@ private slots:
             History h(historyPath());
             Item t = app(QStringLiteral("Terminal"));
             t.subtitle = QStringLiteral("App");
-            t.icon = QStringLiteral("image://appicon/wt");
+            t.icon = QStringLiteral("image://pocket-appicon/wt");
             t.target = QStringLiteral("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App");
             h.record(t, QStringLiteral("te"), kNow.addSecs(-90));
             h.record(file(QStringLiteral("notes.txt")), QStringLiteral("no"), kNow);
@@ -304,7 +304,7 @@ private slots:
         QCOMPARE(recent[1].first.title, QStringLiteral("Terminal"));
         QCOMPARE(recent[1].first.kind, ItemKind::App);
         QCOMPARE(recent[1].first.subtitle, QStringLiteral("App"));
-        QCOMPARE(recent[1].first.icon, QStringLiteral("image://appicon/wt"));
+        QCOMPARE(recent[1].first.icon, QStringLiteral("image://pocket-appicon/wt"));
         QCOMPARE(recent[1].first.target, QStringLiteral("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"));
         QCOMPARE(recent[0].first.kind, ItemKind::File);
     }

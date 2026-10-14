@@ -35,6 +35,7 @@
 #include <QFutureWatcher>
 #include <QLocale>
 #include <QQmlComponent>
+#include <QRegularExpression>
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QSet>
@@ -69,6 +70,15 @@ QString uptimeText(qint64 ms)
     if (d > 0) return QStringLiteral("%1 d %2 h").arg(d).arg(h);
     if (h > 0) return QStringLiteral("%1 h %2 min").arg(h).arg(m);
     return QStringLiteral("%1 min").arg(m);
+}
+
+// A Markdown preview shows text only: an image there could be fetched from
+// anywhere the file says.
+QString withoutImages(QString md)
+{
+    static const QRegularExpression image(QStringLiteral(R"(!\[[^\]]*\]\([^)]*\))"));
+    static const QRegularExpression html(QStringLiteral(R"(<img\b[^>]*>)"), QRegularExpression::CaseInsensitiveOption);
+    return md.remove(image).remove(html);
 }
 
 QString initials(const QString &name)
@@ -117,8 +127,8 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     applyHotkey();
 
     pocket::AppIcons::install(engine);
-    engine->addImageProvider(QStringLiteral("thumb"), new Thumbs);
-    engine->addImageProvider(QStringLiteral("windowicon"), new WindowIcons);
+    engine->addImageProvider(QStringLiteral("pocket-thumb"), new Thumbs);
+    engine->addImageProvider(QStringLiteral("pocket-windowicon"), new WindowIcons);
 
     m_settingsPages = settingsPages();
     m_systemCommands = systemCommands();
@@ -126,14 +136,14 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     // runs again when they arrive.
     auto refreshAll = [this] {
         rebuildStart();
-        if (!m_query.isEmpty()) search(m_query);
+        if (!m_query.isEmpty()) search(m_query, true);
     };
     connect(m_appIndex, &Apps::changed, this, [this] { seedPins(); });
     connect(m_appIndex, &Apps::changed, this, refreshAll);
     connect(m_recentFiles, &RecentFiles::changed, this, refreshAll);
     connect(m_pinStore, &Pins::changed, this, refreshAll);
     connect(m_history, &History::changed, this, [this] { rebuildStart(); });
-    connect(m_rates, &RatesFeed::changed, this, [this] { if (!m_query.isEmpty()) search(m_query); });
+    connect(m_rates, &RatesFeed::changed, this, [this] { if (!m_query.isEmpty()) search(m_query, true); });
     m_recentFiles->refresh();      // Apps starts itself
     m_rates->refreshIfStale();
     // The first of each is the slow one (tables, caches): pay for it now
@@ -141,6 +151,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     (void)QtConcurrent::run([] { foldForMatch(QString()); });
     refreshWindows();
     refreshProfile();
+    (void)QtConcurrent::run([] { readStats(); });
 
     m_statsTimer.setInterval(3000);
     connect(&m_statsTimer, &QTimer::timeout, this, &Pocket::refreshStats);
@@ -176,6 +187,10 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
 
 Pocket::~Pocket()
 {
+    // Closed first, so the window losing the focus as it goes asks nothing
+    // of a Pocket that is half gone.
+    m_open = false;
+    if (m_window) m_window->disconnect(this);
     delete m_window;
 }
 
@@ -251,6 +266,9 @@ void Pocket::show()
     refreshStats();
     m_statsTimer.start();
     rebuildStart();
+    // The text from last time comes back selected; its results are made
+    // again, so a window closed meanwhile isn't the top hit.
+    if (!m_query.isEmpty()) search(m_query);
     m_open = true;
     emit openChanged();          // the QML shows the window and starts its motion
     if (!m_passive) Desktop::takeFocus(HWND(m_window->winId()));
@@ -396,7 +414,10 @@ QList<Item> Pocket::candidates() const
     };
     for (const Item &it : m_appIndex->items()) take(it);
     for (const Item &it : m_windows) take(it);
-    for (const Item &it : m_pinStore->items()) take(it);
+    for (Item it : m_pinStore->items()) {
+        if (it.kind == ItemKind::Folder) it.keywords.append(it.target);
+        take(it);
+    }
     for (const Item &it : m_recentFiles->items()) take(it);
     const auto mine = m_history->recent(200, [](const Item &it) {
         return it.kind == ItemKind::File || it.kind == ItemKind::Folder;
@@ -407,51 +428,111 @@ QList<Item> Pocket::candidates() const
     return out;
 }
 
-void Pocket::search(const QString &query)
+namespace {
+
+// Whether a query could be a path, by its shape alone: deciding for sure
+// touches the disk (an offline drive or server can take seconds), so that
+// part runs on a worker.
+bool mightBePath(const QString &query)
+{
+    QString q = query.trimmed();
+    if (q.startsWith(u'"')) q = q.mid(1);
+    if (q.startsWith(u'~')) return true;
+    if (q.startsWith(QStringLiteral("\\\\")) || q.startsWith(QStringLiteral("//"))) return true;
+    return q.size() >= 2 && q[0].isLetter() && q[1] == u':';
+}
+
+struct PathAnswer
+{
+    bool isPath = false;
+    QStringList crumbs;
+    QList<ItemModel::Row> rows;
+};
+
+PathAnswer browse(const QString &query, const QString &home)
+{
+    PathAnswer a;
+    auto pq = parsePathQuery(query, home);
+    if (!pq) return a;
+    a.isPath = true;
+    a.crumbs = breadcrumb(pq->folder, home);
+    for (const Item &it : listFolder(*pq, home)) {
+        ItemModel::Row r{ it };
+        if (!pq->filter.isEmpty() && it.title.startsWith(pq->filter, Qt::CaseInsensitive))
+            r.spans = { { 0, int(pq->filter.size()) } };
+        a.rows.append(r);
+    }
+    return a;
+}
+
+} // namespace
+
+QList<ItemModel::Row> Pocket::rankRows(const QString &query) const
+{
+    QList<ItemModel::Row> rows;
+    QList<Item> parsed;
+    if (auto c = calcItem(query)) parsed.append(*c);
+    else if (auto c = conversionItem(query, m_rates->rates(), m_settings->homeCurrency())) parsed.append(*c);
+    Item web;
+    web.kind = ItemKind::Web;
+    web.key = QStringLiteral("web:");
+    web.title = QStringLiteral("Search the web for \"%1\"").arg(query.trimmed());
+    web.icon = QStringLiteral("glyph:E774");
+    web.target = QString(m_settings->webSearch())
+                     .replace(QStringLiteral("%s"), QString::fromLatin1(QUrl::toPercentEncoding(query.trimmed())));
+    web.subtitle = QUrl(web.target).host();
+    parsed.append(web);
+
+    Results r = rank(query, candidates(), parsed, *m_history, *m_pinStore);
+    if (r.top) rows.append(ItemModel::Row{ r.top->item, false, true, r.top->match.spans });
+    for (const auto &[name, list] : r.sections) {
+        Item h;
+        h.title = name;
+        rows.append(ItemModel::Row{ h, true });
+        for (const Ranked &x : list) rows.append(ItemModel::Row{ x.item, false, false, x.match.spans });
+    }
+    return rows;
+}
+
+void Pocket::search(const QString &query, bool keep)
 {
     m_query = query;
-    hideNativePreviews();
-    QList<ItemModel::Row> rows;
-    bool browsing = false;
-    QStringList crumbs;
-    if (!query.trimmed().isEmpty()) {
-        if (auto pq = parsePathQuery(query, home())) {
-            browsing = true;
-            crumbs = ::breadcrumb(pq->folder, home());
-            const QList<Item> items = listFolder(*pq, home());
-            for (const Item &it : items) {
-                ItemModel::Row r{ it };
-                if (!pq->filter.isEmpty() && it.title.startsWith(pq->filter, Qt::CaseInsensitive))
-                    r.spans = { { 0, int(pq->filter.size()) } };
-                rows.append(r);
-            }
-        } else {
-            QList<Item> parsed;
-            if (auto c = calcItem(query)) parsed.append(*c);
-            else if (auto c = conversionItem(query, m_rates->rates(), m_settings->homeCurrency())) parsed.append(*c);
-            Item web;
-            web.kind = ItemKind::Web;
-            web.key = QStringLiteral("web:");
-            web.title = QStringLiteral("Search the web for \"%1\"").arg(query.trimmed());
-            web.icon = QStringLiteral("glyph:E774");
-            web.target = QString(m_settings->webSearch())
-                             .replace(QStringLiteral("%s"), QString::fromLatin1(QUrl::toPercentEncoding(query.trimmed())));
-            web.subtitle = QUrl(web.target).host();
-            parsed.append(web);
-
-            Results r = rank(query, candidates(), parsed, *m_history, *m_pinStore);
-            if (r.top) rows.append(ItemModel::Row{ r.top->item, false, true, r.top->match.spans });
-            for (const auto &[name, list] : r.sections) {
-                Item h;
-                h.title = name;
-                rows.append(ItemModel::Row{ h, true });
-                for (const Ranked &x : list) rows.append(ItemModel::Row{ x.item, false, false, x.match.spans });
-            }
-        }
+    const quint64 generation = ++m_generation;
+    if (!keep) hideNativePreviews();
+    if (query.trimmed().isEmpty()) {
+        applyResults({}, false, {}, keep);
+        return;
     }
+    if (!mightBePath(query)) {
+        applyResults(rankRows(query), false, {}, keep);
+        return;
+    }
+    // A path: listed on a worker. The rows on show stay until the answer
+    // comes; a newer keystroke makes this one moot.
+    auto *w = new QFutureWatcher<PathAnswer>(this);
+    connect(w, &QFutureWatcher<PathAnswer>::finished, this, [this, w, generation, query, keep] {
+        w->deleteLater();
+        if (generation != m_generation) return;
+        PathAnswer a = w->result();
+        if (a.isPath) applyResults(a.rows, true, a.crumbs, keep);
+        else applyResults(rankRows(query), false, {}, keep);
+    });
+    w->setFuture(QtConcurrent::run(browse, query, home()));
+}
+
+void Pocket::applyResults(const QList<ItemModel::Row> &rows, bool browsing, const QStringList &crumbs, bool keep)
+{
+    const QString keepKey = keep ? m_previewKey : QString();
     m_results->setRows(rows);
     m_browsing = browsing;
     m_breadcrumb = crumbs;
+    m_selectIndex = m_results->first();
+    if (!keepKey.isEmpty())
+        for (int i = 0; i < rows.size(); ++i)
+            if (!rows[i].header && rows[i].item.key == keepKey) {
+                m_selectIndex = i;
+                break;
+            }
     emit resultsChanged();
 }
 
@@ -481,6 +562,20 @@ QVariantList Pocket::actions(const QString &list, int index) const
         out.append(QVariantMap{ { QStringLiteral("id"), a.id }, { QStringLiteral("label"), a.label },
                                 { QStringLiteral("glyph"), a.glyph } });
     return out;
+}
+
+QVariantList Pocket::beginActions(const QString &list, int index)
+{
+    const Item *it = itemAt(list, index);
+    m_actionItem = it ? *it : Item();
+    return actions(list, index);
+}
+
+void Pocket::runAction(const QString &actionId)
+{
+    if (m_actionItem.key.isEmpty()) return;
+    Item item = m_actionItem;
+    if (runItem(item, actionId)) hide();
 }
 
 QString Pocket::browseQuery(const QString &list, int index) const
@@ -546,15 +641,15 @@ bool Pocket::runItem(const Item &item, const QString &id)
     } else if (id == u"uninstall") {
         return Launcher::openUri(QStringLiteral("ms-settings:appsfeatures"));
     } else if (id == u"switch") {
-        if (m_host) m_host->showWindow(hwndOf(item));
-        else switchToWindow(hwndOf(item));
-        opened = true;
+        if (!IsWindow(hwndOf(item))) opened = false;
+        else if (m_host) { m_host->showWindow(hwndOf(item)); opened = true; }
+        else opened = switchToWindow(hwndOf(item));
     } else if (id == u"close") {
         closeWindow(hwndOf(item));
         // Pocket stays: the window leaves the list once it has gone.
         QTimer::singleShot(300, this, [this] {
             refreshWindows();
-            search(m_query);
+            search(m_query, true);
         });
         return false;
     } else if (id == u"stashLeft" || id == u"stashRight") {
@@ -581,7 +676,10 @@ bool Pocket::runItem(const Item &item, const QString &id)
             return false;
         }
         record(item);
-        return runSystemCommand(t);
+        // After Pocket has gone: Sleep returns only after waking, and the
+        // lock screen shouldn't come back to an open Pocket.
+        QTimer::singleShot(200, this, [t] { runSystemCommand(t); });
+        return true;
     } else if (id == u"copyResult") {
         Launcher::copyText(item.data.value(QStringLiteral("text")).toString());
         return true;
@@ -646,6 +744,7 @@ void Pocket::setPreviewRect(int x, int y, int w, int h)
 
 void Pocket::hideNativePreviews()
 {
+    m_previewKey.clear();
     m_handlerDelay.stop();
     m_handlerPath.clear();
     if (m_thumb) m_thumb->hide();
@@ -699,12 +798,13 @@ void Pocket::showPreviewFor(const Item &item)
         auto *w = new QFutureWatcher<Peek>(this);
         connect(w, &QFutureWatcher<Peek>::finished, this, [this, w, path, key] {
             w->deleteLater();
-            if (key != m_previewKey) return;
+            if (key != m_previewKey || !m_open) return;
             Peek p = w->result();
             static const char *const types[] = { "none", "image", "text", "markdown", "folder", "other" };
             m_preview.insert(QStringLiteral("loading"), false);
             m_preview.insert(QStringLiteral("type"), QString::fromLatin1(types[p.type]));
-            m_preview.insert(QStringLiteral("text"), p.text);
+            m_preview.insert(QStringLiteral("text"), p.type == Peek::Markdown ? withoutImages(p.text) : p.text);
+            m_preview.insert(QStringLiteral("url"), QUrl::fromLocalFile(path).toString());
             m_preview.insert(QStringLiteral("imageWidth"), p.imageSize.width());
             m_preview.insert(QStringLiteral("imageHeight"), p.imageSize.height());
             m_preview.insert(QStringLiteral("size"), p.type == Peek::Folder ? QString() : bytesText(quint64(qMax<qint64>(0, p.size))));

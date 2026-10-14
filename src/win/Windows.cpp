@@ -607,7 +607,7 @@ QList<Item> openWindows()
         it.key = QStringLiteral("window:") + hex;
         it.title = text;
         it.subtitle = app;
-        it.icon = QStringLiteral("image://windowicon/") + hex;
+        it.icon = QStringLiteral("image://pocket-windowicon/") + hex;
         it.target = hex;
         it.data.insert(QStringLiteral("app"), app);
         it.data.insert(QStringLiteral("pid"), int(appPid));

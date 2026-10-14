@@ -15,7 +15,7 @@
 // AppUserModelID's name in the Apps folder, else the program's file
 // description, else the exe's name), data.pid the process (for a packaged
 // app's frame window, the app's process rather than ApplicationFrameHost),
-// icon "image://windowicon/<hwnd hex>" (see WindowIcons below). In z-order,
+// icon "image://pocket-windowicon/<hwnd hex>" (see WindowIcons below). In z-order,
 // topmost first.
 QList<Item> openWindows();
 
@@ -30,7 +30,7 @@ bool closeWindow(HWND h);
 QString windowHex(HWND h);
 HWND windowFromHex(const QString &hex);
 
-// "image://windowicon/<hwnd hex>": a window's icon as the taskbar would show
+// "image://pocket-windowicon/<hwnd hex>": a window's icon as the taskbar would show
 // it, at the requested size in pixels (32 when none is asked). In order: the
 // app its AppUserModelID names (packaged apps' frame windows, installed web
 // apps), the package its process belongs to, the icon the window sets, the

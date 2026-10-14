@@ -23,6 +23,7 @@ Item {
             height: parent.height
             Selection { anchors.fill: parent; px: view.px; hovered: backMouse.containsMouse; pressed: backMouse.pressed }
             Text {
+                textFormat: Text.PlainText
                 id: backLabel
                 anchors.centerIn: parent
                 text: "‹  All apps"
@@ -64,6 +65,7 @@ Item {
                 source: row.icon
             }
             Text {
+                textFormat: Text.PlainText
                 anchors { left: ic.right; leftMargin: view.px(12); right: parent.right; rightMargin: view.px(12); verticalCenter: parent.verticalCenter }
                 text: row.title
                 elide: Text.ElideRight

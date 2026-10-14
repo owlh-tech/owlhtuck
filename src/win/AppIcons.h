@@ -11,8 +11,8 @@ namespace pocket {
 // id or by path rather than by window, and reads off the UI thread on a pool
 // of its own, with a cache in memory.
 //
-//   image://appicon/<parsing name, percent-encoded>   an app in shell:AppsFolder
-//   image://fileicon/<path, percent-encoded>          a file's or folder's shell icon
+//   image://pocket-appicon/<parsing name, percent-encoded>   an app in shell:AppsFolder
+//   image://pocket-fileicon/<path, percent-encoded>          a file's or folder's shell icon
 //
 // The size asked for (QML's sourceSize, in physical pixels) is snapped to one
 // that icons are drawn at, 16/20/24/32/48/64/96/256, so the app's own pixels
@@ -27,7 +27,7 @@ public:
 
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override;
 
-    // Registers both providers ("appicon" and "fileicon") with an engine,
+    // Registers both providers ("pocket-appicon" and "pocket-fileicon") with an engine,
     // which takes ownership of them.
     static void install(QQmlEngine *engine);
 

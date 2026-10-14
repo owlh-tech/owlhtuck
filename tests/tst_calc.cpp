@@ -149,6 +149,8 @@ private slots:
         QTest::newRow("word") << "hello";
         QTest::newRow("app with number") << "Paint 3D";
         QTest::newRow("iso date") << "2024-10-14";
+        QTest::newRow("short slashed date") << "1/2/24";
+        QTest::newRow("short dotted date") << "14.10.24";
         QTest::newRow("dotted date") << "14.10.2024";
         QTest::newRow("slashed date") << "10/14/2024";
         QTest::newRow("phone number") << "070-123 45 67";
@@ -298,6 +300,13 @@ private slots:
         QVERIFY2(qAbs(c->value - value) <= 1e-9 * qMax(1.0, qAbs(value)), qPrintable(QString::number(c->value, 'g', 17)));
     }
 
+    void spacedShortUnitsStillConvert()
+    {
+        QVERIFY(convertUnits(QStringLiteral("3 d")));
+        QVERIFY(convertUnits(QStringLiteral("3d in h")));
+        QVERIFY(convertUnits(QStringLiteral("5km")));
+    }
+
     void rejectsNonUnits_data()
     {
         QTest::addColumn<QString>("query");
@@ -311,6 +320,10 @@ private slots:
         QTest::newRow("game title") << "7 Days to Die";
         QTest::newRow("7-Zip") << "7-Zip";
         QTest::newRow("Paint 3D") << "Paint 3D";
+        QTest::newRow("3d alone") << "3d";
+        QTest::newRow("5g alone") << "5g";
+        QTest::newRow("2b alone") << "2b";
+        QTest::newRow("1st alone") << "1st";
         QTest::newRow("year") << "2024";
         QTest::newRow("currency") << "100 usd";
         QTest::newRow("sum") << "1+1";

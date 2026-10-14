@@ -286,13 +286,17 @@ QString stripEquals(QString s)
 
 } // namespace
 
-// "2024-10-14", "14.10.2024", "10/14/2024": three numbers with the same
-// separator and a four-digit year at one end read as a date, not a sum.
+// "2024-10-14", "14.10.2024", "10/14/2024", "1/2/24": three numbers with
+// the same separator read as a date, not a sum.
 static bool looksLikeDate(const QString &query)
 {
     static const QRegularExpression date(QStringLiteral(R"(^\s*(\d{1,4})([-./])\d{1,2}\2(\d{1,4})\s*$)"));
     auto m = date.match(query);
-    return m.hasMatch() && (m.capturedLength(1) == 4 || m.capturedLength(3) == 4);
+    if (!m.hasMatch()) return false;
+    if (m.capturedLength(1) == 4 || m.capturedLength(3) == 4) return true;
+    // Without a four-digit year, slashes or dots in a day-month-year shape
+    // ("1/2/24", "14.10.24"); "10-4-3" and "100/10/2" stay sums.
+    return m.captured(2) != QLatin1String("-") && m.capturedLength(1) <= 2 && m.capturedLength(3) == 2;
 }
 
 std::optional<CalcResult> calculate(const QString &query)

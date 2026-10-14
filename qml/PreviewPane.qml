@@ -31,6 +31,7 @@ Item {
     }
 
     component Meta: Text {
+        textFormat: Text.PlainText
         width: parent ? parent.width : 0
         visible: text.length > 0
         font.family: Theme.fontText
@@ -40,6 +41,7 @@ Item {
     }
 
     Text {
+        textFormat: Text.PlainText
         anchors.centerIn: parent
         visible: pane.kind === ""
         text: "Nothing selected"
@@ -57,13 +59,17 @@ Item {
             id: media
             anchors { left: parent.left; right: parent.right; top: parent.top }
             height: Math.round(parent.height * 0.62)
+            onXChanged: pane.reportMedia()
+            onYChanged: pane.reportMedia()
+            onWidthChanged: pane.reportMedia()
+            onHeightChanged: pane.reportMedia()
             readonly property bool used: pane.kind === "window" || ((pane.kind === "file" || pane.kind === "folder") && pane.type !== "")
 
             // Image: fitted.
             Image {
                 anchors.fill: parent
                 visible: pane.type === "image"
-                source: visible ? "file:///" + pane.p.target : ""
+                source: visible ? (pane.p.url || "") : ""
                 sourceSize: Qt.size(width, height)
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
@@ -116,7 +122,7 @@ Item {
                 width: Math.min(parent.width, parent.height)
                 height: width
                 visible: pane.type === "other" && !pane.p.handler
-                source: visible ? "image://thumb/" + encodeURIComponent(pane.p.target) : ""
+                source: visible ? "image://pocket-thumb/" + encodeURIComponent(pane.p.target) : ""
                 sourceSize: Qt.size(width, height)
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
@@ -138,6 +144,7 @@ Item {
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: pane.px(36) }
             spacing: pane.px(6)
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: pane.info.text || ""
                 wrapMode: Text.WrapAnywhere
@@ -151,6 +158,7 @@ Item {
             Meta { horizontalAlignment: Text.AlignHCenter; text: pane.info.expression || pane.p.subtitle || "" }
             Meta { horizontalAlignment: Text.AlignHCenter; text: pane.info.detail || "" }
             Meta {
+                textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter
                 text: pane.info.rateDate ? "ECB rate of " + Qt.formatDate(pane.info.rateDate, "d MMM yyyy") : ""
             }
@@ -162,6 +170,7 @@ Item {
             spacing: pane.px(3)
             visible: pane.kind !== "calculation" && pane.kind !== "conversion"
             Text {
+                textFormat: Text.PlainText
                 width: parent.width
                 text: pane.p.title || ""
                 elide: Text.ElideRight
@@ -171,6 +180,7 @@ Item {
                 color: Theme.text
             }
             Meta {
+                textFormat: Text.PlainText
                 text: pane.kind === "app" ? (pane.p.usage || "")
                     : pane.kind === "window" ? (pane.info.app || pane.p.subtitle || "")
                     : pane.kind === "setting" ? "Opens " + (pane.p.subtitle || "Settings")
@@ -179,6 +189,7 @@ Item {
                     : (pane.p.folder || "")
             }
             Meta {
+                textFormat: Text.PlainText
                 visible: (pane.kind === "file" || pane.kind === "folder") && text.length > 0
                 text: {
                     var parts = []
@@ -190,6 +201,7 @@ Item {
                 }
             }
             Meta {
+                textFormat: Text.PlainText
                 visible: pane.type === "folder"
                 text: "Tab or \\ goes into it"
             }

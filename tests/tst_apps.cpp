@@ -159,7 +159,7 @@ private slots:
         for (const QString &s : { kSettings, QStringLiteral("{6D809377-6AF0-444B-8957-A3773F02200E}\\Git\\cmd\\git-gui.exe"),
                                   QStringLiteral("C:\\a b\\100% #1?.txt") }) {
             const QString src = pocket::AppIcons::appSource(s);
-            const QString id = src.mid(QStringLiteral("image://appicon/").size());
+            const QString id = src.mid(QStringLiteral("image://pocket-appicon/").size());
             QVERIFY(!id.contains(u'#') && !id.contains(u'?') && !id.contains(u' ') && !id.contains(u'\\'));
             QCOMPARE(QUrl::fromPercentEncoding(id.toUtf8()), s);
             // What QML hands the provider: the URL's path as Qt prints it.

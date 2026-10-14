@@ -33,6 +33,7 @@ Item {
                 required property int index
                 spacing: view.px(4)
                 Text {
+                    textFormat: Text.PlainText
                     visible: index > 0
                     text: ""
                     font.family: Theme.fontIcons
@@ -41,6 +42,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
+                    textFormat: Text.PlainText
                     text: modelData
                     font.family: Theme.fontText
                     font.pixelSize: view.px(12)
@@ -79,6 +81,7 @@ Item {
 
             // A section header.
             Text {
+                textFormat: Text.PlainText
                 visible: row.header
                 anchors { left: parent.left; leftMargin: view.px(8); bottom: parent.bottom; bottomMargin: view.px(6) }
                 text: row.title
@@ -127,6 +130,7 @@ Item {
                     color: Theme.text
                 }
                 Text {
+                    textFormat: Text.PlainText
                     width: parent.width
                     visible: text.length > 0
                     text: row.subtitle

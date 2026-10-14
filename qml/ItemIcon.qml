@@ -1,7 +1,7 @@
 import QtQuick
 
 // An item's icon: "glyph:<hex>" draws a Segoe Fluent Icons glyph on a quiet
-// plate; anything else is an image URL (image://appicon/..., ...), drawn at
+// plate; anything else is an image URL (image://pocket-appicon/..., ...), drawn at
 // the size apps draw their icons at so pixels land on pixels.
 Item {
     id: icon

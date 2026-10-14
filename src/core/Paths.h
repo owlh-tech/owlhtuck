@@ -53,6 +53,6 @@ QStringList breadcrumb(const QString &folder, const QString &home);
 
 // The Item for a file or folder, as listFolder and Recent make them:
 // key "path:<absolute>", title the name, subtitle displayPath of the folder
-// it is in, icon "image://fileicon/<absolute, percent-encoded>", target the
+// it is in, icon "image://pocket-fileicon/<absolute, percent-encoded>", target the
 // absolute path (native separators, no trailing '\' except for a drive root).
 Item pathItem(const QString &absolute, bool isFolder, const QString &home);
