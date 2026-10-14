@@ -56,8 +56,13 @@ target_sources(pocket PRIVATE
 )
 
 # win: preview (thumbnails, DWM thumbnails, preview handlers)
-target_sources(pocket PRIVATE
+set(POCKET_PREVIEW_SOURCES
+    src/win/Thumbs.h src/win/Thumbs.cpp
+    src/win/DwmThumb.h src/win/DwmThumb.cpp
+    src/win/PreviewHost.h src/win/PreviewHost.cpp
 )
+target_sources(pocket PRIVATE ${POCKET_PREVIEW_SOURCES})
+target_link_libraries(pocket PUBLIC gdi32 ole32 shlwapi uuid)
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -108,3 +113,20 @@ add_test(NAME core COMMAND pocket-tests)
 # tests: system
 
 # tests: preview
+# The test and the spike compile the preview sources directly instead of
+# linking all of `pocket`.
+qt_add_executable(pocket-tst-preview tests/tst_preview.cpp ${POCKET_PREVIEW_SOURCES})
+target_include_directories(pocket-tst-preview PRIVATE src)
+target_compile_definitions(pocket-tst-preview PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(pocket-tst-preview PRIVATE Qt6::Gui Qt6::Quick Qt6::Test
+    user32 gdi32 dwmapi ole32 shell32 shlwapi uuid)
+add_test(NAME preview COMMAND pocket-tst-preview)
+
+# A manual tool, not a test: a window set up like Pocket's (physical
+# pixels, software renderer, transparent layered) with a DWM thumbnail and a
+# preview handler over it, to look at. See tools/preview-spike/main.cpp.
+qt_add_executable(preview-spike tools/preview-spike/main.cpp ${POCKET_PREVIEW_SOURCES})
+target_include_directories(preview-spike PRIVATE src)
+target_compile_definitions(preview-spike PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(preview-spike PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick d3d11 dxgi
+    user32 gdi32 dwmapi ole32 shell32 shlwapi uuid)
