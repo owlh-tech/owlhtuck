@@ -45,7 +45,11 @@ qt_add_library(pocket STATIC
 
 # win: apps (shell:AppsFolder, icons, launching)
 target_sources(pocket PRIVATE
+    src/win/Apps.h src/win/Apps.cpp
+    src/win/AppIcons.h src/win/AppIcons.cpp
+    src/win/Launcher.h src/win/Launcher.cpp
 )
+target_link_libraries(pocket PUBLIC ole32 propsys)
 
 # win: recent files
 target_sources(pocket PRIVATE
@@ -104,6 +108,19 @@ add_test(NAME core COMMAND pocket-tests)
 # tests: paths
 
 # tests: apps
+# Compiles the area's sources directly rather than linking all of `pocket`.
+qt_add_executable(pocket-tests-apps
+    tests/tst_apps.cpp
+    src/win/Apps.h src/win/Apps.cpp
+    src/win/AppIcons.h src/win/AppIcons.cpp
+    src/win/Launcher.h src/win/Launcher.cpp
+)
+target_include_directories(pocket-tests-apps PRIVATE src)
+target_compile_definitions(pocket-tests-apps PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(pocket-tests-apps PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
+    user32 shell32 ole32 propsys advapi32)
+add_test(NAME apps COMMAND pocket-tests-apps)
 
 # tests: system
 
