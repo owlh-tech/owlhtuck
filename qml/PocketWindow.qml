@@ -151,7 +151,19 @@ Window {
     }
     function runDefault() {
         var t = target()
-        if (t.list && t.index >= 0) pocket.run(t.list, t.index, "")
+        if (t.list && t.index >= 0) openItem(t.list, t.index)
+    }
+    // A pinned folder opens here, browsed in the box, rather than in
+    // Explorer (its actions still offer Open in Explorer). Everything else
+    // runs its default action.
+    function openItem(list, index) {
+        var q = list === "pins" ? pocket.browseQuery(list, index) : ""
+        if (q) {
+            input.text = q
+            input.cursorPosition = q.length
+            return
+        }
+        pocket.run(list, index, "")
     }
     readonly property var powerCommands: [
         { name: "lock", label: "Lock", glyph: "E72E" },
@@ -372,7 +384,7 @@ Window {
             pocket: win.pocket
             px: win.px
             iconSize: win.iconSize
-            onActivated: (list, index) => win.pocket.run(list, index, "")
+            onActivated: (list, index) => win.openItem(list, index)
             onOpenAllApps: { win.allApps = true; appsView.current = win.pocket.apps.first() }
             onPowerMenu: (x, y) => { win.powerAt = Qt.point(x, y); win.powerCurrent = 0; win.powerOpen = true }
         }

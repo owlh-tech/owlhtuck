@@ -166,7 +166,9 @@ From top to bottom:
    about 8 per row at full width, with an "All apps ›" button on the section header that opens an
    alphabetical list of every app. Any item can be pinned: apps, folders,
    files, URLs, Settings pages and system commands. Order is the user's own
-   (drag to reorder, or Move left / Move right in the actions).
+   (drag to reorder, or Move left / Move right in the actions). A pinned
+   folder opens inside Pocket: Enter or a click browses it in the box, and
+   Open in Explorer is in its actions.
 
 The start page has no preview pane. It was tuned in the mockup to feel calm:
 no tags or paths on rows, no stats bars outside the card, generous spacing.
