@@ -23,6 +23,10 @@ target_link_libraries(pocket-core PUBLIC Qt6::Core Qt6::Network)
 
 # core: matching, ranking, history, pins
 target_sources(pocket-core PRIVATE
+    src/core/Matcher.h src/core/Matcher.cpp
+    src/core/History.h src/core/History.cpp
+    src/core/Pins.h src/core/Pins.cpp
+    src/core/Ranker.h src/core/Ranker.cpp
 )
 
 # core: calculator, units, currency
@@ -98,6 +102,9 @@ add_test(NAME core COMMAND pocket-tests)
 # Further test executables, one per area, go below in their own blocks.
 
 # tests: ranking
+qt_add_executable(pocket-ranking-tests tests/tst_ranking.cpp)
+target_link_libraries(pocket-ranking-tests PRIVATE pocket-core Qt6::Test)
+add_test(NAME ranking COMMAND pocket-ranking-tests)
 
 # tests: calc
 
