@@ -3,16 +3,41 @@ import QtQuick.Window
 
 // Pocket's window: the search box on top, the start page (empty box) or the
 // search view (results and a fixed preview pane) in the middle, key hints at
-// the bottom. One fixed size; nothing in it changes size while it is open.
+// the bottom. One fixed size; nothing in it changes size while it is open,
+// and moving the selection never changes the layout (SPEC "Layout rule").
 // On the native surface (Surface.cpp) like wintuck's panels.
 // Glyphs are Segoe Fluent Icons code points.
+//
+// Every key arrives at the search box, which keeps the focus throughout;
+// handleKey() sends each one to whatever is showing.
 Window {
     id: win
     required property var pocket
 
     function px(v) { return Math.round(v * pocket.scale) }
+    // App icons at the sizes apps draw them at, so pixels land on pixels.
+    function iconSize(v) {
+        var want = v * pocket.scale
+        var sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
+        var best = sizes[0]
+        for (var i = 0; i < sizes.length; i++) if (Math.abs(sizes[i] - want) < Math.abs(best - want)) best = sizes[i]
+        return best
+    }
 
     readonly property bool searching: input.text.length > 0
+    property bool allApps: false         // the start page's All apps list
+    property bool actionsOpen: false
+    property var actionList: []
+    property string actionTitle
+    property string actionsOn            // the list the actions belong to
+    property int actionsIndex: -1
+    property int actionCurrent: 0
+    property bool powerOpen: false
+    property int powerCurrent: 0
+    property point powerAt              // the power button's bottom right, window px
+    readonly property bool confirming: !!pocket.confirming.title
+
+    property int current: -1             // the selected result
     property bool wasActive: false       // since this open: a focus loss before that is the open itself
     property real slide: 0               // the open and close motion, px
 
@@ -28,12 +53,18 @@ Window {
     Connections {
         target: win.pocket
         function onOpenChanged() { win.pocket.open ? win.appear() : win.disappear() }
+        // New results: the top hit (or the first row) is selected.
+        function onResultsChanged() { win.selectResult(win.pocket.results.first()) }
     }
 
     function appear() {
         motion.stop()
         wasActive = false
+        closeExtras()
+        allApps = false
+        start.reset()
         input.selectAll()
+        if (searching) selectResult(pocket.results.first())
         visible = true
         requestActivate()
         input.forceActiveFocus()
@@ -71,6 +102,156 @@ Window {
         NumberAnimation { target: win; property: "opacity"; to: motion.toOpen ? 1 : 0; duration: Theme.durFast; easing.type: Easing.OutCubic }
         NumberAnimation { target: win; property: "slide"; to: motion.toOpen ? 0 : -win.px(8); duration: Theme.durFast; easing.type: Easing.OutCubic }
         onFinished: if (!toOpen) win.visible = false
+    }
+
+    // ── What the keys act on ─────────────────────────────────────────
+
+    function selectResult(i) {
+        current = i
+        pocket.select("results", i)
+    }
+    function closeExtras() {
+        actionsOpen = false
+        powerOpen = false
+        pocket.cancelConfirm()
+    }
+    // The list and row the keys act on right now.
+    function target() {
+        if (searching) return { list: "results", index: current }
+        if (allApps) return { list: "apps", index: appsView.current }
+        return { list: start.currentList(), index: start.index }
+    }
+    function openActions() {
+        var t = target()
+        if (t.index < 0 || !t.list) return
+        var list = pocket.actions(t.list, t.index)
+        if (list.length === 0) return
+        actionList = list
+        actionsOn = t.list
+        actionsIndex = t.index
+        actionCurrent = 0
+        var m = t.list === "results" ? pocket.results : t.list === "pins" ? pocket.pins : t.list === "recent" ? pocket.recent : pocket.apps
+        actionTitle = m.get(t.index).title
+        actionsOpen = true
+    }
+    function runAction(i) {
+        var a = actionList[i]
+        actionsOpen = false
+        if (a) pocket.run(actionsOn, actionsIndex, a.id)
+    }
+    function runDefault() {
+        var t = target()
+        if (t.list && t.index >= 0) pocket.run(t.list, t.index, "")
+    }
+    readonly property var powerCommands: [
+        { name: "lock", label: "Lock", glyph: "E72E" },
+        { name: "sleep", label: "Sleep", glyph: "E708" },
+        { name: "restart", label: "Restart", glyph: "E777" },
+        { name: "shutdown", label: "Shut down", glyph: "E7E8" },
+        { name: "signout", label: "Sign out", glyph: "F3B1" },
+    ]
+    function runPower(i) {
+        powerOpen = false
+        pocket.runSystem(powerCommands[i].name)
+    }
+    // A folder selected in the results: its query, to browse it.
+    function folderQuery() {
+        return searching && current >= 0 ? pocket.browseQuery("results", current) : ""
+    }
+
+    function handleKey(e) {
+        var k = e.key
+        var plain = !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier))
+
+        if (confirming) {
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) pocket.confirm()
+            else if (k === Qt.Key_Escape) pocket.cancelConfirm()
+            e.accepted = true
+            return
+        }
+        if (powerOpen) {
+            if (k === Qt.Key_Down) powerCurrent = Math.min(powerCurrent + 1, powerCommands.length - 1)
+            else if (k === Qt.Key_Up) powerCurrent = Math.max(powerCurrent - 1, 0)
+            else if (k === Qt.Key_Return || k === Qt.Key_Enter) runPower(powerCurrent)
+            else if (k === Qt.Key_Escape || k === Qt.Key_Left || k === Qt.Key_Tab) powerOpen = false
+            e.accepted = true
+            return
+        }
+        if (actionsOpen) {
+            if (k === Qt.Key_Down) actionCurrent = Math.min(actionCurrent + 1, actionList.length - 1)
+            else if (k === Qt.Key_Up) actionCurrent = Math.max(actionCurrent - 1, 0)
+            else if (k === Qt.Key_Return || k === Qt.Key_Enter) runAction(actionCurrent)
+            else if (k === Qt.Key_Escape || k === Qt.Key_Tab || k === Qt.Key_Left || k === Qt.Key_Backtab) actionsOpen = false
+            e.accepted = true
+            return
+        }
+
+        if (k === Qt.Key_Escape) {
+            if (searching) input.clear()
+            else if (allApps) allApps = false
+            else pocket.hide()
+            e.accepted = true
+            return
+        }
+        if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+            if (!searching && !allApps && start.zone === "allApps") start.enter()
+            else runDefault()
+            e.accepted = true
+            return
+        }
+        if (k === Qt.Key_C && (e.modifiers & Qt.ControlModifier) && input.selectedText.length === 0) {
+            if (searching && pocket.copyTopHit()) pocket.hide()
+            e.accepted = true
+            return
+        }
+
+        if (searching) {
+            if (k === Qt.Key_Down) { var n = pocket.results.next(current); if (n >= 0) selectResult(n); e.accepted = true; return }
+            if (k === Qt.Key_Up) { var p = pocket.results.prev(current); if (p >= 0) selectResult(p); e.accepted = true; return }
+            if (k === Qt.Key_Tab || (k === Qt.Key_Backslash && plain)) {
+                // A folder: go into it. Otherwise Tab opens the actions and
+                // a backslash is typed as usual.
+                var q = folderQuery()
+                if (q) { input.text = q; input.cursorPosition = q.length; e.accepted = true; return }
+                if (k === Qt.Key_Tab) { openActions(); e.accepted = true }
+                return
+            }
+            if (k === Qt.Key_Right && input.cursorPosition === input.text.length && input.selectedText.length === 0) {
+                openActions()
+                e.accepted = true
+                return
+            }
+            if (k === Qt.Key_Backspace && pocket.browsing && input.selectedText.length === 0
+                    && input.cursorPosition === input.text.length && /[\\\/]$/.test(input.text)) {
+                var up = pocket.parentQuery(input.text)
+                if (up && up !== input.text) {
+                    input.text = up
+                    input.cursorPosition = up.length
+                    e.accepted = true
+                }
+                return
+            }
+            return
+        }
+
+        if (allApps) {
+            if (k === Qt.Key_Down) { var an = pocket.apps.next(appsView.current); if (an >= 0) appsView.current = an }
+            else if (k === Qt.Key_Up) { var ap = pocket.apps.prev(appsView.current); if (ap >= 0) appsView.current = ap }
+            else if (k === Qt.Key_Left) allApps = false
+            else if (k === Qt.Key_Tab) openActions()
+            else return
+            e.accepted = true
+            return
+        }
+
+        // The start page.
+        if (k === Qt.Key_Down) start.down()
+        else if (k === Qt.Key_Up) start.up()
+        else if (k === Qt.Key_Left) start.left()
+        else if (k === Qt.Key_Right) start.right()
+        else if (k === Qt.Key_Tab) openActions()
+        else return
+        e.accepted = true
     }
 
     // Takes the pointer everywhere, and is solid when the surface is, for
@@ -111,11 +292,14 @@ Window {
             selectByMouse: true
             clip: true
             focus: true
+            activeFocusOnTab: false
 
-            Keys.onEscapePressed: {
-                if (text.length > 0) clear()
-                else win.pocket.hide()
+            onTextChanged: {
+                win.actionsOpen = false
+                win.pocket.cancelConfirm()
+                win.pocket.search(text)
             }
+            Keys.onPressed: (e) => win.handleKey(e)
 
             Text {
                 anchors.fill: parent
@@ -148,41 +332,164 @@ Window {
         id: body
         anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: footer.top }
 
-        // The start page (step 3 fills it).
-        Item {
-            id: startPage
+        StartPage {
+            id: start
             anchors.fill: parent
-            visible: !win.searching
+            visible: !win.searching && !win.allApps && !win.actionsOpen
+            pocket: win.pocket
+            px: win.px
+            iconSize: win.iconSize
+            onActivated: (list, index) => win.pocket.run(list, index, "")
+            onOpenAllApps: { win.allApps = true; appsView.current = win.pocket.apps.first() }
+            onPowerMenu: (x, y) => { win.powerAt = Qt.point(x, y); win.powerCurrent = 0; win.powerOpen = true }
         }
 
-        // The search view: results on the left, the preview pane on the
-        // right, always there while searching.
-        Item {
-            id: searchView
+        AllApps {
+            id: appsView
             anchors.fill: parent
+            visible: !win.searching && win.allApps && !win.actionsOpen
+            pocket: win.pocket
+            px: win.px
+            iconSize: win.iconSize
+            onActivated: (index) => win.pocket.run("apps", index, "")
+            onBack: win.allApps = false
+        }
+
+        // Actions take the place of whatever list they came from; on the
+        // start page they take the whole body.
+        ActionsList {
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: win.searching ? preview.left : parent.right }
+            visible: win.actionsOpen
+            px: win.px
+            actions: win.actionList
+            title: win.actionTitle
+            current: win.actionCurrent
+            onActivated: (i) => win.runAction(i)
+        }
+
+        ResultsView {
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: preview.left }
+            visible: win.searching && !win.actionsOpen
+            pocket: win.pocket
+            px: win.px
+            iconSize: win.iconSize
+            current: win.current
+            onActivated: (i) => { win.selectResult(i); win.pocket.run("results", i, "") }
+        }
+
+        PreviewPane {
+            id: preview
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+            width: Math.round(win.width * Theme.previewShare)
             visible: win.searching
+            pocket: win.pocket
+            px: win.px
+            iconSize: win.iconSize
+        }
 
-            Item {
-                id: results
-                anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: preview.left }
-            }
-
-            Item {
-                id: preview
-                anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
-                width: Math.round(win.width * Theme.previewShare)
-
-                Rectangle {
-                    anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
-                    width: Math.max(1, win.px(1))
-                    color: Theme.divider
+        // A system command that asks first.
+        Rectangle {
+            anchors.fill: parent
+            visible: win.confirming
+            color: win.pocket.transparency ? Qt.rgba(0.08, 0.08, 0.08, 0.92) : Theme.solid
+            MouseArea { anchors.fill: parent }
+            Column {
+                anchors.centerIn: parent
+                spacing: win.px(16)
+                ItemIcon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    size: win.iconSize(48)
+                    source: win.pocket.confirming.icon || ""
                 }
                 Text {
-                    anchors.centerIn: parent
-                    text: "Nothing selected"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: (win.pocket.confirming.title || "") + "?"
+                    font.family: Theme.fontDisplay
+                    font.pixelSize: win.px(20)
+                    font.weight: Font.DemiBold
+                    color: Theme.text
+                }
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: win.px(8)
+                    Rectangle {
+                        width: win.px(120); height: win.px(32)
+                        radius: win.px(Theme.radiusControl)
+                        color: yesMouse.pressed ? Qt.darker(win.pocket.accent, 1.15) : win.pocket.accent
+                        Text { anchors.centerIn: parent; text: win.pocket.confirming.title || ""; font.family: Theme.fontText; font.pixelSize: win.px(13); color: "#000000" }
+                        MouseArea { id: yesMouse; anchors.fill: parent; onClicked: win.pocket.confirm() }
+                    }
+                    Rectangle {
+                        width: win.px(120); height: win.px(32)
+                        radius: win.px(Theme.radiusControl)
+                        color: noMouse.pressed ? Theme.pressed : Theme.hover
+                        border.width: Math.max(1, win.px(1)); border.color: Theme.divider
+                        Text { anchors.centerIn: parent; text: "Cancel"; font.family: Theme.fontText; font.pixelSize: win.px(13); color: Theme.text }
+                        MouseArea { id: noMouse; anchors.fill: parent; onClicked: win.pocket.cancelConfirm() }
+                    }
+                }
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "Enter confirms, Esc cancels"
                     font.family: Theme.fontText
-                    font.pixelSize: win.px(13)
+                    font.pixelSize: win.px(11)
                     color: Theme.textThird
+                }
+            }
+        }
+    }
+
+    // The power menu, under the card's power button.
+    MouseArea {
+        anchors.fill: parent
+        visible: win.powerOpen
+        onClicked: win.powerOpen = false
+        Rectangle {
+            id: powerMenu
+            x: Math.round(win.powerAt.x - width)
+            y: Math.round(win.powerAt.y + win.px(4))
+            width: win.px(180)
+            height: powerColumn.height + win.px(8)
+            radius: win.px(Theme.radiusSurface)
+            color: "#2c2c2c"
+            border.width: Math.max(1, win.px(1))
+            border.color: Theme.border
+            Column {
+                id: powerColumn
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: win.px(4) }
+                Repeater {
+                    model: win.powerCommands
+                    delegate: Item {
+                        id: prow
+                        required property var modelData
+                        required property int index
+                        width: parent.width
+                        height: win.px(34)
+                        Selection {
+                            anchors.fill: parent
+                            px: win.px
+                            accent: win.pocket.accent
+                            selected: win.powerCurrent === prow.index
+                            hovered: pmouse.containsMouse
+                            pressed: pmouse.pressed
+                        }
+                        Text {
+                            id: pglyph
+                            anchors { left: parent.left; leftMargin: win.px(12); verticalCenter: parent.verticalCenter }
+                            text: String.fromCodePoint(parseInt(prow.modelData.glyph, 16))
+                            font.family: Theme.fontIcons
+                            font.pixelSize: win.px(14)
+                            color: Theme.textSecond
+                        }
+                        Text {
+                            anchors { left: pglyph.right; leftMargin: win.px(12); verticalCenter: parent.verticalCenter }
+                            text: prow.modelData.label
+                            font.family: Theme.fontText
+                            font.pixelSize: win.px(13)
+                            color: Theme.text
+                        }
+                        MouseArea { id: pmouse; anchors.fill: parent; hoverEnabled: true; onClicked: win.runPower(prow.index) }
+                    }
                 }
             }
         }
@@ -212,13 +519,14 @@ Window {
             anchors { left: parent.left; leftMargin: win.px(16); verticalCenter: parent.verticalCenter }
             spacing: win.px(16)
             Hint { key: "↑↓"; does: "move" }
-            Hint { key: "Enter"; does: "open" }
-            Hint { key: "Tab"; does: "actions" }
+            Hint { key: "Enter"; does: win.actionsOpen ? "run" : "open" }
+            Hint { key: "Tab"; does: win.actionsOpen ? "back" : "actions" }
+            Hint { visible: win.searching && !win.actionsOpen; key: "\\"; does: "after a folder browses it" }
         }
         Hint {
             anchors { right: parent.right; rightMargin: win.px(16); verticalCenter: parent.verticalCenter }
             key: "Esc"
-            does: win.searching ? "clear" : "close"
+            does: win.actionsOpen || win.allApps ? "back" : win.searching ? "clear" : "close"
         }
     }
 }
