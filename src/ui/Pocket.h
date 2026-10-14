@@ -55,6 +55,9 @@ class Pocket : public QObject
     // POCKET_PASSIVE=1: opens without taking the focus (for screenshots
     // while someone else is typing); it then closes only by command.
     Q_PROPERTY(bool passive READ passive CONSTANT)
+    // False from the moment Pocket opens until the mouse moves, clicks or
+    // scrolls: the pointer is hidden and nothing shows hover meanwhile.
+    Q_PROPERTY(bool pointerAwake READ pointerAwake NOTIFY pointerAwakeChanged)
 
     Q_PROPERTY(QObject *results READ results CONSTANT)
     Q_PROPERTY(QObject *pins READ pins CONSTANT)
@@ -127,6 +130,7 @@ public:
     QString hotkeyText() const { return m_hotkeyText; }
     bool hosted() const { return m_host != nullptr; }
     bool passive() const { return m_passive; }
+    bool pointerAwake() const { return m_pointerAwake; }
     QObject *results() const;
     QObject *pins() const;
     QObject *recent() const;
@@ -142,6 +146,7 @@ public:
 signals:
     void openChanged();
     void queryRequested(const QString &query);
+    void pointerAwakeChanged();
     void placed();
     void hotkeyChanged();
     void resultsChanged();
@@ -152,6 +157,8 @@ signals:
 
 private:
     void applyHotkey();
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    void setPointerAwake(bool awake);
     void place();
     void rebuildStart();
     void seedPins();
@@ -214,5 +221,7 @@ private:
     bool m_transparency = true;
     bool m_motion = true;
     bool m_hostMotion = true;
+    bool m_pointerAwake = true;
+    QPoint m_pointerAt;             // where it rested when Pocket opened
     bool m_passive = qEnvironmentVariableIntValue("POCKET_PASSIVE") != 0;
 };

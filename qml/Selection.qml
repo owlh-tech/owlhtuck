@@ -12,7 +12,7 @@ Rectangle {
     property color accent: "#60cdff"
 
     radius: px(Theme.radiusControl)
-    color: pressed ? Theme.pressed : (selected || hovered) ? Theme.hover : "transparent"
+    color: pressed ? Theme.pressed : (selected || (hovered && Pointer.awake)) ? Theme.hover : "transparent"
 
     Rectangle {
         visible: sel.selected

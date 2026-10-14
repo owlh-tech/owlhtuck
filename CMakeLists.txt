@@ -91,13 +91,14 @@ set(POCKET_PREVIEW_SOURCES
 target_sources(pocket PRIVATE ${POCKET_PREVIEW_SOURCES})
 target_link_libraries(pocket PUBLIC gdi32 ole32 shlwapi uuid)
 
-set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Pointer.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(pocket
     URI Pocket
     VERSION 1.0
     QML_FILES
         qml/Theme.qml
+        qml/Pointer.qml
         qml/PocketWindow.qml
         qml/KeyCap.qml
         qml/ItemIcon.qml

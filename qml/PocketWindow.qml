@@ -54,6 +54,9 @@ Window {
     y: pocket.area.y + Math.round(pocket.area.height * Theme.windowTop) + Math.round(slide)
     opacity: 0
 
+    // Hover shows only once the pointer is in use (Pointer.qml).
+    Binding { target: Pointer; property: "awake"; value: win.pocket.pointerAwake }
+
     Connections {
         target: win.pocket
         function onOpenChanged() { win.pocket.open ? win.appear() : win.disappear() }

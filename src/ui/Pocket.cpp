@@ -30,7 +30,9 @@
 #include "win/Thumbs.h"
 #include "win/Windows.h"
 
+#include <QCursor>
 #include <QDir>
+#include <QGuiApplication>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QLocale>
@@ -170,6 +172,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
         return;
     }
     new pocket::Surface(m_window);
+    m_window->installEventFilter(this);
     m_thumb = new DwmThumb(m_window, this);
     m_handler = new PreviewHost(m_window, this);
     connect(m_handler, &PreviewHost::failed, this, [this] {
@@ -190,6 +193,7 @@ Pocket::~Pocket()
     // Closed first, so the window losing the focus as it goes asks nothing
     // of a Pocket that is half gone.
     m_open = false;
+    setPointerAwake(true);           // a host that drops Pocket keeps its pointer
     if (m_window) m_window->disconnect(this);
     delete m_window;
 }
@@ -244,6 +248,39 @@ void Pocket::place()
     emit placed();
 }
 
+// The pointer hides while Pocket is driven by keys. Only the pointer's own
+// moves wake it: Qt also sends a hover when the window appears under a
+// resting pointer, and that one has not moved.
+bool Pocket::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_window && !m_pointerAwake) {
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::Wheel:
+            setPointerAwake(true);
+            break;
+        case QEvent::MouseMove:
+        case QEvent::HoverMove:
+            if ((QCursor::pos() - m_pointerAt).manhattanLength() > 2) setPointerAwake(true);
+            break;
+        default:
+            break;
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+void Pocket::setPointerAwake(bool awake)
+{
+    if (awake == m_pointerAwake) return;
+    m_pointerAwake = awake;
+    // An override cursor shows over this app's windows only, so the pointer
+    // is hidden over Pocket and nowhere else.
+    if (awake) QGuiApplication::restoreOverrideCursor();
+    else QGuiApplication::setOverrideCursor(Qt::BlankCursor);
+    emit pointerAwakeChanged();
+}
+
 void Pocket::toggle()
 {
     if (m_open) hide();
@@ -269,6 +306,8 @@ void Pocket::show()
     // The text from last time comes back selected; its results are made
     // again, so a window closed meanwhile isn't the top hit.
     if (!m_query.isEmpty()) search(m_query);
+    m_pointerAt = QCursor::pos();
+    setPointerAwake(false);
     m_open = true;
     emit openChanged();          // the QML shows the window and starts its motion
     if (!m_passive) Desktop::takeFocus(HWND(m_window->winId()));
@@ -294,6 +333,7 @@ void Pocket::hide()
 {
     if (!m_open) return;
     m_open = false;
+    setPointerAwake(true);
     m_statsTimer.stop();
     hideNativePreviews();
     cancelConfirm();
