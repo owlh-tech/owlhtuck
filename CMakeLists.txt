@@ -61,7 +61,13 @@ target_sources(pocket PRIVATE
 
 # win: system (profile card, stats, windows, settings pages, power)
 target_sources(pocket PRIVATE
+    src/win/SystemInfo.h src/win/SystemInfo.cpp
+    src/win/Windows.h src/win/Windows.cpp
+    src/win/Power.h src/win/Power.cpp
+    src/win/SettingsPages.h src/win/SettingsPages.cpp
 )
+qt_add_resources(pocket "settings_pages" PREFIX "/pocket" BASE src/win FILES src/win/settings-pages.json)
+target_link_libraries(pocket PUBLIC wlanapi iphlpapi secur32 netapi32 powrprof version ole32 propsys)
 
 # win: preview (thumbnails, DWM thumbnails, preview handlers)
 target_sources(pocket PRIVATE
@@ -130,5 +136,18 @@ target_link_libraries(pocket-tests-apps PRIVATE
 add_test(NAME apps COMMAND pocket-tests-apps)
 
 # tests: system
+# Compiles the system area's sources itself rather than linking all of
+# `pocket`, so it builds and runs without the QML module.
+qt_add_executable(pocket-tests-system
+    tests/tst_system.cpp
+    src/win/SystemInfo.cpp src/win/Windows.cpp src/win/Power.cpp src/win/SettingsPages.cpp
+    src/win/Desktop.cpp
+)
+qt_add_resources(pocket-tests-system "settings_pages_test" PREFIX "/pocket" BASE src/win FILES src/win/settings-pages.json)
+target_include_directories(pocket-tests-system PRIVATE src)
+target_compile_definitions(pocket-tests-system PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(pocket-tests-system PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::Test
+    user32 shell32 dwmapi advapi32 shcore wlanapi iphlpapi secur32 netapi32 powrprof version ole32 propsys)
+add_test(NAME system COMMAND pocket-tests-system)
 
 # tests: preview
