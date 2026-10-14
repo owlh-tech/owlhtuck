@@ -1,5 +1,7 @@
 #include "Calc.h"
 
+#include <QRegularExpression>
+
 #include <QList>
 
 #include <cmath>
@@ -284,9 +286,18 @@ QString stripEquals(QString s)
 
 } // namespace
 
+// "2024-10-14", "14.10.2024", "10/14/2024": three numbers with the same
+// separator and a four-digit year at one end read as a date, not a sum.
+static bool looksLikeDate(const QString &query)
+{
+    static const QRegularExpression date(QStringLiteral(R"(^\s*(\d{1,4})([-./])\d{1,2}\2(\d{1,4})\s*$)"));
+    auto m = date.match(query);
+    return m.hasMatch() && (m.capturedLength(1) == 4 || m.capturedLength(3) == 4);
+}
+
 std::optional<CalcResult> calculate(const QString &query)
 {
-    if (query.size() > kMaxLength) return std::nullopt;
+    if (query.size() > kMaxLength || looksLikeDate(query)) return std::nullopt;
     QString s = stripEquals(query);
     if (s.isEmpty()) return std::nullopt;
     auto tokens = tokenize(s);

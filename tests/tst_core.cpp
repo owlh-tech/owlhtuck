@@ -99,6 +99,11 @@ private slots:
         QVERIFY(!ids(ItemKind::App, { true, false, false }).contains(QStringLiteral("moveLeft")));
         QVERIFY(ids(ItemKind::Folder, { true, false, true }).contains(QStringLiteral("moveLeft")));
         QVERIFY(!ids(ItemKind::Calculation, {}).contains(QStringLiteral("pin")));
+        QVERIFY(ids(ItemKind::App, {}).contains(QStringLiteral("location")));
+        Item packaged;
+        packaged.data.insert(QStringLiteral("packaged"), true);
+        QVERIFY(!actionsFor(packaged, {}).isEmpty());
+        for (const Action &a : actionsFor(packaged, {})) QVERIFY(a.id != QStringLiteral("location"));
     }
 
     // Settings

@@ -49,7 +49,8 @@ struct Item
     //                e.g. "1 USD = 10.52 SEK"), "rateDate" (QDate, currency only)
     //   Window:      "app" (QString, the app's name), "pid" (int)
     //   System:      "confirm" (bool: asks first)
-    //   App:         "packaged" (bool)
+    //   App:         "packaged" (bool), "path" (QString, a classic shortcut's target)
+    //   File/Folder: "when" (QDateTime, from Windows' Recent list)
     QVariantMap data;
 };
 

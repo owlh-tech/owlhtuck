@@ -148,6 +148,10 @@ private slots:
         QTest::newRow("negative pi") << "-pi";
         QTest::newRow("word") << "hello";
         QTest::newRow("app with number") << "Paint 3D";
+        QTest::newRow("iso date") << "2024-10-14";
+        QTest::newRow("dotted date") << "14.10.2024";
+        QTest::newRow("slashed date") << "10/14/2024";
+        QTest::newRow("phone number") << "070-123 45 67";
         QTest::newRow("app with dash") << "7-Zip";
         QTest::newRow("windows version") << "Windows 11";
         QTest::newRow("3D Builder") << "3D Builder";

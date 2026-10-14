@@ -130,6 +130,8 @@ private:
     void applyHotkey();
     void place();
     void rebuildStart();
+    void refreshWindows();
+    void refreshProfile();
     QList<Item> candidates() const;
     ItemModel *model(const QString &list) const;
     const Item *itemAt(const QString &list, int index) const;

@@ -5,6 +5,7 @@
 #include "core/Currency.h"
 #include "core/FilePeek.h"
 #include "core/History.h"
+#include "core/Matcher.h"
 #include "core/Hotkey.h"
 #include "core/Paths.h"
 #include "core/Pins.h"
@@ -113,8 +114,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     connect(m_settings, &Settings::changed, this, &Pocket::applyHotkey);
     applyHotkey();
 
-    engine->addImageProvider(QStringLiteral("appicon"), new AppIcons(AppIcons::Apps));
-    engine->addImageProvider(QStringLiteral("fileicon"), new AppIcons(AppIcons::Files));
+    AppIcons::install(engine);
     engine->addImageProvider(QStringLiteral("thumb"), new Thumbs);
     engine->addImageProvider(QStringLiteral("windowicon"), new WindowIcons);
 
@@ -134,6 +134,11 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     m_appIndex->refresh();
     m_recentFiles->refresh();
     m_rates->refreshIfStale();
+    // The first of each is the slow one (tables, caches): pay for it now
+    // rather than on the first open or the first keystroke.
+    (void)QtConcurrent::run([] { foldForMatch(QString()); });
+    refreshWindows();
+    refreshProfile();
 
     m_statsTimer.setInterval(3000);
     connect(&m_statsTimer, &QTimer::timeout, this, &Pocket::refreshStats);
@@ -231,19 +236,10 @@ void Pocket::show()
     }
     place();
     Surface::refreshAll();
-    m_windows = openWindows();
+    refreshWindows();
     m_recentFiles->refresh();
     m_rates->refreshIfStale();
-    Profile p = readProfile();
-    QString name = p.displayName.isEmpty() ? p.userName : p.displayName;
-    m_profile = {
-        { QStringLiteral("name"), name },
-        { QStringLiteral("initials"), initials(name) },
-        { QStringLiteral("machine"), p.machine },
-        { QStringLiteral("edition"), QStringLiteral("%1 %2").arg(p.edition, p.version).trimmed() },
-        { QStringLiteral("picture"), p.picturePath.isEmpty() ? QString() : QUrl::fromLocalFile(p.picturePath).toString() },
-    };
-    emit profileChanged();
+    refreshProfile();
     refreshStats();
     m_statsTimer.start();
     rebuildStart();
@@ -260,6 +256,38 @@ void Pocket::hide()
     hideNativePreviews();
     cancelConfirm();
     emit openChanged();          // the QML runs its motion, then hides the window
+}
+
+// Open windows match by their app's name too ("teams" finds a Teams window
+// whatever its title says).
+void Pocket::refreshWindows()
+{
+    m_windows = openWindows();
+    for (Item &it : m_windows) {
+        QString app = it.data.value(QStringLiteral("app")).toString();
+        if (!app.isEmpty()) it.keywords.append(app);
+    }
+}
+
+// Off the UI thread: the display name can take seconds on a domain account
+// away from its domain. The card shows the last answer meanwhile.
+void Pocket::refreshProfile()
+{
+    auto *w = new QFutureWatcher<Profile>(this);
+    connect(w, &QFutureWatcher<Profile>::finished, this, [this, w] {
+        w->deleteLater();
+        Profile p = w->result();
+        QString name = p.displayName.isEmpty() ? p.userName : p.displayName;
+        m_profile = {
+            { QStringLiteral("name"), name },
+            { QStringLiteral("initials"), initials(name) },
+            { QStringLiteral("machine"), p.machine },
+            { QStringLiteral("edition"), QStringLiteral("%1 %2").arg(p.edition, p.version).trimmed() },
+            { QStringLiteral("picture"), p.picturePath.isEmpty() ? QString() : QUrl::fromLocalFile(p.picturePath).toString() },
+        };
+        emit profileChanged();
+    });
+    w->setFuture(QtConcurrent::run(readProfile));
 }
 
 void Pocket::refreshStats()
@@ -478,7 +506,7 @@ bool Pocket::runItem(const Item &item, const QString &id)
         closeWindow(hwndOf(item));
         // Pocket stays: the window leaves the list once it has gone.
         QTimer::singleShot(300, this, [this] {
-            m_windows = openWindows();
+            refreshWindows();
             search(m_query);
         });
         return false;

@@ -21,8 +21,9 @@ QList<Action> actionsFor(const Item &item, const ActionContext &ctx)
     QList<Action> list;
     switch (item.kind) {
     case ItemKind::App:
-        list << a("open", "Open", "E8A7") << a("admin", "Run as administrator", "E7EF")
-             << a("location", "Open file location", "E838");
+        list << a("open", "Open", "E8A7") << a("admin", "Run as administrator", "E7EF");
+        // A packaged app's folder (WindowsApps) is locked: nothing to show.
+        if (!item.data.value(QStringLiteral("packaged")).toBool()) list << a("location", "Open file location", "E838");
         pinning(list, ctx);
         list << a("uninstall", "Uninstall", "E74D");
         break;
