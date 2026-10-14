@@ -13,7 +13,7 @@ Item {
     readonly property var p: pocket.preview
     readonly property string kind: p.kind || ""
     readonly property string type: p.type || ""
-    readonly property var data: p.data || ({})
+    readonly property var info: p.data || ({})
 
     // The native previews' rectangle, in window (physical) px.
     function reportMedia() {
@@ -139,7 +139,7 @@ Item {
             spacing: pane.px(6)
             Text {
                 width: parent.width
-                text: pane.data.text || ""
+                text: pane.info.text || ""
                 wrapMode: Text.WrapAnywhere
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Theme.fontDisplay
@@ -148,11 +148,11 @@ Item {
                 font.features: { "tnum": 1 }
                 color: Theme.text
             }
-            Meta { horizontalAlignment: Text.AlignHCenter; text: pane.data.expression || pane.p.subtitle || "" }
-            Meta { horizontalAlignment: Text.AlignHCenter; text: pane.data.detail || "" }
+            Meta { horizontalAlignment: Text.AlignHCenter; text: pane.info.expression || pane.p.subtitle || "" }
+            Meta { horizontalAlignment: Text.AlignHCenter; text: pane.info.detail || "" }
             Meta {
                 horizontalAlignment: Text.AlignHCenter
-                text: pane.data.rateDate ? "ECB rate of " + Qt.formatDate(pane.data.rateDate, "d MMM yyyy") : ""
+                text: pane.info.rateDate ? "ECB rate of " + Qt.formatDate(pane.info.rateDate, "d MMM yyyy") : ""
             }
         }
 
@@ -172,9 +172,9 @@ Item {
             }
             Meta {
                 text: pane.kind === "app" ? (pane.p.usage || "")
-                    : pane.kind === "window" ? (pane.data.app || pane.p.subtitle || "")
+                    : pane.kind === "window" ? (pane.info.app || pane.p.subtitle || "")
                     : pane.kind === "setting" ? "Opens " + (pane.p.subtitle || "Settings")
-                    : pane.kind === "system" ? (pane.data.confirm ? "Asks first" : "Runs at once")
+                    : pane.kind === "system" ? (pane.info.confirm ? "Asks first" : "Runs at once")
                     : pane.kind === "web" ? "Opens " + (pane.p.subtitle || "the search") + " in your default browser"
                     : (pane.p.folder || "")
             }
