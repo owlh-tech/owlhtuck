@@ -117,7 +117,7 @@ Backend::~Backend()
     suppressTaskbar(false);
     m_hooks.stop();
     m_bars.reset();
-    m_pocket.setWanted(false, false);   // its windows go while the app is still whole
+    m_pocket.setWanted(false, false, false);   // its windows go while the app is still whole
     qApp->removeNativeEventFilter(this);
     // The menu is a widget, so it has no QObject parent: it goes after the icon.
     if (m_tray) {

@@ -89,7 +89,7 @@ public:
     Q_INVOKABLE void openShell(const QString &what);
     // Pocket is hosted while `startButton` is "pocket" (PocketHosting.h);
     // `motion` is passed on to it.
-    Q_INVOKABLE void hostPocket(bool on, bool motion) { m_pocket.setWanted(on, motion); }
+    Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) { m_pocket.setWanted(on, motion, stashing); }
     // A page of the Settings app ("" for its home, "sound", "bluetooth", ...).
     Q_INVOKABLE void openSettings(const QString &page);
 

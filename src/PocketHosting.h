@@ -37,15 +37,17 @@ public:
     explicit PocketHosting(Events ev);
     ~PocketHosting() override;
 
-    // From the settings: whether the Start button is Pocket's, and the
-    // motion switch, which Pocket follows as well as Windows' own.
-    void setWanted(bool on, bool motion);
+    // From the settings: whether the Start button is Pocket's, the motion
+    // switch, which Pocket follows as well as Windows' own, and whether stash
+    // mode is on (Pocket offers Stash left / right only then).
+    void setWanted(bool on, bool motion, bool stashing);
     // The Start button. Holds the user's click, so whichever Pocket opens
     // may take the focus.
     void toggle();
 
     void showWindow(HWND h) override;
     void stashWindow(HWND h, bool left) override;
+    bool canStash() const override { return m_stashing; }
 
 private:
     bool ensure();
@@ -54,6 +56,7 @@ private:
     Events m_ev;
     bool m_wanted = false;
     bool m_motion = true;
+    bool m_stashing = false;
     // Declared in this order so the Pocket goes before its engine.
     std::unique_ptr<QQmlEngine> m_engine;
     std::unique_ptr<Pocket> m_pocket;

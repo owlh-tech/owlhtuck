@@ -12,10 +12,11 @@ PocketHosting::~PocketHosting()
     drop();
 }
 
-void PocketHosting::setWanted(bool on, bool motion)
+void PocketHosting::setWanted(bool on, bool motion, bool stashing)
 {
     m_wanted = on;
     m_motion = motion;
+    m_stashing = stashing;
     if (!on) {
         drop();
         return;

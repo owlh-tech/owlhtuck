@@ -139,13 +139,13 @@ QtObject {
     property string _fsMon: ""
     readonly property string fullscreenMonitor: _fsMon
 
-    onEnabledChanged: _tray()
+    onEnabledChanged: { _tray(); _hostPocket() }
     onCountChanged: _tray()
     // Pocket lives while the Start button is its (PocketHosting.h), and
     // follows the motion switch.
     onStartButtonChanged: _hostPocket()
     onMotionChanged: _hostPocket()
-    function _hostPocket() { Backend.hostPocket(startButton === "pocket", motion) }
+    function _hostPocket() { Backend.hostPocket(startButton === "pocket", motion, enabled) }
     function _tray() { Backend.setTrayState(enabled, count) }
     function _dbg() {
         if (Backend.debug) console.log("[stash] " + Array.prototype.slice.call(arguments).join(" "))
