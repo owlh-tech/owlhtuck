@@ -27,6 +27,10 @@ target_sources(pocket-core PRIVATE
 
 # core: calculator, units, currency
 target_sources(pocket-core PRIVATE
+    src/core/Calc.h src/core/Calc.cpp
+    src/core/Units.h src/core/Units.cpp
+    src/core/Currency.h src/core/Currency.cpp
+    src/core/RatesFeed.h src/core/RatesFeed.cpp
 )
 
 # core: paths and file peeks
@@ -104,6 +108,9 @@ add_test(NAME core COMMAND pocket-tests)
 # tests: ranking
 
 # tests: calc
+qt_add_executable(pocket-calc-tests tests/tst_calc.cpp)
+target_link_libraries(pocket-calc-tests PRIVATE pocket-core Qt6::Test)
+add_test(NAME calc COMMAND pocket-calc-tests)
 
 # tests: paths
 
