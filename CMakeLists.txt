@@ -55,6 +55,7 @@ qt_add_library(pocket STATIC
     src/win/Autostart.h src/win/Autostart.cpp
     src/ui/Pocket.h src/ui/Pocket.cpp
     src/ui/ItemModel.h src/ui/ItemModel.cpp
+    src/win/Instance.h src/win/Instance.cpp
 )
 
 # win: apps (shell:AppsFolder, icons, launching)
@@ -119,6 +120,10 @@ target_link_libraries(pocket PUBLIC
 # Pocket.cpp imports the static QML plugin, so whoever links `pocket` (the app,
 # or a host such as wintuck) gets the plugin with it.
 target_link_libraries(pocket INTERFACE pocketplugin)
+
+# Everything below is for Pocket's own build only. A host that adds Pocket
+# with add_subdirectory (wintuck) gets the library and nothing else.
+if(PROJECT_IS_TOP_LEVEL)
 
 # The standalone app: pocket.exe.
 qt_add_executable(pocket-app WIN32
@@ -202,3 +207,5 @@ target_include_directories(preview-spike PRIVATE src)
 target_compile_definitions(preview-spike PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(preview-spike PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick d3d11 dxgi
     user32 gdi32 dwmapi ole32 shell32 shlwapi uuid)
+
+endif() # PROJECT_IS_TOP_LEVEL

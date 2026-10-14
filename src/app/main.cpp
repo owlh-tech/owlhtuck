@@ -1,6 +1,7 @@
 #include "core/Settings.h"
 #include "ui/Pocket.h"
 #include "win/Autostart.h"
+#include "win/Instance.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -27,8 +28,6 @@
 
 namespace {
 
-constexpr const wchar_t *kAppClass = L"PocketApp";
-constexpr ULONG_PTR kCommandData = 0x706f636b;   // "pock"
 
 QFile *s_log = nullptr;
 std::mutex s_logMx;
@@ -54,21 +53,10 @@ QString commandOf(int argc, char **argv)
     return parts.join(u' ').trimmed();
 }
 
-// A second start hands its command to the first and exits. It holds the
-// user's input (they just started it), so it passes on the right to take
-// the focus.
+// A second start hands its command to the first and exits.
 bool forward(const QString &command)
 {
-    HWND app = FindWindowW(kAppClass, nullptr);
-    if (!app) return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(app, &pid);
-    AllowSetForegroundWindow(pid);
-    std::wstring s = (command.isEmpty() ? QStringLiteral("show") : command).toStdWString();
-    COPYDATASTRUCT cd{ kCommandData, DWORD(s.size() * sizeof(wchar_t)), s.data() };
-    DWORD_PTR r = 0;
-    SendMessageTimeoutW(app, WM_COPYDATA, 0, LPARAM(&cd), SMTO_ABORTIFHUNG, 2000, &r);
-    return true;
+    return Instance::send(command.isEmpty() ? QStringLiteral("show") : command);
 }
 
 Pocket *s_pocket = nullptr;
@@ -88,7 +76,7 @@ LRESULT CALLBACK appProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == WM_COPYDATA) {
         auto *cd = reinterpret_cast<const COPYDATASTRUCT *>(lp);
-        if (cd->dwData != kCommandData || !s_pocket) return FALSE;
+        if (cd->dwData != Instance::kCommandData || !s_pocket) return FALSE;
         QString command = QString::fromWCharArray(static_cast<const wchar_t *>(cd->lpData), int(cd->cbData / sizeof(wchar_t)));
         // Run after the sender is answered: it waits on this message.
         QMetaObject::invokeMethod(s_pocket, [command] { run(command); }, Qt::QueuedConnection);
@@ -104,9 +92,9 @@ HWND createAppWindow()
     WNDCLASSW c{};
     c.lpfnWndProc = appProc;
     c.hInstance = inst;
-    c.lpszClassName = kAppClass;
+    c.lpszClassName = Instance::kAppClass;
     RegisterClassW(&c);
-    return CreateWindowExW(WS_EX_TOOLWINDOW, kAppClass, L"Pocket", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
+    return CreateWindowExW(WS_EX_TOOLWINDOW, Instance::kAppClass, L"Pocket", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
 }
 
 // A small rounded pocket, drawn rather than shipped.
