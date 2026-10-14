@@ -35,7 +35,11 @@ target_sources(pocket-core PRIVATE
 
 # core: paths and file peeks
 target_sources(pocket-core PRIVATE
+    src/core/Paths.h src/core/Paths.cpp
+    src/core/FilePeek.h src/core/FilePeek.cpp
 )
+# FilePeek reads image sizes with QImageReader (QtGui, no QGuiApplication needed).
+target_link_libraries(pocket-core PUBLIC Qt6::Gui)
 
 # The library a host links: the window, the Win32 wrappers and the QML
 # module `Pocket`. It knows nothing about wintuck.
@@ -57,7 +61,9 @@ target_link_libraries(pocket PUBLIC ole32 propsys)
 
 # win: recent files
 target_sources(pocket PRIVATE
+    src/win/RecentFiles.h src/win/RecentFiles.cpp
 )
+target_link_libraries(pocket PUBLIC ole32)
 
 # win: system (profile card, stats, windows, settings pages, power)
 target_sources(pocket PRIVATE
@@ -119,6 +125,12 @@ target_link_libraries(pocket-calc-tests PRIVATE pocket-core Qt6::Test)
 add_test(NAME calc COMMAND pocket-calc-tests)
 
 # tests: paths
+# RecentFiles.cpp is compiled in directly rather than linking `pocket`, which
+# would drag in Qt Quick and the QML plugin.
+qt_add_executable(pocket-paths-tests tests/tst_paths.cpp src/win/RecentFiles.h src/win/RecentFiles.cpp)
+target_compile_definitions(pocket-paths-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(pocket-paths-tests PRIVATE pocket-core Qt6::Gui Qt6::Test shell32 ole32)
+add_test(NAME paths COMMAND pocket-paths-tests)
 
 # tests: apps
 # Compiles the area's sources directly rather than linking all of `pocket`.
