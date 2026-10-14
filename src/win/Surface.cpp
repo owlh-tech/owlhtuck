@@ -4,6 +4,8 @@
 #include <QWindow>
 #include <dwmapi.h>
 
+namespace pocket {
+
 QList<Surface *> Surface::s_all;
 
 namespace {
@@ -142,3 +144,5 @@ LRESULT CALLBACK Surface::proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
+
+} // namespace pocket

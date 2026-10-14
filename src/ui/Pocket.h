@@ -13,6 +13,7 @@ class Apps;
 class DwmThumb;
 class History;
 class HotkeyWin;
+namespace Instance { class CommandWindow; }
 class ItemModel;
 class Pins;
 class PreviewHost;
@@ -28,6 +29,9 @@ struct PocketHost
     virtual ~PocketHost() = default;
     virtual void showWindow(HWND) = 0;            // bring to the stage
     virtual void stashWindow(HWND, bool left) = 0;
+    // Whether stashing can happen right now (wintuck's stash mode is on);
+    // Pocket offers Stash left / right only then.
+    virtual bool canStash() const { return true; }
 };
 
 // Pocket itself: the window, its hotkey, its settings, every source, the
@@ -71,6 +75,8 @@ public:
     Q_INVOKABLE void hide();
     // Opens with this in the search box.
     Q_INVOKABLE void showQuery(const QString &query);
+    // A command line from another process: toggle | show | hide | search <text>.
+    void command(const QString &line);
 
     // Overrides the settings file's hotkey (a host passes its own setting
     // through). An empty spec goes back to the settings file's.
@@ -166,6 +172,7 @@ private:
     QList<Item> m_settingsPages;
     QList<Item> m_systemCommands;
     QQuickWindow *m_window = nullptr;
+    Instance::CommandWindow *m_commands = nullptr;   // hosted only: where pocket.exe forwards to
     DwmThumb *m_thumb = nullptr;
     PreviewHost *m_handler = nullptr;
     QTimer m_statsTimer;

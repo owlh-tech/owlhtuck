@@ -19,6 +19,7 @@
 #include "win/Desktop.h"
 #include "win/DwmThumb.h"
 #include "win/HotkeyWin.h"
+#include "win/Instance.h"
 #include "win/Launcher.h"
 #include "win/Power.h"
 #include "win/PreviewHost.h"
@@ -115,7 +116,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     connect(m_settings, &Settings::changed, this, &Pocket::applyHotkey);
     applyHotkey();
 
-    AppIcons::install(engine);
+    pocket::AppIcons::install(engine);
     engine->addImageProvider(QStringLiteral("thumb"), new Thumbs);
     engine->addImageProvider(QStringLiteral("windowicon"), new WindowIcons);
 
@@ -157,13 +158,19 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
         delete o;
         return;
     }
-    new Surface(m_window);
+    new pocket::Surface(m_window);
     m_thumb = new DwmThumb(m_window, this);
     m_handler = new PreviewHost(m_window, this);
     connect(m_handler, &PreviewHost::failed, this, [this] {
         m_preview.insert(QStringLiteral("handler"), false);
         emit previewChanged();
     });
+    // Hosted: a later pocket.exe finds this one and hands it its command
+    // rather than starting a second Pocket.
+    if (m_host) {
+        m_commands = new Instance::CommandWindow(Instance::kHostedClass, this);
+        connect(m_commands, &Instance::CommandWindow::received, this, &Pocket::command);
+    }
     rebuildStart();
 }
 
@@ -236,7 +243,7 @@ void Pocket::show()
         return;
     }
     place();
-    Surface::refreshAll();
+    pocket::Surface::refreshAll();
     refreshWindows();
     m_recentFiles->refresh();
     m_rates->refreshIfStale();
@@ -247,6 +254,16 @@ void Pocket::show()
     m_open = true;
     emit openChanged();          // the QML shows the window and starts its motion
     if (!m_passive) Desktop::takeFocus(HWND(m_window->winId()));
+}
+
+void Pocket::command(const QString &line)
+{
+    QString c = line.trimmed().section(u' ', 0, 0).toLower();
+    if (c == u"search") showQuery(line.trimmed().section(u' ', 1));
+    else if (c == u"toggle") toggle();
+    else if (c == u"show") show();
+    else if (c == u"hide") hide();
+    else qWarning() << "pocket: unknown command" << line;
 }
 
 void Pocket::showQuery(const QString &query)
@@ -459,7 +476,7 @@ QVariantList Pocket::actions(const QString &list, int index) const
     QVariantList out;
     const Item *it = itemAt(list, index);
     if (!it) return out;
-    ActionContext ctx{ m_pinStore->contains(it->key), m_host != nullptr, list == u"pins" };
+    ActionContext ctx{ m_pinStore->contains(it->key), m_host && m_host->canStash(), list == u"pins" };
     for (const Action &a : actionsFor(*it, ctx))
         out.append(QVariantMap{ { QStringLiteral("id"), a.id }, { QStringLiteral("label"), a.label },
                                 { QStringLiteral("glyph"), a.glyph } });

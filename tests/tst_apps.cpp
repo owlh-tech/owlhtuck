@@ -64,7 +64,7 @@ private slots:
             QVERIFY2(!i.title.isEmpty(), qPrintable(i.key));
             QVERIFY(!i.target.isEmpty());
             QCOMPARE(i.key, QStringLiteral("app:") + i.target);
-            QCOMPARE(i.icon, AppIcons::appSource(i.target));
+            QCOMPARE(i.icon, pocket::AppIcons::appSource(i.target));
             QVERIFY(i.data.contains(QStringLiteral("packaged")));
             QVERIFY2(!keys.contains(i.key), qPrintable(i.key));
             keys.insert(i.key);
@@ -140,25 +140,25 @@ private slots:
 
     void snapsSizes()
     {
-        QCOMPARE(AppIcons::snap(0), 32);
-        QCOMPARE(AppIcons::snap(-1), 32);
-        QCOMPARE(AppIcons::snap(10), 16);
-        QCOMPARE(AppIcons::snap(16), 16);
-        QCOMPARE(AppIcons::snap(18), 20);   // a tie goes to the bigger
-        QCOMPARE(AppIcons::snap(25), 24);
-        QCOMPARE(AppIcons::snap(30), 32);
-        QCOMPARE(AppIcons::snap(40), 48);
-        QCOMPARE(AppIcons::snap(60), 64);
-        QCOMPARE(AppIcons::snap(100), 96);
-        QCOMPARE(AppIcons::snap(200), 256);
-        QCOMPARE(AppIcons::snap(1000), 256);
+        QCOMPARE(pocket::AppIcons::snap(0), 32);
+        QCOMPARE(pocket::AppIcons::snap(-1), 32);
+        QCOMPARE(pocket::AppIcons::snap(10), 16);
+        QCOMPARE(pocket::AppIcons::snap(16), 16);
+        QCOMPARE(pocket::AppIcons::snap(18), 20);   // a tie goes to the bigger
+        QCOMPARE(pocket::AppIcons::snap(25), 24);
+        QCOMPARE(pocket::AppIcons::snap(30), 32);
+        QCOMPARE(pocket::AppIcons::snap(40), 48);
+        QCOMPARE(pocket::AppIcons::snap(60), 64);
+        QCOMPARE(pocket::AppIcons::snap(100), 96);
+        QCOMPARE(pocket::AppIcons::snap(200), 256);
+        QCOMPARE(pocket::AppIcons::snap(1000), 256);
     }
 
     void sourcesRoundTrip()
     {
         for (const QString &s : { kSettings, QStringLiteral("{6D809377-6AF0-444B-8957-A3773F02200E}\\Git\\cmd\\git-gui.exe"),
                                   QStringLiteral("C:\\a b\\100% #1?.txt") }) {
-            const QString src = AppIcons::appSource(s);
+            const QString src = pocket::AppIcons::appSource(s);
             const QString id = src.mid(QStringLiteral("image://appicon/").size());
             QVERIFY(!id.contains(u'#') && !id.contains(u'?') && !id.contains(u' ') && !id.contains(u'\\'));
             QCOMPARE(QUrl::fromPercentEncoding(id.toUtf8()), s);
@@ -171,7 +171,7 @@ private slots:
     void packagedAppIcon()
     {
         for (int px : { 16, 24, 32, 48 }) {
-            const QImage img = AppIcons::appIcon(kSettings, px);
+            const QImage img = pocket::AppIcons::appIcon(kSettings, px);
             QVERIFY(!img.isNull());
             QCOMPARE(img.size(), QSize(px, px));
             QVERIFY(opaqueSomewhere(img));
@@ -180,17 +180,17 @@ private slots:
 
     void classicAppIcon()
     {
-        const QImage img = AppIcons::appIcon(kExplorer, 32);
+        const QImage img = pocket::AppIcons::appIcon(kExplorer, 32);
         QVERIFY(!img.isNull());
         QCOMPARE(img.size(), QSize(32, 32));
         QVERIFY(opaqueSomewhere(img));
     }
 
-    void unknownAppHasNoIcon() { QVERIFY(AppIcons::appIcon(QStringLiteral("No.Such.App_xyz!App"), 32).isNull()); }
+    void unknownAppHasNoIcon() { QVERIFY(pocket::AppIcons::appIcon(QStringLiteral("No.Such.App_xyz!App"), 32).isNull()); }
 
     void folderIcon()
     {
-        const QImage img = AppIcons::fileIcon(QStringLiteral("C:\\Windows"), 48);
+        const QImage img = pocket::AppIcons::fileIcon(QStringLiteral("C:\\Windows"), 48);
         QVERIFY(!img.isNull());
         QCOMPARE(img.size(), QSize(48, 48));
         QVERIFY(opaqueSomewhere(img));
@@ -202,10 +202,10 @@ private slots:
         QTest::addColumn<QString>("source");
         QTest::addColumn<int>("asked");
         QTest::addColumn<int>("expected");
-        QTest::newRow("app 30") << int(AppIcons::App) << AppIcons::appSource(kSettings) << 30 << 32;
-        QTest::newRow("app 20") << int(AppIcons::App) << AppIcons::appSource(kExplorer) << 20 << 20;
-        QTest::newRow("file 40") << int(AppIcons::File) << AppIcons::fileSource(QStringLiteral("C:\\Windows")) << 40 << 48;
-        QTest::newRow("cached") << int(AppIcons::File) << AppIcons::fileSource(QStringLiteral("C:\\Windows")) << 40 << 48;
+        QTest::newRow("app 30") << int(pocket::AppIcons::App) << pocket::AppIcons::appSource(kSettings) << 30 << 32;
+        QTest::newRow("app 20") << int(pocket::AppIcons::App) << pocket::AppIcons::appSource(kExplorer) << 20 << 20;
+        QTest::newRow("file 40") << int(pocket::AppIcons::File) << pocket::AppIcons::fileSource(QStringLiteral("C:\\Windows")) << 40 << 48;
+        QTest::newRow("cached") << int(pocket::AppIcons::File) << pocket::AppIcons::fileSource(QStringLiteral("C:\\Windows")) << 40 << 48;
     }
 
     void providerSnapsAndAnswers()
@@ -214,7 +214,7 @@ private slots:
         QFETCH(QString, source);
         QFETCH(int, asked);
         QFETCH(int, expected);
-        AppIcons provider{ AppIcons::Kind(kind) };
+        AppIcons provider{ pocket::AppIcons::Kind(kind) };
         const QString id = source.section(u'/', 3);
         QQuickImageResponse *r = provider.requestImageResponse(id, QSize(asked, asked));
         QSignalSpy spy(r, &QQuickImageResponse::finished);

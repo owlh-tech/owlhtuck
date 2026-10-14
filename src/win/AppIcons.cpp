@@ -14,6 +14,8 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 
+namespace pocket {
+
 namespace {
 
 // Bitmaps are read here rather than by QImage::fromHBITMAP: in wintuck that
@@ -320,5 +322,7 @@ QQuickImageResponse *AppIcons::requestImageResponse(const QString &id, const QSi
     pool().start(job);
     return response;
 }
+
+} // namespace pocket
 
 #include "AppIcons.moc"

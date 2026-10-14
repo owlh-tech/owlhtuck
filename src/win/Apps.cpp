@@ -179,7 +179,7 @@ QList<Item> Apps::enumerate()
 
         item.key = QStringLiteral("app:") + id;
         item.target = id;
-        item.icon = AppIcons::appSource(id);
+        item.icon = pocket::AppIcons::appSource(id);
         item.data.insert(QStringLiteral("packaged"), packaged);
         if (!path.isEmpty()) item.data.insert(QStringLiteral("path"), QDir::toNativeSeparators(path));
         out.append(item);

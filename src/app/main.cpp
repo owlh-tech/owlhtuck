@@ -53,48 +53,12 @@ QString commandOf(int argc, char **argv)
     return parts.join(u' ').trimmed();
 }
 
-// A second start hands its command to the first and exits.
+// A second start hands its command to whichever Pocket runs (this app's,
+// or one inside wintuck) and exits.
 bool forward(const QString &command)
 {
-    return Instance::send(command.isEmpty() ? QStringLiteral("show") : command);
-}
-
-Pocket *s_pocket = nullptr;
-
-void run(const QString &line)
-{
-    QString command = line.section(u' ', 0, 0).toLower();
-    if (command == u"search") s_pocket->showQuery(line.section(u' ', 1));
-    else if (command == u"toggle") s_pocket->toggle();
-    else if (command == u"show") s_pocket->show();
-    else if (command == u"hide") s_pocket->hide();
-    else if (command == u"quit") QCoreApplication::quit();
-    else qWarning() << "pocket: unknown command" << command;
-}
-
-LRESULT CALLBACK appProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
-{
-    if (msg == WM_COPYDATA) {
-        auto *cd = reinterpret_cast<const COPYDATASTRUCT *>(lp);
-        if (cd->dwData != Instance::kCommandData || !s_pocket) return FALSE;
-        QString command = QString::fromWCharArray(static_cast<const wchar_t *>(cd->lpData), int(cd->cbData / sizeof(wchar_t)));
-        // Run after the sender is answered: it waits on this message.
-        QMetaObject::invokeMethod(s_pocket, [command] { run(command); }, Qt::QueuedConnection);
-        return TRUE;
-    }
-    return DefWindowProcW(h, msg, wp, lp);
-}
-
-// The window a second start finds. Not message-only: FindWindow skips those.
-HWND createAppWindow()
-{
-    HINSTANCE inst = GetModuleHandleW(nullptr);
-    WNDCLASSW c{};
-    c.lpfnWndProc = appProc;
-    c.hInstance = inst;
-    c.lpszClassName = Instance::kAppClass;
-    RegisterClassW(&c);
-    return CreateWindowExW(WS_EX_TOOLWINDOW, Instance::kAppClass, L"Pocket", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
+    QString c = command.isEmpty() ? QStringLiteral("show") : command;
+    return Instance::send(c, Instance::kAppClass) || Instance::send(c, Instance::kHostedClass);
 }
 
 // A small rounded pocket, drawn rather than shipped.
@@ -125,6 +89,11 @@ int main(int argc, char **argv)
     QString command = commandOf(argc, argv);
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\pocket-single-instance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return forward(command) ? 0 : 1;
+    // A Pocket inside wintuck already runs: that one answers.
+    if (Instance::hostedRunning()) {
+        CloseHandle(single);
+        return forward(command) ? 0 : 1;
+    }
     if (command == u"quit") return 0;
 
     // wintuck's two process-wide choices, which Pocket must also live under
@@ -144,9 +113,12 @@ int main(int argc, char **argv)
 
     QQmlEngine engine;
     Pocket pocket(&engine);
-    s_pocket = &pocket;
 
-    HWND appWindow = createAppWindow();
+    Instance::CommandWindow commands(Instance::kAppClass);
+    QObject::connect(&commands, &Instance::CommandWindow::received, &pocket, [&pocket](const QString &c) {
+        if (c.trimmed().toLower() == u"quit") QCoreApplication::quit();
+        else pocket.command(c);
+    });
     QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
 
     // Start with Windows follows the setting; the tray's switch writes it.
@@ -180,11 +152,9 @@ int main(int argc, char **argv)
     });
     tray.show();
 
-    if (!command.isEmpty()) QMetaObject::invokeMethod(&pocket, [command] { run(command); }, Qt::QueuedConnection);
+    if (!command.isEmpty()) QMetaObject::invokeMethod(&pocket, [&pocket, command] { pocket.command(command); }, Qt::QueuedConnection);
 
     int rc = app.exec();
-    DestroyWindow(appWindow);
-    s_pocket = nullptr;
     qInstallMessageHandler(nullptr);
     {
         std::lock_guard<std::mutex> g(s_logMx);

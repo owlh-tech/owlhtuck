@@ -7,6 +7,8 @@
 
 class QWindow;
 
+namespace pocket {
+
 // Copied from wintuck's src/Surface (adapted: class name, and it fades with
 // its window's opacity).
 //
@@ -41,3 +43,5 @@ private:
     bool m_acrylic = false;
     static QList<Surface *> s_all;
 };
+
+} // namespace pocket

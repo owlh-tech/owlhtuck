@@ -5,6 +5,8 @@
 
 class QQmlEngine;
 
+namespace pocket {
+
 // Copied from wintuck's src/AppIcons and adapted: Pocket asks by Apps folder
 // id or by path rather than by window, and reads off the UI thread on a pool
 // of its own, with a cache in memory.
@@ -48,3 +50,5 @@ public:
 private:
     Kind m_kind;
 };
+
+} // namespace pocket
