@@ -21,6 +21,17 @@ pip install aqtinstall
 python -m aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O C:\Qt
 ```
 
+[Pocket](../pocket), a Windows 11 menu, is a git submodule in `pocket/` and
+is built with tuck-win (its library only). After a fresh clone, fetch it
+first:
+
+```
+git submodule update --init
+```
+
+(While the submodule's URL is a local path, git also needs
+`-c protocol.file.allow=always` in front of `submodule`.)
+
 Then `build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
 `vcvars64`, CMake and Ninja from the Build Tools, and `windeployqt` the first
 time. The result is `build\tuck-win.exe`.
@@ -67,7 +78,8 @@ minimum) updates it. `forgetSizes` clears them.
 
 While the mode is on, a rail runs across the top of the stage, tuck's top
 rail as a Windows cousin: Start on the left (PowerToys Command Palette, or
-Windows' Start with `startButton: "start"` or without Command Palette);
+Windows' Start with `startButton: "start"` or without Command Palette, or
+Pocket with `startButton: "pocket"`, see below);
 every open window in the middle (a click puts it on the stage, filling it,
 whether it was stashed, minimized or behind);
 network, sound and battery on the right (scroll to set the volume), a chevron
@@ -95,6 +107,19 @@ Its backdrop is Windows' own material: solid with transparency effects off,
 acrylic with them on. `rail: false` in the settings turns it off;
 `hideTaskbar: true` hides the taskbar while the mode is on.
 
+### Pocket
+
+With `startButton: "pocket"`, tuck-win runs [Pocket](../pocket) in its own
+process and the rail's Start button opens and closes it. Pocket keeps its
+own settings (`%APPDATA%\pocket\settings.json`, its hotkey among them) and
+follows tuck-win's `motion`. It is made only while the setting is
+`"pocket"`, so its hotkey is taken only then, and it goes again (hotkey and
+all) when the setting changes. If a standalone `pocket.exe` is already
+running, tuck-win makes none and the button opens that one instead; two
+Pockets never run at once. On a window, Pocket's **Switch to** brings a
+stash out the way a click on it in the rail does (other windows are only
+focused), and **Stash left / right** stash it.
+
 ### Commands
 
 `tuck-win.exe <command> [hwnd]` while it runs: `left`, `right`, `unstash`,
@@ -110,7 +135,7 @@ records, even with the mode off), `toggle`, `enable 0|1`,
 - `settings.json`: `enabled`, `sides` (both | left | right), `ratio`
   (0.10 to 0.30 of the usable width per side, wide screens), `stageMargin`
   (compact screens), `minHeight`, `clickHold`, `motion`, `gutterTint`,
-  `rail`, `startButton` (palette | start), `hideTaskbar`,
+  `rail`, `startButton` (palette | start | pocket), `hideTaskbar`,
   `exclude` (process names as regular expressions), `sizes` (remembered
   sizes). Edits are picked up while it runs.
 - `stash-records.json`: the stashes, keyed by window handle. Handles survive
@@ -132,8 +157,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
 mouse hook, WinEvents and hotkeys on their own thread: pointer dwell, click
 watch, drag tracker with hold to commit), `Windows` enumerates and moves,
 `AppBar` reserves the gutters, `Motion` animates, `Store` writes state files,
-`Backend` is the one object QML sees. `qml/` is the other half, ported from
-tuck: `StashGeometry.js` (copied), `StashModel.qml` (the pose machine,
+`Backend` is the one object QML sees, `PocketHosting` makes and drops
+Pocket behind the Start button. `qml/` is the other half, ported from tuck:
+`StashGeometry.js` (copied), `StashModel.qml` (the pose machine,
 unchanged), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
 hairline, gutter tint and spines; `Ghost`).

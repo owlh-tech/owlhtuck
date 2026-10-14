@@ -50,8 +50,11 @@ QtObject {
     // The rail across the top of the stage (Rail.qml), while the mode is on.
     property bool   rail:        true
     // What the rail's Start button opens: "palette" (PowerToys Command
-    // Palette, centred on screen; Windows' Start if it is not installed) or
-    // "start" (Windows' Start, which opens where the taskbar would be).
+    // Palette, centred on screen; Windows' Start if it is not installed),
+    // "start" (Windows' Start, which opens where the taskbar would be) or
+    // "pocket" (Pocket, hosted in tuck-win; a standalone pocket.exe that
+    // already runs is used instead). Only with "pocket" is Pocket made, so
+    // its hotkey is taken only then.
     property string startButton: "palette"
     // Process names (regular expressions, case-insensitive) never stashed.
     property var    exclude:     ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
@@ -69,7 +72,7 @@ QtObject {
         motion:      "bool",
         hideTaskbar: "bool",
         rail:        "bool",
-        startButton: ["palette", "start"]
+        startButton: ["palette", "start", "pocket"]
     })
     // A value for `key` from outside, or undefined if it isn't one.
     function _valid(key, v) {
@@ -138,6 +141,11 @@ QtObject {
 
     onEnabledChanged: _tray()
     onCountChanged: _tray()
+    // Pocket lives while the Start button is its (PocketHosting.h), and
+    // follows the motion switch.
+    onStartButtonChanged: _hostPocket()
+    onMotionChanged: _hostPocket()
+    function _hostPocket() { Backend.hostPocket(startButton === "pocket", motion) }
     function _tray() { Backend.setTrayState(enabled, count) }
     function _dbg() {
         if (Backend.debug) console.log("[stash] " + Array.prototype.slice.call(arguments).join(" "))
@@ -213,6 +221,15 @@ QtObject {
             Backend.apply([op])
             Backend.focus(hwnd)
         })
+        return "ok"
+    }
+    // Pocket's "Switch to" on a window: a stash comes out as a click on it in
+    // the rail brings it (present); any other window is only focused, as
+    // Pocket would do on its own, so switching never moves or resizes it.
+    function stage(hwnd) {
+        var a = _hwndArg(hwnd)
+        if (enabled && records[a]) return present(a)
+        Backend.focus(a)
         return "ok"
     }
     function restoreAll() {
@@ -1042,6 +1059,7 @@ QtObject {
         function onDropped(d) { root.dropped(d) }
         function onHotkey(n) { root.command(n, []) }
         function onCommand(n, args) { root.command(n, args) }
+        function onStageWindow(h) { root.stage(h) }
         function onSwap(h) { if (root.enabled && root.records[h]) root._query(function(st) { root._swap(st, h) }) }
         function onForeground(h) {
             if (root.enabled && !root.records[h] && root._ptr.where !== "on") root._focusT.restart()

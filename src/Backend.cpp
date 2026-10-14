@@ -117,6 +117,7 @@ Backend::~Backend()
     suppressTaskbar(false);
     m_hooks.stop();
     m_bars.reset();
+    m_pocket.setWanted(false, false);   // its windows go while the app is still whole
     qApp->removeNativeEventFilter(this);
     // The menu is a widget, so it has no QObject parent: it goes after the icon.
     if (m_tray) {
@@ -333,6 +334,10 @@ bool openLink(const wchar_t *uri)
 // own.
 void Backend::openShell(const QString &what)
 {
+    if (what == "pocket") {
+        m_pocket.toggle();
+        return;
+    }
     if (what == "palette" && openLink(L"x-cmdpal:")) return;
     if (what == "start" || what == "palette") {
         if (HWND tray = Windows::explorerTray()) PostMessageW(tray, WM_SYSCOMMAND, SC_TASKLIST, 0);

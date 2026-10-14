@@ -9,6 +9,11 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Qml Quick)
 qt_standard_project_setup(REQUIRES 6.5)
 qt_policy(SET QTP0004 NEW)
 
+# Pocket (a git submodule): under add_subdirectory it builds its library
+# only, with its QML module `Pocket`. Linking `pocket` brings the module's
+# static plugin along. See src/PocketHosting.h.
+add_subdirectory(pocket)
+
 qt_add_executable(tuck-win WIN32
     src/main.cpp
     src/Backend.h src/Backend.cpp
@@ -23,6 +28,7 @@ qt_add_executable(tuck-win WIN32
     src/Brightness.h src/Brightness.cpp
     src/AppIcons.h src/AppIcons.cpp
     src/Tray.h src/Tray.cpp
+    src/PocketHosting.h src/PocketHosting.cpp
     src/tuck-win.manifest
 )
 
@@ -49,5 +55,5 @@ qt_add_qml_module(tuck-win
 
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(tuck-win PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick pocket
     user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp)
