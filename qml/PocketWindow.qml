@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Window
 
-// Pocket's window: the search box on top, the start page (empty box) or the
-// search view (results and a fixed preview pane) in the middle, key hints at
-// the bottom. One fixed size; nothing in it changes size while it is open,
+// Pocket's window: key hints on top, the start page (empty box) or the
+// search view (results and a fixed preview pane) in the middle, the search
+// box at the bottom, right under the pinned tiles. One fixed size; nothing in it changes size while it is open,
 // and moving the selection never changes the layout (SPEC "Layout rule").
 // On the native surface (Surface.cpp) like wintuck's panels.
 // Glyphs are Segoe Fluent Icons code points.
@@ -36,6 +36,10 @@ Window {
     property int powerCurrent: 0
     property point powerAt              // the power button's bottom right, window px
     readonly property bool confirming: !!pocket.confirming.title
+    // A folder selected while browsing: Tab goes into it, Shift+Tab is
+    // for its actions.
+    readonly property bool onBrowsedFolder: searching && pocket.browsing && current >= 0
+                                            && pocket.results.get(current).kind === "folder"
 
     property int current: -1             // the selected result
     property bool wasActive: false       // since this open: a focus loss before that is the open itself
@@ -219,6 +223,15 @@ Window {
             return
         }
 
+        // Shift+Tab: the actions, wherever the selection is. (Tab on a folder
+        // while browsing goes into it instead; Right at the end of the text
+        // opens them too.)
+        if (k === Qt.Key_Backtab) {
+            openActions()
+            e.accepted = true
+            return
+        }
+
         if (searching) {
             if (k === Qt.Key_Down) { var n = pocket.results.next(current); if (n >= 0) selectResult(n); e.accepted = true; return }
             if (k === Qt.Key_Up) { var p = pocket.results.prev(current); if (p >= 0) selectResult(p); e.accepted = true; return }
@@ -280,10 +293,10 @@ Window {
         color: win.pocket.transparency ? "#01000000" : Theme.solid
     }
 
-    // ── Search box ───────────────────────────────────────────────────
+    // ── Search box, at the bottom ────────────────────────────────────
     Item {
         id: header
-        anchors { left: parent.left; right: parent.right; top: parent.top }
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: win.px(56)
 
         Text {
@@ -341,7 +354,7 @@ Window {
         }
 
         Rectangle {
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            anchors { left: parent.left; right: parent.right; top: parent.top }
             height: Math.max(1, win.px(1))
             color: Theme.divider
         }
@@ -350,7 +363,7 @@ Window {
     // ── Body ─────────────────────────────────────────────────────────
     Item {
         id: body
-        anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: footer.top }
+        anchors { left: parent.left; right: parent.right; top: footer.bottom; bottom: header.top }
 
         StartPage {
             id: start
@@ -522,11 +535,11 @@ Window {
     // ── Key hints ────────────────────────────────────────────────────
     Item {
         id: footer
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { left: parent.left; right: parent.right; top: parent.top }
         height: win.px(34)
 
         Rectangle {
-            anchors { left: parent.left; right: parent.right; top: parent.top }
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: Math.max(1, win.px(1))
             color: Theme.divider
         }
@@ -544,7 +557,8 @@ Window {
             spacing: win.px(16)
             Hint { key: "↑↓"; does: "move" }
             Hint { key: "Enter"; does: win.actionsOpen ? "run" : "open" }
-            Hint { key: "Tab"; does: win.actionsOpen ? "back" : "actions" }
+            Hint { key: "Tab"; does: win.actionsOpen ? "back" : win.onBrowsedFolder ? "into folder" : "actions" }
+            Hint { visible: win.onBrowsedFolder && !win.actionsOpen; key: "Shift+Tab"; does: "actions" }
             Hint { visible: win.searching && !win.actionsOpen; key: "\\"; does: "after a folder browses it" }
         }
         Hint {

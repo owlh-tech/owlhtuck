@@ -47,7 +47,8 @@ while you keep typing elsewhere); it then closes only by command.
 | Up / Down | move; on the start page's grid, by row |
 | Left / Right | on the grid, by tile; Right at the end of the text opens the actions |
 | Enter | the default action |
-| Tab | the actions; on a folder, go into it |
+| Tab | the actions; on a folder while browsing, go into it |
+| Shift+Tab | the actions, always (also on a folder while browsing) |
 | `\` | on a selected folder, browse it |
 | Backspace after `\` | up one folder |
 | Esc | leave the actions, else clear the box, else close |

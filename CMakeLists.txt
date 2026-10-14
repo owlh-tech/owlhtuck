@@ -209,3 +209,10 @@ target_link_libraries(preview-spike PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick d3d11 d
     user32 gdi32 dwmapi ole32 shell32 shlwapi uuid)
 
 endif() # PROJECT_IS_TOP_LEVEL
+
+if(PROJECT_IS_TOP_LEVEL)
+# tests: start page keys (the real QML module, with a stand-in for Pocket)
+qt_add_executable(pocket-startpage-tests tests/tst_startpage.cpp)
+target_link_libraries(pocket-startpage-tests PRIVATE pocket Qt6::Test Qt6::Quick)
+add_test(NAME startpage COMMAND pocket-startpage-tests)
+endif()

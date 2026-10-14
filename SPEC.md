@@ -125,30 +125,29 @@ layout change is between the start page (empty box) and the search view
 
 ```
 +----------------------------------------------------------------+
-| (search icon)  search box                     Ctrl Shift Space |
+| key hints: Up/Down move  Enter open  Tab actions  Esc clear    |
 +----------------------------------------------------------------+
 |                                                                |
 |   start page   OR   results list   |   preview pane (fixed)    |
 |                                                                |
 +----------------------------------------------------------------+
-| key hints: Up/Down move  Enter open  Tab actions  Esc clear    |
+| (search icon)  search box                     Ctrl Shift Space |
 +----------------------------------------------------------------+
 ```
+
+The search box sits at the bottom, with the pinned tiles right above it, so
+the hand starts where the most-used things are.
 
 ## Start page
 
 Shown when the search box is empty. The search box still has focus, so typing
-switches to search. Arrow keys move through the page like a menu, and Enter
-opens the selected item.
+switches to search. Arrow keys move through the page like a menu, in the order
+things sit on screen (Recent, then All apps, then the pinned grid by row), and
+Enter opens the selected item. It opens on the first pinned tile.
 
 From top to bottom:
 
-1. **Pinned.** A grid of tiles (icon + name), about 8 per row at full width,
-   with an "All apps ›" button on the section header that opens an
-   alphabetical list of every app. Any item can be pinned: apps, folders,
-   files, URLs, Settings pages and system commands. Order is the user's own
-   (drag to reorder, or Move left / Move right in the actions).
-2. **Two columns:**
+1. **Two columns:**
    - **Left: "This PC", a profile card.**
      - The Windows account picture, large and round.
      - The display name.
@@ -163,6 +162,11 @@ From top to bottom:
        Lock, Sleep, Restart, Shut down, Sign out.
    - **Right: "Recent".** Five rows, each with only the name and when it was
      opened ("2 min ago", "yesterday", "Mon").
+2. **Pinned**, right above the search box. A grid of tiles (icon + name),
+   about 8 per row at full width, with an "All apps ›" button on the section header that opens an
+   alphabetical list of every app. Any item can be pinned: apps, folders,
+   files, URLs, Settings pages and system commands. Order is the user's own
+   (drag to reorder, or Move left / Move right in the actions).
 
 The start page has no preview pane. It was tuned in the mockup to feel calm:
 no tags or paths on rows, no stats bars outside the card, generous spacing.
@@ -271,7 +275,7 @@ while searching** (see Layout rule). It follows the selection.
 | Image | The image, fitted. Name, folder, dimensions, size. |
 | Text and code | The first part of the file in a monospace face. Name, folder, size, modified. |
 | Markdown | Rendered (`QTextDocument::setMarkdown` is enough). |
-| Folder | Its contents as a short list, item count. "Tab or \ goes into it." |
+| Folder | Its contents as a short list, item count. "Tab or \ goes into it" while browsing, "\ goes into it" otherwise. |
 | Other files | The file's registered Windows preview handler (`IPreviewHandler`), the same ones Explorer's preview pane uses: Office documents, PDFs and so on. If there is none, the shell's large thumbnail (`IShellItemImageFactory`) and details. |
 | Open window | A live thumbnail of the window (`DwmRegisterThumbnail`), app name. |
 | App | Large icon, name, how often and when it was last opened. |
@@ -297,9 +301,10 @@ Two technical risks to prototype early:
 
 ## Actions
 
-**Tab** (or Right arrow at the end of the text) on any item opens its action
-list in place of the results. Up and Down move, Enter runs, and Esc, Tab or
-Left goes back.
+**Tab** (or **Shift+Tab**, or Right arrow at the end of the text) on any item
+opens its action list in place of the results. While browsing a folder, Tab on
+a folder goes into it instead, so Shift+Tab (or Right) is the way to its
+actions there. Up and Down move, Enter runs, and Esc, Tab or Left goes back.
 
 | Item | Actions |
 | --- | --- |
@@ -324,6 +329,7 @@ The default action (what Enter does without Tab) is always the first one.
 | Left / Right | On the start page's grid, move by tile. In the box, move the cursor. |
 | Enter | Run the default action |
 | Tab | Actions; on a folder while browsing, go into it |
+| Shift+Tab | Actions, always (also on a folder while browsing) |
 | `\` | On a selected folder, browse it |
 | Backspace after `\` | Up one folder |
 | Esc | Leave the actions, else clear the box, else close |

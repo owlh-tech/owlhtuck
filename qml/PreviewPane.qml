@@ -203,7 +203,7 @@ Item {
             Meta {
                 textFormat: Text.PlainText
                 visible: pane.type === "folder"
-                text: "Tab or \\ goes into it"
+                text: pane.pocket.browsing ? "Tab or \\ goes into it" : "\\ goes into it"
             }
         }
     }
