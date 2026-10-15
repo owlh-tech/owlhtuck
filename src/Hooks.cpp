@@ -401,7 +401,7 @@ void Hooks::dragTick()
     if (!GetCursorPos(&p)) return;
     ++D.ticks;
     D.maxd = std::max(D.maxd, int(std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y)));
-    // A resize lands nowhere: no ghost, no hairline flash, no arming.
+    // A resize lands nowhere: no hairline flash, no arming.
     if (D.sized) { D.prev = p; return; }
     unclip();
     auto [cx, cy] = dragCentre(p);
