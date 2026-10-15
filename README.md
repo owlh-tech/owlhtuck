@@ -58,9 +58,9 @@ are named in the log.
 
 Drag a window by its title bar into a gutter to stash it. Dragging a stash
 over the stage takes it out only if you pause there (hold to commit); the
-hairline flashes when it arms, and the ghost outline shows where it will
-land. A window taken out of the stash fills the stage; restore all and
-switching the mode off put windows back where they were.
+hairline flashes when it arms. A window taken out of the stash fills the
+stage; restore all and switching the mode off put windows back where they
+were.
 
 Filling is not maximizing: Windows 11 squares a maximized window's corners,
 so while the mode is on a window that fills the stage is a normal window
@@ -162,4 +162,4 @@ Pocket behind the Start button. `qml/` is the other half, ported from tuck:
 `StashGeometry.js` (copied), `StashModel.qml` (the pose machine,
 unchanged), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
-hairline, gutter tint and spines; `Ghost`).
+hairline, gutter tint and spines).

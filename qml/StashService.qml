@@ -127,7 +127,6 @@ QtObject {
     property string dragZone: ""
     property string dragAddr: ""
     property bool   dragArmed: false  // held still over the stage
-    property var    ghost: null       // { x, y, w, h, monitor, mx, my } or null
     property int    crossings: 0      // bumped when a drop would change sides; the hairline flashes
 
     // Where the pointer is: { addr, where: on|stage|edge }.
@@ -436,7 +435,7 @@ QtObject {
         hairLeft = 0; hairRight = 0
         _applyGutters()
         _applyTopBar()
-        dragging = false; ghost = null
+        dragging = false
         spines = []
         _pushTracking()
         Backend.suppressSnap(false)
@@ -687,7 +686,7 @@ QtObject {
     // if it was maximized before or `fill` asks for it and it can be
     // resized. On the primary's stage with the mode on that is a fill (`r`
     // its size before); anywhere else a real maximize (`max`), with `r` as
-    // its restored rect. The ghost of an armed drag shows the same answer.
+    // its restored rect.
     function _wayBack(rec, c, drop, fill) {
         var z = (drop && Geo.zoneAt(zones, drop.x, drop.y)) || zones[rec.monitor] || zones[primaryId]
         var pre = rec.pre || {}, r = pre.rect || rec.rest
@@ -985,7 +984,7 @@ QtObject {
     // ── Drag stream ───────────────────────────────────────────────
     function _onIdle() {
         var was = dragging
-        dragging = false; dragZone = ""; dragArmed = false; ghost = null
+        dragging = false; dragZone = ""; dragArmed = false
         if (was && enabled) Backend.resetPointer()
     }
 
@@ -999,38 +998,13 @@ QtObject {
         var stashy = function(z) { return z === "left" || z === "right" }
         var rec = records[dragAddr]
         // A stash dragged over the stage goes back unless it is held there,
-        // so for it the hairline pulses once on ARMING, and the ghost shows
-        // where it will really land: its stash spot, or once armed its place
-        // on the stage.
+        // so for it the hairline pulses once on ARMING.
         if (rec && zone === "focus") {
             if (dragArmed && !wasArmed) crossings++
-            ghost = dragArmed ? _outGhost(rec, x, y) : _ghostAt(dragAddr, rec.side, hcx, hcy)
             return
         }
         if (!rec && prev !== "" && prev !== zone && stashy(prev) !== stashy(zone) && zone !== "none" && prev !== "none")
             crossings++
-        ghost = stashy(zone) ? _ghostAt(dragAddr, zone, hcx, hcy) : null
-    }
-
-    // Where an armed stash goes if let go at x, y (see _unstash: it fills).
-    function _outGhost(rec, x, y) {
-        var w = _wayBack(rec, _st ? _st.byAddr[rec.addr] : null, { x: x, y: y }, true)
-        if (!w.z) return null
-        var r = w.fill ? _fillRect() : w.max ? _stage(w.z) : w.r
-        return { x: r.x, y: r.y, w: r.w, h: r.h, monitor: w.z.id, mx: w.z.mx, my: w.z.my }
-    }
-
-    // Where a dragged window would rest in `side` with its centre at cx/cy.
-    function _ghostAt(a, side, cx, cy) {
-        var z = Geo.zoneAt(zones, cx, cy)
-        if (!z) return null
-        // The window as of the last snapshot (none is taken while dragging).
-        var c = _st ? _st.byAddr[a] : null, rec = records[a]
-        var size = !c ? Geo.organicSize(z, compact, a, "", null, sizeMemory, px(minHeight))
-                 : rec && rec.side === side ? c.size
-                 : _arrivalSize(z, a, c, rec ? rec.pre.rect : _preRect(a, c))
-        return { x: Geo.restX(z, compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
-                 w: size[0], h: size[1], monitor: z.id, mx: z.mx, my: z.my }
     }
 
     // ── Backend events ────────────────────────────────────────────
@@ -1127,14 +1101,11 @@ QtObject {
     // ── The channel to Windows ────────────────────────────────────
     // A snapshot is synchronous and cheap (one EnumWindows), so every handler
     // takes a fresh one and runs to the end; there is no queue to keep in order.
-    property var _st: null            // the last snapshot, for the drag ghost
-
     function _query(cb) {
         var raw = Backend.snapshot()
         var by = {}
         for (var i = 0; i < raw.clients.length; i++) by[raw.clients[i].addr] = raw.clients[i]
         var st = { clients: raw.clients, byAddr: by, monitors: raw.monitors, active: raw.active }
-        _st = st
         if (enabled) {
             // Zones follow the work area, which can move without an event
             // reaching us first (a taskbar resized, an app's AppBar).
