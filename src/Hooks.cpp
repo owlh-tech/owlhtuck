@@ -329,7 +329,10 @@ void Hooks::pointerTick()
 // window says is where it was grabbed (its own hit test: apps that draw
 // their own frame have resize bands of their own depth), reported as
 // `resized`, never as a drop. Without an answer, an edge band (the invisible
-// resize frame, or just inside the visible edge) stands in. The size can't
+// resize frame, or just inside the visible edge) stands in. Alt+drag tools
+// (AltSnap) take the press before our hook sees it and resize with the right
+// button from anywhere in the window, so a move loop that starts with no
+// press of ours and the right button down is a resize. The size can't
 // decide it: Windows Snap (if edge snapping is on) resizes a moved window
 // just before the move ends.
 // The window's rect at the start comes along, since by the time it is dropped
@@ -361,6 +364,7 @@ void Hooks::dragBegin(HWND h)
     D.max0 = IsZoomed(h);
     DWORD_PTR hit = 0;
     if (D.max0) D.sized = false;
+    else if (!m_btn && down(VK_RBUTTON)) D.sized = true;
     else if (m_btn && SendMessageTimeoutW(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y), SMTO_ABORTIFHUNG, 50, &hit))
         D.sized = (LONG(hit) >= HTLEFT && LONG(hit) <= HTBOTTOMRIGHT) || LONG(hit) == HTSIZE;
     else {
