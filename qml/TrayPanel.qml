@@ -25,7 +25,7 @@ Window {
     }
     function close() {
         open = false
-        tip.addr = ""
+        hoverTip.addr = ""
     }
 
     // The primary monitor's work area: the flyout stays inside it.
@@ -118,13 +118,13 @@ Window {
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onContainsMouseChanged: {
-                        if (containsMouse) tip.show(slot.key, slot.tip, slot)
-                        else if (tip.addr === slot.key) tip.addr = ""
+                        if (containsMouse) hoverTip.show(slot.key, slot.tip, slot)
+                        else if (hoverTip.addr === slot.key) hoverTip.addr = ""
                     }
                     // A left click waits out the double-click time before the
                     // flyout closes, so a double click reaches the app whole.
                     onClicked: (m) => {
-                        tip.addr = ""
+                        hoverTip.addr = ""
                         if (m.button === Qt.RightButton) { win.close(); Tray.click(slot.key, "right") }
                         else { Tray.click(slot.key, "left"); closeSoon.restart() }
                     }
@@ -143,17 +143,17 @@ Window {
     // The app's tooltip, under its icon after a short rest, as the taskbar's
     // would be above it.
     Window {
-        id: tip
+        id: hoverTip
         property string addr: ""
         property string text: ""
         property real cx: 0
         property real top: 0
         function show(addr, text, item) {
-            if (!text) { tip.addr = ""; return }
+            if (!text) { hoverTip.addr = ""; return }
             var p = item.mapToGlobal(item.width / 2, item.height)
-            tip.cx = p.x; tip.top = p.y + win.px(6)
-            tip.text = text
-            tip.addr = addr
+            hoverTip.cx = p.x; hoverTip.top = p.y + win.px(6)
+            hoverTip.text = text
+            hoverTip.addr = addr
         }
         flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
         color: "transparent"
@@ -165,7 +165,7 @@ Window {
             return Math.max(left, Math.min(right - width, Math.round(cx - width / 2)))
         }
         y: top
-        Component.onCompleted: Backend.initOverlay(tip, false)
+        Component.onCompleted: Backend.initOverlay(hoverTip, false)
         onAddrChanged: { rest.done = false; if (addr) rest.restart(); else rest.stop() }
 
         Timer { id: rest; property bool done: false; interval: 500; onTriggered: done = true }
@@ -180,7 +180,7 @@ Window {
             id: label
             anchors.centerIn: parent
             width: Math.min(implicitWidth, win.px(320))
-            text: tip.text
+            text: hoverTip.text
             wrapMode: Text.Wrap
             font.family: Theme.fontSans
             font.pixelSize: win.px(12)
