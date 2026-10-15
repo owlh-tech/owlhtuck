@@ -28,7 +28,9 @@ Settings::Settings(const QString &path, QObject *parent) : QObject(parent), m_pa
     });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_settle.start(); });
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
-        if (QFile::exists(m_path) && !m_watcher.files().contains(m_path)) m_settle.start();
+        bool appeared = QFile::exists(m_path) && !m_watcher.files().contains(m_path);
+        watch();
+        if (appeared) m_settle.start();
     });
     load();
     watch();
@@ -45,11 +47,17 @@ void Settings::load()
 }
 
 // The file itself, and its folder so a file that appears (or is replaced by
-// a rename) is noticed too.
+// a rename) is noticed too. While the folder does not exist yet, the nearest
+// one above it that does stands in, until the folder appears.
 void Settings::watch()
 {
     QString dir = QFileInfo(m_path).absolutePath();
-    if (QFileInfo::exists(dir) && !m_watcher.directories().contains(dir)) m_watcher.addPath(dir);
+    QString near = dir;
+    while (!QFileInfo::exists(near) && QFileInfo(near).absolutePath() != near)
+        near = QFileInfo(near).absolutePath();
+    for (const QString &d : m_watcher.directories())
+        if (d != near) m_watcher.removePath(d);
+    if (QFileInfo::exists(near) && !m_watcher.directories().contains(near)) m_watcher.addPath(near);
     if (QFile::exists(m_path) && !m_watcher.files().contains(m_path)) m_watcher.addPath(m_path);
 }
 

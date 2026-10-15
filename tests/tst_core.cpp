@@ -2,6 +2,7 @@
 #include "core/Hotkey.h"
 #include "core/Settings.h"
 
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -168,6 +169,20 @@ private slots:
         s.setValue(QStringLiteral("autostart"), true);
         QCOMPARE(spy.count(), 1);
         QVERIFY(s.autostart());
+    }
+    void noticesFileInFolderMadeLater()
+    {
+        QString dir = m_dir.filePath(QStringLiteral("later/pocket"));
+        Settings s(dir + QStringLiteral("/settings.json"));
+        QSignalSpy spy(&s, &Settings::changed);
+        QVERIFY(QDir().mkpath(dir));
+        QTest::qWait(300);
+        QFile f(dir + QStringLiteral("/settings.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"hotkey":"alt+space"})");
+        f.close();
+        QTRY_COMPARE_WITH_TIMEOUT(s.hotkey(), QStringLiteral("alt+space"), 3000);
+        QVERIFY(spy.count() >= 1);
     }
     void setValueCreatesFolderAndFile()
     {
