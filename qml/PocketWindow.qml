@@ -309,30 +309,47 @@ Window {
     }
 
     // ── Search box, at the bottom ────────────────────────────────────
-    Item {
+    // As in Start: a band a shade darker than the body, holding a pill.
+    Rectangle {
         id: header
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: win.px(56)
+        color: Theme.searchBand
+        bottomLeftRadius: win.pocket.transparency ? 0 : win.px(Theme.radiusSurface)
+        bottomRightRadius: bottomLeftRadius
+
+        Rectangle {
+            id: pill
+            anchors {
+                left: parent.left; right: parent.right; leftMargin: win.px(16); rightMargin: win.px(16)
+                verticalCenter: parent.verticalCenter
+            }
+            height: win.px(32)
+            radius: height / 2
+            color: Theme.searchFill
+            border.width: Math.max(1, win.px(1))
+            border.color: Theme.searchBorder
+        }
 
         Text {
             textFormat: Text.PlainText
             id: searchGlyph
-            anchors { left: parent.left; leftMargin: win.px(18); verticalCenter: parent.verticalCenter }
+            anchors { left: pill.left; leftMargin: win.px(14); verticalCenter: pill.verticalCenter }
             text: ""
             font.family: Theme.fontIcons
-            font.pixelSize: win.px(16)
-            color: Theme.textSecond
+            font.pixelSize: win.px(14)
+            color: win.pocket.accent
         }
 
         TextInput {
             id: input
             anchors {
-                left: searchGlyph.right; leftMargin: win.px(12)
-                right: hotkeyCap.visible ? hotkeyCap.left : parent.right; rightMargin: win.px(16)
-                verticalCenter: parent.verticalCenter
+                left: searchGlyph.right; leftMargin: win.px(10)
+                right: pill.right; rightMargin: win.px(14)
+                verticalCenter: pill.verticalCenter
             }
-            font.family: Theme.fontDisplay
-            font.pixelSize: win.px(20)
+            font.family: Theme.fontText
+            font.pixelSize: win.px(14)
             color: Theme.text
             selectionColor: win.pocket.accent
             selectedTextColor: "#000000"
@@ -358,20 +375,6 @@ Window {
                 color: Theme.textThird
                 elide: Text.ElideRight
             }
-        }
-
-        KeyCap {
-            id: hotkeyCap
-            px: win.px
-            anchors { right: parent.right; rightMargin: win.px(16); verticalCenter: parent.verticalCenter }
-            text: win.pocket.hotkeyText
-            visible: text.length > 0
-        }
-
-        Rectangle {
-            anchors { left: parent.left; right: parent.right; top: parent.top }
-            height: Math.max(1, win.px(1))
-            color: Theme.divider
         }
     }
 

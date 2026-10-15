@@ -13,6 +13,10 @@ QtObject {
     readonly property color divider:       Qt.rgba(1, 1, 1, 0.0837)
     readonly property color border:        Qt.rgba(1, 1, 1, 0.16)
     readonly property color card:          Qt.rgba(1, 1, 1, 0.04)
+    // Start's search: a band darker than the body, a pill barely lifted.
+    readonly property color searchBand:    Qt.rgba(0, 0, 0, 0.12)
+    readonly property color searchFill:    Qt.rgba(1, 1, 1, 0.005)
+    readonly property color searchBorder:  Qt.rgba(1, 1, 1, 0.065)
     // The native surface's solid layer (Surface.cpp's kSolid). With
     // transparency effects off the window paints it itself: text drawn on
     // clear pixels gets thin grey edges, on opaque ones ClearType.
