@@ -35,7 +35,7 @@ Window {
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
     visible: open && service.enabled
-    width: px(320)
+    width: px(348)
     height: col.implicitHeight + px(32)
     x: Math.max(work ? work.x : 0, anchorRight - width)
     y: anchorBottom + px(Theme.railGap)
@@ -63,6 +63,19 @@ Window {
         var lead = (d1.getDay() - first + 7) % 7
         var out = []
         for (var i = 0; i < 42; i++) out.push(new Date(d1.getFullYear(), d1.getMonth(), 1 - lead + i))
+        return out
+    }
+
+    // ISO 8601 week numbers, one per row: the week its Thursday falls in
+    // (a row starting on Sunday spans two ISO weeks; Thursday picks one).
+    readonly property var weeks: {
+        var thu = (4 - Qt.locale().firstDayOfWeek + 7) % 7
+        var out = []
+        for (var r = 0; r < 6; r++) {
+            var d = days[r * 7 + thu]
+            var jan4 = new Date(d.getFullYear(), 0, 4)
+            out.push(1 + Math.round(((d - jan4) / 86400000 - 3 + (jan4.getDay() + 6) % 7) / 7))
+        }
         return out
     }
 
@@ -109,45 +122,69 @@ Window {
             }
         }
 
-        Grid {
-            id: grid
-            columns: 7
-            readonly property real cell: width / 7
+        Row {
             width: parent.width
 
-            // Weekday initials, in the locale's order.
-            Repeater {
-                model: 7
-                Text {
-                    width: grid.cell; height: win.px(28)
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    text: win.days[index].toLocaleDateString(Qt.locale(), "ddd").slice(0, 2)
-                    font.family: Theme.fontSans
-                    font.pixelSize: win.px(12)
-                    color: Theme.winTextSecond
+            // Week numbers, quieter than the days.
+            Column {
+                id: wkCol
+                width: win.px(28)
+                Item { width: 1; height: win.px(28) }
+                Repeater {
+                    model: win.weeks
+                    Text {
+                        required property var modelData
+                        width: wkCol.width; height: win.px(38)
+                        horizontalAlignment: Text.AlignLeft
+                        verticalAlignment: Text.AlignVCenter
+                        text: modelData
+                        font.family: Theme.fontSans
+                        font.pixelSize: win.px(11)
+                        color: Theme.winTextThird
+                    }
                 }
             }
-            Repeater {
-                model: win.days
-                Item {
-                    required property var modelData
-                    readonly property bool isToday: modelData.toDateString() === win.today.toDateString()
-                    readonly property bool inMonth: modelData.getMonth() === win.shown.getMonth()
-                    width: grid.cell; height: win.px(38)
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: win.px(34); height: width
-                        radius: width / 2
-                        color: isToday ? win.accentLight : "transparent"
-                    }
+
+            Grid {
+                id: grid
+                columns: 7
+                readonly property real cell: width / 7
+                width: parent.width - wkCol.width
+
+                // Weekday initials, in the locale's order.
+                Repeater {
+                    model: 7
                     Text {
-                        anchors.centerIn: parent
-                        text: modelData.getDate()
+                        width: grid.cell; height: win.px(28)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        text: win.days[index].toLocaleDateString(Qt.locale(), "ddd").slice(0, 2)
                         font.family: Theme.fontSans
-                        font.pixelSize: win.px(13)
-                        font.weight: isToday ? Font.DemiBold : Font.Normal
-                        color: isToday ? "#000000" : inMonth ? Theme.winText : Theme.winTextThird
+                        font.pixelSize: win.px(12)
+                        color: Theme.winTextSecond
+                    }
+                }
+                Repeater {
+                    model: win.days
+                    Item {
+                        required property var modelData
+                        readonly property bool isToday: modelData.toDateString() === win.today.toDateString()
+                        readonly property bool inMonth: modelData.getMonth() === win.shown.getMonth()
+                        width: grid.cell; height: win.px(38)
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: win.px(34); height: width
+                            radius: width / 2
+                            color: isToday ? win.accentLight : "transparent"
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData.getDate()
+                            font.family: Theme.fontSans
+                            font.pixelSize: win.px(13)
+                            font.weight: isToday ? Font.DemiBold : Font.Normal
+                            color: isToday ? "#000000" : inMonth ? Theme.winText : Theme.winTextThird
+                        }
                     }
                 }
             }
