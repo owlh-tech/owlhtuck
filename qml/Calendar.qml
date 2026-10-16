@@ -145,11 +145,18 @@ Window {
                 }
             }
 
+            // Divides the week numbers from the days, below the initials.
+            Item {
+                id: wkRule
+                width: 1; height: grid.height
+                Rectangle { y: win.px(28); width: 1; height: parent.height - y; color: Theme.winDivider }
+            }
+
             Grid {
                 id: grid
                 columns: 7
                 readonly property real cell: width / 7
-                width: parent.width - wkCol.width
+                width: parent.width - wkCol.width - wkRule.width
 
                 // Weekday initials, in the locale's order.
                 Repeater {
