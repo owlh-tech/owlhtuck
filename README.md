@@ -21,18 +21,11 @@ pip install aqtinstall
 python -m aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O C:\Qt
 ```
 
-[Pocket](../pocket), a Windows 11 menu, is a git submodule in `pocket/` and
-is built with tuck-win (its library only). After a fresh clone, fetch it
-first:
+[Pocket](pocket), a Windows 11 menu, lives in `pocket/` and is built with
+tuck-win (its library only). On its own it builds with `pocketuild.cmd`
+(add `test` to run its tests), which also makes the standalone `pocket.exe`.
 
-```
-git submodule update --init
-```
-
-(While the submodule's URL is a local path, git also needs
-`-c protocol.file.allow=always` in front of `submodule`.)
-
-Then `build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
+`build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
 `vcvars64`, CMake and Ninja from the Build Tools, and `windeployqt` the first
 time. The result is `build\tuck-win.exe`.
 

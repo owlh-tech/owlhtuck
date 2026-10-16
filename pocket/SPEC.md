@@ -77,7 +77,7 @@ pocket/
 - `pocket` is a static library with a QML module (`qt_add_qml_module`, URI
   `Pocket`). It knows nothing about wintuck.
 - `pocket-app` is the standalone executable: `pocket.exe`.
-- wintuck adds Pocket as a git submodule and calls `add_subdirectory`. The
+- Pocket lives in wintuck's `pocket/` folder; wintuck calls `add_subdirectory`. The
   dependency only goes one way: wintuck knows about Pocket, never the other
   way round.
 
@@ -499,7 +499,7 @@ Build in this order. Each step should run and be usable before the next.
    markdown, folder, details for non-files), then DWM thumbnails, then
    preview handlers (the risky parts, see Preview pane).
 8. **Actions.** Per-kind action lists.
-9. **wintuck hosting.** Submodule, `startButton: "pocket"`, the host
+9. **wintuck hosting.** `add_subdirectory`, `startButton: "pocket"`, the host
    interface, the "already running standalone" check.
 
 ## Later

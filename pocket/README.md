@@ -92,8 +92,8 @@ Recent merges Windows' own recent list with Pocket's history. If Windows'
 
 ## In wintuck
 
-wintuck adds this repo as a submodule and links the `pocket` library;
-`add_subdirectory` builds the library only. With wintuck's setting
+Pocket lives in wintuck's `pocket/` folder, and wintuck links the `pocket`
+library; `add_subdirectory` builds the library only. With wintuck's setting
 `startButton: "pocket"`, the rail's Windows logo opens Pocket in wintuck's
 own process. If a standalone `pocket.exe` is already running, wintuck
 forwards to it instead, so two never run at once.

@@ -9,7 +9,7 @@
 
 class QQmlEngine;
 
-// Pocket (the submodule, a Windows 11 menu) inside tuck-win, behind the
+// Pocket (in pocket/, a Windows 11 menu) inside tuck-win, behind the
 // rail's Start button when `startButton` is "pocket".
 //
 // It exists only while it is wanted: it is made when the setting turns to

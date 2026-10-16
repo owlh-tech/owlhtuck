@@ -9,7 +9,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Qml Quick)
 qt_standard_project_setup(REQUIRES 6.5)
 qt_policy(SET QTP0004 NEW)
 
-# Pocket (a git submodule): under add_subdirectory it builds its library
+# Pocket (in pocket/): under add_subdirectory it builds its library
 # only, with its QML module `Pocket`. Linking `pocket` brings the module's
 # static plugin along. See src/PocketHosting.h.
 add_subdirectory(pocket)
