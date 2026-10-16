@@ -6,7 +6,8 @@ import QtQuick.Window
 // change), Windows 11's materials (the native surface beneath, Segoe UI
 // Variable and Fluent icons, Fluent's quiet hover fills). It takes over what
 // the hidden taskbar held that matters day to day:
-//   left    Start (Command Palette, or Windows' Start: setting `startButton`)
+//   left    Start (Command Palette, Windows' Start or Pocket: setting
+//           `startButton`)
 //   middle  every open window, in the order they opened; a click puts one on
 //           the stage, filling it, whether it was stashed, minimized or behind
 //   right   network, sound and battery (opens the status panel; the wheel

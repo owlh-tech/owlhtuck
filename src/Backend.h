@@ -3,6 +3,7 @@
 #include "AppBar.h"
 #include "Hooks.h"
 #include "Motion.h"
+#include "PocketHosting.h"
 #include "Status.h"
 #include "Store.h"
 #include "Tray.h"
@@ -83,8 +84,12 @@ public:
     Q_INVOKABLE void attachSurface(QObject *window);
     // Open a piece of Windows' own shell: "start", "quick" (Quick Settings),
     // "notifications", "palette" (PowerToys Command Palette, or Start without
-    // it). Works with the taskbar hidden.
+    // it). Works with the taskbar hidden. "pocket" toggles Pocket instead
+    // (PocketHosting.h).
     Q_INVOKABLE void openShell(const QString &what);
+    // Pocket is hosted while `startButton` is "pocket" (PocketHosting.h);
+    // `motion` is passed on to it.
+    Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) { m_pocket.setWanted(on, motion, stashing); }
     // A page of the Settings app ("" for its home, "sound", "bluetooth", ...).
     Q_INVOKABLE void openSettings(const QString &page);
 
@@ -115,6 +120,8 @@ signals:
     // From a second `tuck-win.exe <name> [args]`, or the tray.
     void command(const QString &name, const QStringList &args);
     void anyPress(int x, int y);
+    // Pocket's "Switch to" on a window: StashService puts it on the stage.
+    void stageWindow(const QString &hwnd);
 
 private:
     void post(std::function<void()> fn);
@@ -138,4 +145,10 @@ private:
     bool m_taskbarHidden = false;
     Status m_status;
     Tray m_notifyArea;
+    PocketHosting m_pocket{ {
+        [this](HWND h) { emit stageWindow(Windows::hex(h)); },
+        [this](HWND h, bool left) {
+            emit command(left ? QStringLiteral("left") : QStringLiteral("right"), { Windows::hex(h) });
+        },
+    } };
 };
