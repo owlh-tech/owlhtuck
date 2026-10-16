@@ -3,6 +3,8 @@
 #include "core/Actions.h"
 #include "core/Calc.h"
 #include "core/Currency.h"
+#include "core/Emoji.h"
+#include "core/Favicons.h"
 #include "core/FilePeek.h"
 #include "core/History.h"
 #include "core/Matcher.h"
@@ -13,9 +15,11 @@
 #include "core/RatesFeed.h"
 #include "core/Settings.h"
 #include "core/Units.h"
+#include "core/Url.h"
 #include "ui/ItemModel.h"
 #include "win/AppIcons.h"
 #include "win/Apps.h"
+#include "win/ClipboardHistory.h"
 #include "win/Desktop.h"
 #include "win/DwmThumb.h"
 #include "win/HotkeyWin.h"
@@ -116,6 +120,8 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     , m_appIndex(new Apps(this))
     , m_recentFiles(new RecentFiles(this))
     , m_rates(new RatesFeed(stateDir() + QStringLiteral("/rates.json"), this))
+    , m_favicons(new Favicons(stateDir() + QStringLiteral("/favicons"), this))
+    , m_clips(new ClipboardHistory(stateDir() + QStringLiteral("/clips"), this))
     , m_results(new ItemModel(this))
     , m_pins(new ItemModel(this))
     , m_recent(new ItemModel(this))
@@ -146,6 +152,14 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     connect(m_pinStore, &Pins::changed, this, refreshAll);
     connect(m_history, &History::changed, this, [this] { rebuildStart(); });
     connect(m_rates, &RatesFeed::changed, this, [this] { if (!m_query.isEmpty()) search(m_query, true); });
+    connect(m_favicons, &Favicons::ready, this, refreshAll);
+    connect(m_clips, &ClipboardHistory::changed, this, [this] { if (m_mode == u"clip") search(m_query, true); });
+    connect(m_clips, &ClipboardHistory::activated, this, [](bool ok) {
+        if (!ok) qWarning() << "pocket: the clipboard entry could not be made current";
+    });
+    // Pinned sites from before their icon was fetched.
+    for (const Item &it : m_pinStore->items())
+        if (it.kind == ItemKind::Url) m_favicons->fetch(it.data.value(QStringLiteral("host")).toString());
     m_recentFiles->refresh();      // Apps starts itself
     m_rates->refreshIfStale();
     // The first of each is the slow one (tables, caches): pay for it now
@@ -392,7 +406,9 @@ void Pocket::refreshStats()
 
 void Pocket::rebuildStart()
 {
-    m_pins->setItems(m_pinStore->items());
+    QList<Item> pins = m_pinStore->items();
+    for (Item &it : pins) it = withFavicon(it);
+    m_pins->setItems(pins);
 
     // Recent: Windows' list and Pocket's own history, one row per file,
     // at the later of the two times.
@@ -456,13 +472,14 @@ QList<Item> Pocket::candidates() const
     for (const Item &it : m_windows) take(it);
     for (Item it : m_pinStore->items()) {
         if (it.kind == ItemKind::Folder) it.keywords.append(it.target);
-        take(it);
+        take(withFavicon(it));
     }
     for (const Item &it : m_recentFiles->items()) take(it);
+    // Files, folders and sites opened from Pocket before ("git" finds github.com).
     const auto mine = m_history->recent(200, [](const Item &it) {
-        return it.kind == ItemKind::File || it.kind == ItemKind::Folder;
+        return it.kind == ItemKind::File || it.kind == ItemKind::Folder || it.kind == ItemKind::Url;
     });
-    for (const auto &pair : mine) take(pair.first);
+    for (const auto &pair : mine) take(withFavicon(pair.first));
     for (const Item &it : m_settingsPages) take(it);
     for (const Item &it : m_systemCommands) take(it);
     return out;
@@ -513,6 +530,7 @@ QList<ItemModel::Row> Pocket::rankRows(const QString &query) const
     QList<Item> parsed;
     if (auto c = calcItem(query)) parsed.append(*c);
     else if (auto c = conversionItem(query, m_rates->rates(), m_settings->homeCurrency())) parsed.append(*c);
+    if (auto u = urlItem(query)) parsed.append(withFavicon(*u));
     Item web;
     web.kind = ItemKind::Web;
     web.key = QStringLiteral("web:");
@@ -534,6 +552,54 @@ QList<ItemModel::Row> Pocket::rankRows(const QString &query) const
     return rows;
 }
 
+Item Pocket::withFavicon(Item item) const
+{
+    if (item.kind == ItemKind::Url) item.icon = m_favicons->iconFor(item.data.value(QStringLiteral("host")).toString());
+    return item;
+}
+
+// "e " and a name: the emoji, best first. With no name yet, the ones used
+// most from Pocket come first, then all of them in Unicode's order.
+QList<ItemModel::Row> Pocket::emojiRows(const QString &filter) const
+{
+    QList<ItemModel::Row> rows;
+    const QList<Emoji> &all = emojiList();
+    QSet<QString> shown;
+    if (filter.isEmpty()) {
+        const QDateTime now = QDateTime::currentDateTime();
+        auto used = m_history->recent(40, [](const Item &it) { return it.kind == ItemKind::Emoji; });
+        std::stable_sort(used.begin(), used.end(), [&](const auto &a, const auto &b) {
+            return m_history->frecency(a.first.key, now) > m_history->frecency(b.first.key, now);
+        });
+        for (const auto &pair : used) {
+            rows.append(ItemModel::Row{ pair.first });
+            shown.insert(pair.first.key);
+        }
+    }
+    for (int i : searchEmoji(filter)) {
+        Item it = emojiItem(all[i]);
+        if (!shown.contains(it.key)) rows.append(ItemModel::Row{ it });
+    }
+    return rows;
+}
+
+// ":" and a filter: the clipboard history, newest first, narrowed to the
+// entries whose title matches or whose text contains the filter.
+QList<ItemModel::Row> Pocket::clipRows(const QString &filter)
+{
+    QList<ItemModel::Row> rows;
+    for (const Item &it : m_clips->items()) {
+        if (filter.isEmpty()) {
+            rows.append(ItemModel::Row{ it });
+            continue;
+        }
+        Match m = matchItem(filter, it);
+        if (m.tier > 0 || it.data.value(QStringLiteral("text")).toString().contains(filter, Qt::CaseInsensitive))
+            rows.append(ItemModel::Row{ it, false, false, m.spans });
+    }
+    return rows;
+}
+
 void Pocket::search(const QString &query, bool keep)
 {
     m_query = query;
@@ -541,6 +607,47 @@ void Pocket::search(const QString &query, bool keep)
     if (!keep) hideNativePreviews();
     if (query.trimmed().isEmpty()) {
         applyResults({}, false, {}, keep);
+        return;
+    }
+    // The two explicit commands. Both go by the very first characters, so a
+    // name that merely contains them never switches.
+    if (query.startsWith(QStringLiteral("e "))) {
+        const QList<ItemModel::Row> rows = emojiRows(query.mid(2).trimmed());
+        applyResults(rows, false, {}, keep, QStringLiteral("emoji"),
+                     rows.isEmpty() ? QStringLiteral("No emoji by that name") : QString());
+        return;
+    }
+    if (query.startsWith(u':')) {
+        // Read again on the way in; the rows on show stay until it answers.
+        if (m_mode != u"clip") m_clips->refresh();
+        const QString filter = query.mid(1).trimmed();
+        QString note;
+        QList<ItemModel::Row> rows;
+        switch (m_clips->status()) {
+        case ClipboardHistory::Status::Disabled: {
+            Item it;
+            it.kind = ItemKind::Setting;
+            it.key = QStringLiteral("setting:ms-settings:clipboard");
+            it.title = QStringLiteral("Clipboard history is off");
+            it.subtitle = QStringLiteral("Enter opens Settings, where it can be turned on");
+            it.icon = QStringLiteral("glyph:E77F");
+            it.target = QStringLiteral("ms-settings:clipboard");
+            rows.append(ItemModel::Row{ it });
+            break;
+        }
+        case ClipboardHistory::Status::Denied:
+        case ClipboardHistory::Status::Unavailable:
+            note = QStringLiteral("Windows did not hand over the clipboard history");
+            break;
+        case ClipboardHistory::Status::Unknown:
+            note = QStringLiteral("Reading the clipboard history...");
+            break;
+        case ClipboardHistory::Status::Ok:
+            rows = clipRows(filter);
+            if (rows.isEmpty()) note = filter.isEmpty() ? QStringLiteral("Nothing copied yet") : QStringLiteral("Nothing copied matches");
+            break;
+        }
+        applyResults(rows, false, {}, keep, QStringLiteral("clip"), note);
         return;
     }
     if (!mightBePath(query)) {
@@ -560,12 +667,15 @@ void Pocket::search(const QString &query, bool keep)
     w->setFuture(QtConcurrent::run(browse, query, home()));
 }
 
-void Pocket::applyResults(const QList<ItemModel::Row> &rows, bool browsing, const QStringList &crumbs, bool keep)
+void Pocket::applyResults(const QList<ItemModel::Row> &rows, bool browsing, const QStringList &crumbs, bool keep,
+                          const QString &mode, const QString &note)
 {
     const QString keepKey = keep ? m_previewKey : QString();
     m_results->setRows(rows);
     m_browsing = browsing;
     m_breadcrumb = crumbs;
+    m_mode = mode;
+    m_note = note;
     m_selectIndex = m_results->first();
     if (!keepKey.isEmpty())
         for (int i = 0; i < rows.size(); ++i)
@@ -637,7 +747,7 @@ bool Pocket::copyTopHit()
     if (!it) return false;
     if (it->kind == ItemKind::Calculation || it->kind == ItemKind::Conversion)
         Launcher::copyText(it->data.value(QStringLiteral("text")).toString());
-    else if (it->kind == ItemKind::File || it->kind == ItemKind::Folder)
+    else if (it->kind == ItemKind::File || it->kind == ItemKind::Folder || it->kind == ItemKind::Url)
         Launcher::copyText(it->target);
     else
         return false;
@@ -673,7 +783,9 @@ bool Pocket::runItem(const Item &item, const QString &id)
     if (id == u"open") {
         if (item.kind == ItemKind::App) opened = Launcher::openApp(t);
         else if (item.kind == ItemKind::Setting) opened = Launcher::openUri(t);
+        else if (item.kind == ItemKind::Url) opened = Launcher::openUri(t);
         else opened = Launcher::openPath(t);
+        if (opened && item.kind == ItemKind::Url) m_favicons->fetch(item.data.value(QStringLiteral("host")).toString());
     } else if (id == u"admin") {
         opened = Launcher::openApp(t, true);
     } else if (id == u"location") {
@@ -728,8 +840,22 @@ bool Pocket::runItem(const Item &item, const QString &id)
         return true;
     } else if (id == u"search") {
         return Launcher::openUri(t);
+    } else if (id == u"copyLink") {
+        Launcher::copyText(t);
+        return true;
+    } else if (id == u"copyEmoji") {
+        Launcher::copyText(t);
+        record(item);            // the picker puts the ones used most first
+        return true;
+    } else if (id == u"copyClip") {
+        m_clips->activate(t);
+        return true;
+    } else if (id == u"removeClip") {
+        m_clips->remove(t);      // the list follows once it has gone
+        return false;
     } else if (id == u"pin") {
         m_pinStore->pin(item);
+        if (item.kind == ItemKind::Url) m_favicons->fetch(item.data.value(QStringLiteral("host")).toString());
         return false;
     } else if (id == u"unpin") {
         m_pinStore->unpin(item.key);
@@ -830,6 +956,13 @@ void Pocket::showPreviewFor(const Item &item)
     case ItemKind::Window:
         if (m_thumb) m_thumb->show(hwndOf(item), m_previewRect);
         break;
+    case ItemKind::Clip: {
+        const QString image = item.data.value(QStringLiteral("image")).toString();
+        if (!image.isEmpty()) m_preview.insert(QStringLiteral("url"), QUrl::fromLocalFile(image).toString());
+        m_preview.insert(QStringLiteral("when"), QStringLiteral("Copied %1").arg(
+                             ItemModel::whenText(item.data.value(QStringLiteral("when")).toDateTime())));
+        break;
+    }
     case ItemKind::File:
     case ItemKind::Folder: {
         m_preview.insert(QStringLiteral("folder"), displayPath(QFileInfo(item.target).absolutePath(), home()));

@@ -64,6 +64,11 @@ while you keep typing elsewhere); it then closes only by command.
   are cached for offline use.
 - A path: `C:\`, `~\Doc`, `\\server\share\`. Folders first; Tab or `\` goes
   in, Backspace after `\` goes up.
+- A web address: `github.com`, `https://x.y/z`, `localhost:3000`. Pin it
+  from its actions and it gets the site's icon.
+- `e ` and a name: the emoji picker. Enter copies the emoji.
+- `:` and a filter: Windows' clipboard history (the Win+V list). Enter makes
+  the entry the clipboard's content again.
 
 ## Settings and state
 
@@ -78,7 +83,9 @@ while you keep typing elsewhere); it then closes only by command.
 | `autostart` | `false` | start with Windows |
 
 State lives in `%LOCALAPPDATA%\pocket\`: `pins.json`, `history.json`
-(what was opened, for ranking and Recent), `rates.json` and `pocket.log`.
+(what was opened, for ranking and Recent), `rates.json`, `favicons\` (site
+icons), `clips\` (pictures from the clipboard history, while they are in
+it) and `pocket.log`.
 
 Recent merges Windows' own recent list with Pocket's history. If Windows'
 "Show recently opened items" is off, only what you open through Pocket shows.

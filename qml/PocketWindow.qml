@@ -25,6 +25,8 @@ Window {
     }
 
     readonly property bool searching: input.text.length > 0
+    // "emoji" ("e " in the box) or "clip" (":"), else "".
+    readonly property string mode: searching ? pocket.mode : ""
     property bool allApps: false         // the start page's All apps list
     property bool actionsOpen: false
     property var actionList: []
@@ -247,6 +249,23 @@ Window {
             return
         }
 
+        // The emoji grid: the arrows move by cell and by row.
+        if (mode === "emoji") {
+            var last = pocket.results.count - 1
+            var to = -1
+            if (k === Qt.Key_Right) to = Math.min(current + 1, last)
+            else if (k === Qt.Key_Left) to = Math.max(current - 1, 0)
+            else if (k === Qt.Key_Down) to = current + emojiView.columns <= last ? current + emojiView.columns : current
+            else if (k === Qt.Key_Up) to = current - emojiView.columns >= 0 ? current - emojiView.columns : current
+            else if (k === Qt.Key_Tab) { openActions(); e.accepted = true; return }
+            if (to >= 0 || k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Up || k === Qt.Key_Down) {
+                if (to >= 0 && to !== current) selectResult(to)
+                e.accepted = true
+                return
+            }
+            return
+        }
+
         if (searching) {
             if (k === Qt.Key_Down) { var n = pocket.results.next(current); if (n >= 0) selectResult(n); e.accepted = true; return }
             if (k === Qt.Key_Up) { var p = pocket.results.prev(current); if (p >= 0) selectResult(p); e.accepted = true; return }
@@ -418,9 +437,32 @@ Window {
             onActivated: (i) => win.runAction(i)
         }
 
+        EmojiGrid {
+            id: emojiView
+            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: preview.left }
+            visible: win.mode === "emoji" && !win.actionsOpen
+            pocket: win.pocket
+            px: win.px
+            current: win.current
+            onActivated: (i) => { win.selectResult(i); win.pocket.run("results", i, "") }
+        }
+
+        // Why there is nothing to show (no emoji by that name, nothing copied).
+        Text {
+            textFormat: Text.PlainText
+            anchors { left: parent.left; right: preview.left; top: parent.top; topMargin: win.px(48); margins: win.px(24) }
+            visible: win.searching && !win.actionsOpen && win.pocket.results.count === 0 && text.length > 0
+            text: win.pocket.note
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            font.family: Theme.fontText
+            font.pixelSize: win.px(13)
+            color: Theme.textThird
+        }
+
         ResultsView {
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: preview.left }
-            visible: win.searching && !win.actionsOpen
+            visible: win.searching && win.mode !== "emoji" && !win.actionsOpen
             pocket: win.pocket
             px: win.px
             iconSize: win.iconSize
@@ -573,13 +615,22 @@ Window {
         Row {
             anchors { left: parent.left; leftMargin: win.px(16); verticalCenter: parent.verticalCenter }
             spacing: win.px(16)
-            Hint { key: "↑↓"; does: "move" }
-            Hint { key: "Enter"; does: win.actionsOpen ? "run" : "open" }
+            Hint { key: win.mode === "emoji" && !win.actionsOpen ? "←→↑↓" : "↑↓"; does: "move" }
+            Hint { key: "Enter"; does: win.actionsOpen ? "run" : win.mode !== "" ? "copy" : "open" }
             Hint { key: "Tab"; does: win.actionsOpen ? "back" : win.onBrowsedFolder ? "into folder" : "actions" }
             Hint { visible: win.onBrowsedFolder && !win.actionsOpen; key: "Shift+Tab"; does: "actions" }
-            Hint { visible: win.searching && !win.actionsOpen; key: "\\"; does: "after a folder browses it" }
+            Hint { visible: win.searching && win.mode === "" && !win.actionsOpen; key: "\\"; does: "after a folder browses it" }
+        }
+        // The two explicit commands, where they can be learned.
+        Row {
+            anchors { right: escHint.left; rightMargin: win.px(16); verticalCenter: parent.verticalCenter }
+            visible: !win.searching && !win.actionsOpen
+            spacing: win.px(16)
+            Hint { key: "e"; does: "and a space: emoji" }
+            Hint { key: ":"; does: "clipboard history" }
         }
         Hint {
+            id: escHint
             anchors { right: parent.right; rightMargin: win.px(16); verticalCenter: parent.verticalCenter }
             key: "Esc"
             does: win.actionsOpen || win.allApps ? "back" : win.searching ? "clear" : "close"

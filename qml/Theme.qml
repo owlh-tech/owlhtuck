@@ -29,6 +29,7 @@ QtObject {
     readonly property string fontDisplay:  "Segoe UI Variable Display"
     readonly property string fontIcons:    "Segoe Fluent Icons"
     readonly property string fontMono:     "Cascadia Mono"
+    readonly property string fontEmoji:    "Segoe UI Emoji"
 
     // The window, logical px.
     readonly property int windowWidth:     880

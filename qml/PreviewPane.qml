@@ -63,12 +63,16 @@ Item {
             onYChanged: pane.reportMedia()
             onWidthChanged: pane.reportMedia()
             onHeightChanged: pane.reportMedia()
-            readonly property bool used: pane.kind === "window" || ((pane.kind === "file" || pane.kind === "folder") && pane.type !== "")
+            readonly property bool used: pane.kind === "window" || pane.kind === "clip"
+                                         || ((pane.kind === "file" || pane.kind === "folder") && pane.type !== "")
+            // A clipboard entry: its picture, else its text.
+            readonly property bool clipImage: pane.kind === "clip" && !!pane.p.url
+            readonly property bool clipText: pane.kind === "clip" && !pane.p.url
 
             // Image: fitted.
             Image {
                 anchors.fill: parent
-                visible: pane.type === "image"
+                visible: pane.type === "image" || media.clipImage
                 source: visible ? (pane.p.url || "") : ""
                 sourceSize: Qt.size(width, height)
                 fillMode: Image.PreserveAspectFit
@@ -78,7 +82,7 @@ Item {
             // Text and code: the first part, monospace.
             Rectangle {
                 anchors.fill: parent
-                visible: pane.type === "text" || pane.type === "markdown"
+                visible: pane.type === "text" || pane.type === "markdown" || media.clipText
                 color: Theme.card
                 radius: pane.px(Theme.radiusControl)
                 border.width: Math.max(1, pane.px(1))
@@ -86,9 +90,10 @@ Item {
                 clip: true
                 Text {
                     anchors { fill: parent; margins: pane.px(10) }
-                    text: pane.p.text || ""
+                    text: media.clipText ? (pane.info.text || pane.p.title || "") : (pane.p.text || "")
                     textFormat: pane.type === "markdown" ? Text.MarkdownText : Text.PlainText
-                    wrapMode: pane.type === "markdown" ? Text.Wrap : Text.NoWrap
+                    // Copied text is mostly prose and links: wrapped. A file is code: as laid out.
+                    wrapMode: pane.type === "markdown" ? Text.Wrap : media.clipText ? Text.WrapAnywhere : Text.NoWrap
                     font.family: pane.type === "markdown" ? Theme.fontText : Theme.fontMono
                     font.pixelSize: pane.type === "markdown" ? pane.px(12) : pane.px(11)
                     color: Theme.textSecond
@@ -133,7 +138,7 @@ Item {
         ItemIcon {
             id: bigIcon
             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: pane.px(36) }
-            size: pane.iconSize(64)
+            size: pane.kind === "emoji" ? pane.iconSize(96) : pane.iconSize(64)
             source: pane.p.icon || ""
             visible: !media.used && pane.kind !== "calculation" && pane.kind !== "conversion"
         }
@@ -186,6 +191,9 @@ Item {
                     : pane.kind === "setting" ? "Opens " + (pane.p.subtitle || "Settings")
                     : pane.kind === "system" ? (pane.info.confirm ? "Asks first" : "Runs at once")
                     : pane.kind === "web" ? "Opens " + (pane.p.subtitle || "the search") + " in your default browser"
+                    : pane.kind === "url" ? "Opens in your default browser"
+                    : pane.kind === "emoji" ? (pane.p.subtitle || "") + "  ·  Enter copies it"
+                    : pane.kind === "clip" ? [pane.p.when || "", pane.p.subtitle || ""].filter(function (x) { return x }).join("  ·  ")
                     : (pane.p.folder || "")
             }
             Meta {
@@ -199,6 +207,11 @@ Item {
                     if (pane.p.modified && pane.type !== "image") parts.push(pane.p.modified)
                     return parts.join("  ·  ")
                 }
+            }
+            Meta {
+                textFormat: Text.PlainText
+                visible: pane.kind === "url"
+                text: pane.p.target || ""
             }
             Meta {
                 textFormat: Text.PlainText

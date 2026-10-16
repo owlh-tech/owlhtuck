@@ -118,6 +118,7 @@ qt_add_qml_module(pocket
         qml/StartPage.qml
         qml/ProfileCard.qml
         qml/AllApps.qml
+        qml/EmojiGrid.qml
 )
 
 # pocket.lib would clash with pocket.exe's import library.

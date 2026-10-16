@@ -196,8 +196,11 @@ Data sources:
 
 ## Search
 
-There are no modes. Every query goes to every source at once, and the shape
-of the query decides what wins.
+There are no modes, with two exceptions the user asked for by name: `e `
+(an `e` and a space) at the start of the box opens the emoji picker, and
+`:` at the start opens the clipboard history (see "Emoji and clipboard").
+Otherwise every query goes to every source at once, and the shape of the
+query decides what wins.
 
 ### Sources
 
@@ -213,6 +216,7 @@ of the query decides what wins.
 | Recent | files and folders | Windows' list in `%APPDATA%\Microsoft\Windows\Recent` (`.lnk` files, resolved) merged with Pocket's own history. |
 | Settings | Windows Settings pages | A bundled list of `ms-settings:` URIs with names and keywords (`bluetooth`, `display`, `night light`, ...). |
 | System | Lock, Sleep, Restart, Shut down, Sign out, Empty Recycle Bin | Restart, Shut down, Sign out and Empty Recycle Bin ask first, inside Pocket. Lock runs at once. |
+| Web addresses | `github.com`, `https://x.y/z`, `www.svt.se`, `localhost:3000` | "Open github.com" in the default browser. The top hit when the query is unmistakably an address; a bare `name.md` or `setup.py`, which may be a file, goes in the Web section instead. Pinning one fetches the site's icon (from the site itself, cached on disk); opening one does too. Nothing is fetched while typing. |
 | Web | always last | "Search the web for ..." in the default browser. |
 
 ### Results view
@@ -267,6 +271,24 @@ of the query decides what wins.
 - **Enter** opens the item. A folder opens in Explorer. A file opens with its
   default app.
 
+### Emoji and clipboard
+
+The two explicit commands, for things a launcher can't guess from a name:
+
+- **`e ` and a name** shows every emoji as a grid, the best matches first,
+  searched by name and CLDR keywords (`e heart`, `e thumbs`, `e party`).
+  With nothing after `e `, the ones used most from Pocket come first. The
+  arrows move by cell and row; Enter copies the emoji and closes Pocket.
+  Base emoji only, no skin-tone variants. The data is Unicode's
+  `emoji-test.txt` with CLDR's English names, bundled
+  (`tools/emoji/gen.py`).
+- **`:` and a filter** shows Windows' own clipboard history (the Win+V
+  list), newest first, narrowed to entries whose text contains the filter.
+  The preview pane shows the whole text or the picture. Enter makes the
+  entry the clipboard's content again and closes Pocket; Remove from history
+  is in its actions. When clipboard history is off in Windows, the one row
+  says so and opens the Settings page that turns it on.
+
 ## Preview pane
 
 The right side of the search view, about 42% of the width, **always there
@@ -284,6 +306,9 @@ while searching** (see Layout rule). It follows the selection.
 | Settings page | Icon, name, which page it opens. |
 | System command | Icon, name, whether it asks first. |
 | Calculation or conversion | The result, exactly what Enter copies, and for currency the rate and its date. |
+| Web address | The site's icon, the address, what Enter opens. |
+| Emoji | The emoji, large, its name and group. |
+| Clipboard entry | The copied text (wrapped) or picture, when it was copied, its size. |
 | Web | Browser and search engine. |
 | Nothing | "Nothing selected", in the same place. |
 
@@ -318,6 +343,9 @@ actions there. Up and Down move, Enter runs, and Esc, Tab or Left goes back.
 | System command | Run, Pin |
 | Calculation | Copy result, Copy expression |
 | Conversion | Copy result |
+| Web address | Open, Copy link, Pin / Unpin |
+| Emoji | Copy |
+| Clipboard entry | Copy (makes it the clipboard's content), Remove from history |
 | Web | Search |
 
 The default action (what Enter does without Tab) is always the first one.
@@ -381,7 +409,8 @@ values that matter:
 - **Icons:** app icons at the sizes apps draw them at (see wintuck's rail
   `iconSize`: snap to 16/20/24/32/48... so pixels land on pixels).
 - Dark only for now, like wintuck.
-- No emoji anywhere. Use Segoe Fluent Icons glyphs.
+- No emoji anywhere in Pocket's own interface. Use Segoe Fluent Icons
+  glyphs. (The emoji picker shows emoji because they are its content.)
 
 ## Standalone and hosted
 
@@ -478,7 +507,6 @@ Build in this order. Each step should run and be usable before the next.
 - Anchoring under the rail's Windows logo as an option.
 - Taking over the Win key.
 - Full-disk file search through the Everything SDK.
-- Clipboard history.
 - "Show more" per result section.
 - Syntax highlighting in text previews.
 - A light theme.

@@ -11,7 +11,9 @@
 #include <windows.h>
 
 class Apps;
+class ClipboardHistory;
 class DwmThumb;
+class Favicons;
 class History;
 class HotkeyWin;
 namespace Instance { class CommandWindow; }
@@ -64,6 +66,11 @@ class Pocket : public QObject
     Q_PROPERTY(QObject *recent READ recent CONSTANT)
     Q_PROPERTY(QObject *apps READ apps CONSTANT)
     Q_PROPERTY(bool browsing READ browsing NOTIFY resultsChanged)          // the query is a path
+    // What the box is showing: "" (search), "emoji" ("e " and a name) or
+    // "clip" (":" and a filter: Windows' clipboard history).
+    Q_PROPERTY(QString mode READ mode NOTIFY resultsChanged)
+    // Said in place of the results when there are none ("Nothing copied yet").
+    Q_PROPERTY(QString note READ note NOTIFY resultsChanged)
     Q_PROPERTY(QStringList breadcrumb READ breadcrumb NOTIFY resultsChanged)
     // The row to select after new results: the top hit, or after a refresh
     // in the background, the row that was selected before.
@@ -136,6 +143,8 @@ public:
     QObject *recent() const;
     QObject *apps() const;
     bool browsing() const { return m_browsing; }
+    QString mode() const { return m_mode; }
+    QString note() const { return m_note; }
     QStringList breadcrumb() const { return m_breadcrumb; }
     int selectIndex() const { return m_selectIndex; }
     QVariantMap profile() const { return m_profile; }
@@ -166,7 +175,11 @@ private:
     void refreshProfile();
     QList<Item> candidates() const;
     QList<ItemModel::Row> rankRows(const QString &query) const;
-    void applyResults(const QList<ItemModel::Row> &rows, bool browsing, const QStringList &crumbs, bool keep);
+    QList<ItemModel::Row> emojiRows(const QString &filter) const;
+    QList<ItemModel::Row> clipRows(const QString &filter);
+    Item withFavicon(Item item) const;   // a Url's cached site icon in place of the globe
+    void applyResults(const QList<ItemModel::Row> &rows, bool browsing, const QStringList &crumbs, bool keep,
+                      const QString &mode = QString(), const QString &note = QString());
     ItemModel *model(const QString &list) const;
     const Item *itemAt(const QString &list, int index) const;
     bool runItem(const Item &item, const QString &actionId);
@@ -184,6 +197,8 @@ private:
     Apps *m_appIndex;
     RecentFiles *m_recentFiles;
     RatesFeed *m_rates;
+    Favicons *m_favicons;
+    ClipboardHistory *m_clips;
     ItemModel *m_results;
     ItemModel *m_pins;
     ItemModel *m_recent;
@@ -207,6 +222,8 @@ private:
     QString m_hotkeyText;
     bool m_open = false;
     bool m_browsing = false;
+    QString m_mode;
+    QString m_note;
     QStringList m_breadcrumb;
     QVariantMap m_profile;
     QVariantMap m_stats;
