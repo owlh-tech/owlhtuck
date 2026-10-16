@@ -358,6 +358,18 @@ enum Screen {
         let cx = r.x + r.w / 2, cy = r.y + r.h / 2
         return all().first { $0.frame.contains(cx, cy) }?.id
     }
+
+    /// Skärmen med störst del av ramen, annars den vars mitt ligger närmast. Ett fönster som
+    /// ligger kvar i en ränna hänger mest utanför skärmen, och då ligger dess mitt utanför alla.
+    static func idNearest(_ r: Rect) -> String? {
+        func overlap(_ f: Rect) -> Double {
+            max(0, min(r.maxX, f.maxX) - max(r.x, f.x)) * max(0, min(r.maxY, f.maxY) - max(r.y, f.y))
+        }
+        func distance(_ f: Rect) -> Double { hypot(r.x + r.w / 2 - (f.x + f.w / 2), r.midY - f.midY) }
+        let s = all()
+        if let best = s.max(by: { overlap($0.frame) < overlap($1.frame) }), overlap(best.frame) > 0 { return best.id }
+        return s.min { distance($0.frame) < distance($1.frame) }?.id
+    }
 }
 
 /// Säger till när den aktiva appen byter fokuserat fönster. macOS skickar ingen appaktivering när
@@ -420,6 +432,33 @@ final class MissionControlWatcher {
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
+    }
+}
+
+/// Säger till när en bevakad app skapar ett fönster eller byter titel på ett. För sparade stashar
+/// vars fönster inte fanns vid start: appen startar efter OwlhTuck (inloggning) eller återställer
+/// sina fönster sent, och titeln kan sättas först efter att fönstret skapats. En observatör per app.
+final class NewWindowWatcher {
+    private var observers: [pid_t: AXObserver] = [:]
+    var onChange: () -> Void = {}
+
+    func watch(_ pid: pid_t) {
+        guard observers[pid] == nil else { return }
+        var obs: AXObserver?
+        guard AXObserverCreate(pid, { _, _, _, refcon in
+            Unmanaged<NewWindowWatcher>.fromOpaque(refcon!).takeUnretainedValue().onChange()
+        }, &obs) == .success, let obs else { return }
+        let app = AXUIElementCreateApplication(pid)
+        for n in [kAXWindowCreatedNotification, kAXTitleChangedNotification] {
+            AXObserverAddNotification(obs, app, n as CFString, Unmanaged.passUnretained(self).toOpaque())
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        observers[pid] = obs
+    }
+
+    func stopAll() {
+        for o in observers.values { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode) }
+        observers = [:]
     }
 }
 

@@ -110,13 +110,34 @@ final class StashController {
         startMode()
     }
 
-    /// Start av appen slår på läget: fönstret i fokus blir huvud, resten på dess skärm stashas (som ⌘⌥M).
-    /// Inget fönster i fokus (Finder utan fönster, appen startad från Spotlight): översta fönstret på scenen.
+    /// Start av appen slår på läget på alla skärmar (som ⌘⌥M på var och en): fönstret i fokus blir
+    /// huvud på sin skärm, på de andra det översta fönstret på scenen, och alla övriga stashas.
+    /// Till skillnad från ⌘⌥M tas även fönster som ligger i en ränna, mest utanför skärmen: det är
+    /// stashar från en tidigare körning som inte gick att återta, och de ska inte behöva stashas om.
     private func startMode() {
-        guard let w = AX.focusedWindow().flatMap({ $0.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH,
-                                                                  ignoredApps: ignoredApps) ? $0 : nil })
-                ?? zoneAtPointer().flatMap({ stageWindow(on: $0) }) else { return }
-        stashOthers(keep: w)
+        enabled = true
+        let eligible = { (w: AXWindow) in
+            w.isEligible(minW: self.settings.eligibleMinW, minH: self.settings.eligibleMinH, ignoredApps: self.ignoredApps)
+        }
+        let focused = AX.focusedWindow().flatMap { eligible($0) && !isStashed($0) ? $0 : nil }
+        var loose: [String: [(AXWindow, Rect)]] = [:]
+        for w in AX.allWindows() where !isStashed(w) && eligible(w) && w.app?.isHidden != true {
+            guard let f = w.frame, let sid = Screen.idNearest(f) else { continue }
+            loose[sid, default: []].append((w, f))
+        }
+        for (sid, ws) in loose {
+            guard let z = zones[sid] else { continue }
+            let keep = focused.flatMap { f in ws.contains { $0.0 == f } ? f : nil } ?? stageWindow(on: z)
+            for (w, f) in ws.sorted(by: { $0.1.y < $1.1.y }) where w != keep {
+                stash(w, side: nearestSide(f, in: z.screen), zones: z, apply: false)
+            }
+            guard let keep else { continue }
+            let keepID = id(for: keep)
+            if model.mains[sid]?.id != keepID { model.mains[sid] = Main(id: keepID, pre: keep.frame) }
+            keep.place(z.stage)
+        }
+        (focused ?? zoneAtPointer().flatMap { model.mains[$0.screenID] }.flatMap { windows[$0.id] })?.focus()
+        refresh()
     }
 
     /// Zoner per skärm. En kant mot en grannskärm är ränna ändå (se `Zones`).
@@ -560,6 +581,7 @@ final class StashController {
         unstashAll()
         for m in model.mains.values { if let pre = m.pre, let w = windows[m.id] { w.place(pre) } }
         model.mains = [:]; enabled = false
+        pending = []; watchPending()
         spines.clear()
         Persistence.clear()
     }
@@ -773,29 +795,78 @@ final class StashController {
     }
 
     func adopt(_ snap: Persistence.Snapshot) {
-        // Matcha sparade records mot levande fönster: fönster-id, annars samma pid och ram
-        // (en stash ligger kvar där vi lade den), sist bundle + titel. Varje fönster tas en gång.
         var m = snap.model
-        var kept: [Record] = []
-        var free = AX.allWindows()
-        for r in m.records {
-            guard let key = snap.keys.first(where: { $0.id == r.id }) else { continue }
+        m.records = []
+        m.mains = [:]
+        model = m
+        pending = snap.model.records.compactMap { r in snap.keys.first { $0.id == r.id }.map { (r, $0) } }
+        if adoptPending(from: AX.allWindows()) { enabled = true; refresh() }
+        watchPending()
+    }
+
+    /// Sparade stashar vars fönster inte fanns: appen startar efter OwlhTuck (inloggning) eller
+    /// återställer sina fönster sent. De tas in när fönstret dyker upp. Bara under den här körningen:
+    /// sparades de med kunde de ligga kvar för alltid och ta ett helt nytt fönster med samma titel.
+    private var pending: [(record: Record, key: Persistence.Key)] = []
+    private let newWindows = NewWindowWatcher()
+    private var launchObserver: NSObjectProtocol?
+
+    /// Matcha väntande stashar mot fönster: fönster-id, annars samma pid och ram (en stash ligger
+    /// kvar där vi lade den), samma ram (appen startad om och fönstret återställt där det låg),
+    /// sist titel. Varje fönster tas en gång; huvudfönster och redan stashade tas inte.
+    private func adoptPending(from candidates: [AXWindow]) -> Bool {
+        var free = candidates.filter { w in ids[w].map { model.record($0) == nil && !model.isMain($0) } ?? true }
+        var took = false
+        pending = pending.filter { r, key in
             let same = free.filter { $0.bundleID == key.bundleID }
+            func at(_ f: Rect) -> (AXWindow) -> Bool { { $0.frame.map { $0.nearlyEquals(f) } == true } }
             let hit = key.windowID.flatMap { wid in free.first { $0.windowID == wid } }
-                ?? key.frame.flatMap { f in same.first { $0.pid == key.pid && $0.frame.map { $0.nearlyEquals(f) } == true } }
+                ?? key.frame.flatMap { f in same.first { $0.pid == key.pid && at(f)($0) } }
+                ?? key.frame.flatMap { f in same.first(where: at(f)) }
                 ?? same.first { $0.pid == key.pid && $0.title == key.title }
                 ?? same.first { $0.title == key.title }
-            guard let w = hit else { continue }
+            guard let w = hit else { return true }
             free.removeAll { $0 == w }
             let id = id(for: w)
             var rr = r; rr.id = id; rr.pose = .rest
-            kept.append(rr)
+            model.records.append(rr)
             if let f = w.frame { real[id] = f }
+            took = true
+            return false
         }
-        m.records = kept
-        m.mains = [:]
-        model = m
-        if !kept.isEmpty { enabled = true; refresh() }
+        return took
+    }
+
+    /// Lyssna efter nya fönster i apparna som har väntande stashar, och efter att de startar.
+    private func watchPending() {
+        guard !pending.isEmpty else {
+            newWindows.stopAll()
+            if let o = launchObserver { NSWorkspace.shared.notificationCenter.removeObserver(o); launchObserver = nil }
+            return
+        }
+        newWindows.onChange = { [weak self] in self?.pendingWindowAppeared() }
+        let bundles = Set(pending.compactMap(\.key.bundleID))
+        for a in NSWorkspace.shared.runningApplications where a.bundleIdentifier.map(bundles.contains) == true {
+            newWindows.watch(a.processIdentifier)
+        }
+        guard launchObserver == nil else { return }
+        launchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.watchPending()
+            self?.pendingWindowAppeared()
+        }
+    }
+
+    private func pendingWindowAppeared() {
+        guard !pending.isEmpty else { return }
+        let bundles = Set(pending.compactMap(\.key.bundleID))
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier.map(bundles.contains) == true }
+        let candidates = apps.flatMap(AX.windows(of:))
+            .filter { $0.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps) }
+        guard adoptPending(from: candidates) else { return }
+        enabled = true
+        refresh()
+        watchPending()
     }
 }
 
