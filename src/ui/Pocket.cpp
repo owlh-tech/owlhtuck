@@ -580,6 +580,19 @@ QList<ItemModel::Row> Pocket::emojiRows(const QString &filter) const
         Item it = emojiItem(all[i]);
         if (!shown.contains(it.key)) rows.append(ItemModel::Row{ it });
     }
+    // With a name, the ones copied before come first among the matches,
+    // most used first: "heart" has two dozen hearts, and the one picked
+    // last time is the one wanted.
+    if (!filter.isEmpty()) {
+        const QDateTime now = QDateTime::currentDateTime();
+        QHash<QString, double> used;
+        for (const ItemModel::Row &r : std::as_const(rows))
+            if (double f = m_history->frecency(r.item.key, now); f > 0) used.insert(r.item.key, f);
+        if (!used.isEmpty())
+            std::stable_sort(rows.begin(), rows.end(), [&](const ItemModel::Row &a, const ItemModel::Row &b) {
+                return used.value(a.item.key) > used.value(b.item.key);
+            });
+    }
     return rows;
 }
 
