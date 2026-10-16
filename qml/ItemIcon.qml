@@ -1,7 +1,7 @@
 import QtQuick
 
 // An item's icon: "glyph:<hex>" draws a Segoe Fluent Icons glyph on a quiet
-// plate; "emoji:<text>" draws the emoji in Segoe UI Emoji; anything else is
+// plate; "emoji:<text>" draws the emoji (an image of it, EmojiImages); anything else is
 // an image URL (image://pocket-appicon/..., ...), drawn at the size apps
 // draw their icons at so pixels land on pixels. A file:/// image (a site's
 // icon, a copied picture) is smoothed, as it comes at whatever size it has.
@@ -29,19 +29,10 @@ Item {
             color: icon.glyphColor
         }
     }
-    Text {
-        anchors.centerIn: parent
-        visible: icon.isEmoji
-        text: icon.isEmoji ? icon.source.substring(6) : ""
-        textFormat: Text.PlainText
-        font.family: Theme.fontEmoji
-        font.pixelSize: Math.round(icon.size * 0.8)
-        color: Theme.text
-    }
     Image {
         anchors.fill: parent
-        visible: !icon.isGlyph && !icon.isEmoji && icon.source.length > 0
-        source: icon.isGlyph || icon.isEmoji ? "" : icon.source
+        visible: !icon.isGlyph && icon.source.length > 0
+        source: icon.isGlyph ? "" : icon.isEmoji ? "image://pocket-emoji/" + encodeURIComponent(icon.source.substring(6)) : icon.source
         sourceSize: Qt.size(icon.size, icon.size)
         asynchronous: true
         cache: true

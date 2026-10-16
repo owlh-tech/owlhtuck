@@ -16,6 +16,7 @@
 #include "core/Settings.h"
 #include "core/Units.h"
 #include "core/Url.h"
+#include "ui/EmojiImages.h"
 #include "ui/ItemModel.h"
 #include "win/AppIcons.h"
 #include "win/Apps.h"
@@ -137,6 +138,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     pocket::AppIcons::install(engine);
     engine->addImageProvider(QStringLiteral("pocket-thumb"), new Thumbs);
     engine->addImageProvider(QStringLiteral("pocket-windowicon"), new WindowIcons);
+    engine->addImageProvider(QStringLiteral("pocket-emoji"), new EmojiImages);
 
     m_settingsPages = settingsPages();
     m_systemCommands = systemCommands();
@@ -165,6 +167,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     // The first of each is the slow one (tables, caches): pay for it now
     // rather than on the first open or the first keystroke.
     (void)QtConcurrent::run([] { foldForMatch(QString()); });
+    (void)QtConcurrent::run([] { emojiList(); });   // the picker's data, read before "e " is typed
     refreshWindows();
     refreshProfile();
     (void)QtConcurrent::run([] { readStats(); });
@@ -576,7 +579,13 @@ QList<ItemModel::Row> Pocket::emojiRows(const QString &filter) const
             shown.insert(pair.first.key);
         }
     }
+    // Country flags are two regional indicator letters, which Segoe UI Emoji
+    // has no pictures for: Windows shows them as "SE", "BA". Left out.
+    auto isCountryFlag = [](const QString &e) {
+        return e.size() >= 2 && e[0].unicode() == 0xD83C && e[1].unicode() >= 0xDDE6 && e[1].unicode() <= 0xDDFF;
+    };
     for (int i : searchEmoji(filter)) {
+        if (isCountryFlag(all[i].text)) continue;
         Item it = emojiItem(all[i]);
         if (!shown.contains(it.key)) rows.append(ItemModel::Row{ it });
     }

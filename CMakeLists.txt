@@ -70,6 +70,7 @@ qt_add_library(pocket STATIC
     src/win/Autostart.h src/win/Autostart.cpp
     src/ui/Pocket.h src/ui/Pocket.cpp
     src/ui/ItemModel.h src/ui/ItemModel.cpp
+    src/ui/EmojiImages.h src/ui/EmojiImages.cpp
     src/win/Instance.h src/win/Instance.cpp
 )
 
@@ -264,4 +265,11 @@ if(PROJECT_IS_TOP_LEVEL)
 qt_add_executable(pocket-startpage-tests tests/tst_startpage.cpp)
 target_link_libraries(pocket-startpage-tests PRIVATE pocket Qt6::Test Qt6::Quick)
 add_test(NAME startpage COMMAND pocket-startpage-tests)
+endif()
+
+# A manual tool, not a test: times each keystroke's search and the frame
+# after it on a passive (never focused) Pocket window. See tools/bench/main.cpp.
+if(PROJECT_IS_TOP_LEVEL)
+qt_add_executable(pocket-bench tools/bench/main.cpp)
+target_link_libraries(pocket-bench PRIVATE pocket Qt6::Widgets)
 endif()

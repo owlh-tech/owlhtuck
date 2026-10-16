@@ -20,7 +20,9 @@ Item {
     GridView {
         id: grid
         anchors { fill: parent; margins: view.px(8) }
-        model: view.pocket.results
+        // Only while it shows: hidden, it would still make a cell per result
+        // and lay out every app name and path in the emoji font.
+        model: view.visible ? view.pocket.results : null
         cellWidth: Math.floor(width / view.columns)
         cellHeight: view.cell
         clip: true
@@ -45,13 +47,14 @@ Item {
                 hovered: mouse.containsMouse
                 pressed: mouse.pressed
             }
-            Text {
+            Image {
                 anchors.centerIn: parent
-                text: cellItem.target
-                textFormat: Text.PlainText
-                font.family: Theme.fontEmoji
-                font.pixelSize: view.px(24)
-                color: Theme.text
+                width: view.px(28)
+                height: width
+                source: "image://pocket-emoji/" + encodeURIComponent(cellItem.target)
+                sourceSize: Qt.size(width, height)
+                asynchronous: true
+                cache: true
             }
             MouseArea {
                 id: mouse
