@@ -80,7 +80,7 @@ final class StashController {
     private var badges: [String: String] = [:]
 
     var ignoredApps: Set<String> { Self.builtInIgnored.union(userIgnoredApps) }
-    private static let builtInIgnored: Set<String> = ["OwlhTuc", "SecurityAgent", "UserNotificationCenter", "CoreServicesUIAgent",
+    private static let builtInIgnored: Set<String> = ["OwlhTuck", "SecurityAgent", "UserNotificationCenter", "CoreServicesUIAgent",
                                     "Notification Center", "Control Center", "Spotlight", "Dock", "loginwindow", "Installer"]
 
     init() {
@@ -400,7 +400,7 @@ final class StashController {
         if let g = ghostFrame(d, at: p) { ghost.show(g, glide: slide) } else { ghost.hide() }
     }
 
-    /// Musavlyssningen stängdes av (OwlhTuc var upptagen): släppet kan ha gått förlorat.
+    /// Musavlyssningen stängdes av (OwlhTuck var upptagen): släppet kan ha gått förlorat.
     /// Släpp draget i stället för att hänga kvar i det.
     func cancelDrag() {
         release()

@@ -1,4 +1,4 @@
-# OwlhTuc
+# OwlhTuck
 
 Ett huvudfönster på scenen i mitten. Övriga fönster parkeras i rännor längs skärmkanterna,
 mestadels utanför skärmen, med en lodrät tagg som visar app och olästa. Vila pekaren på en
@@ -24,13 +24,13 @@ inställningsfönster, Launch at login, signering och Sparkle.
 
 ```
 swift build -c release
-.build/release/OwlhTuc
+.build/release/OwlhTuck
 ```
 
 Appen ber om Hjälpmedel-behörighet första gången. Den kör utan Dock-ikon; menyn finns i
 menyraden.
 
-`scripts/make-app.sh` signerar med certifikatet "OwlhTuc Local Signing" i inloggningsnyckelringen,
+`scripts/make-app.sh` signerar med certifikatet "OwlhTuck Local Signing" i inloggningsnyckelringen,
 så att behörigheten överlever ombyggen. Utan det signeras appen ad hoc och macOS släpper tyst
 Hjälpmedel efter varje bygge, fast reglaget i Systeminställningar fortfarande visar på.
 

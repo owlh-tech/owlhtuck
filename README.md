@@ -1,4 +1,4 @@
-# OwlhTuc
+# OwlhTuck
 
 Ett huvudfönster på scenen i mitten. Övriga fönster parkeras i rännor längs skärmkanterna,
 mestadels utanför skärmen, med en lodrät tagg som visar app och olästa. Vila pekaren på en

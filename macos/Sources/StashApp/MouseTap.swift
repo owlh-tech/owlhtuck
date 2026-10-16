@@ -25,7 +25,7 @@ final class MouseTap {
             let self_ = Unmanaged<MouseTap>.fromOpaque(user!).takeUnretainedValue()
             return self_.handle(type, event)
         }, userInfo: me)
-        guard let tap else { NSLog("OwlhTuc: kunde inte skapa CGEventTap (Hjälpmedel-behörighet?)"); return }
+        guard let tap else { NSLog("OwlhTuck: kunde inte skapa CGEventTap (Hjälpmedel-behörighet?)"); return }
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
     }

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import StashCore
 
-/// SwiftUI har en egen `Settings`; det här är OwlhTucs.
+/// SwiftUI har en egen `Settings`; det här är OwlhTucks.
 typealias Prefs = StashCore.Settings
 
 /// Inställningsfönstret. Ändringar gäller direkt: controllern sparar dem och lägger om rännorna.
@@ -16,7 +16,7 @@ final class SettingsWindow {
         store.reload()
         if window == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: store)))
-            w.title = "OwlhTuc"
+            w.title = "OwlhTuck"
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.center()
@@ -63,7 +63,7 @@ final class SettingsStore: ObservableObject {
         let names = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular }
             .compactMap(\.localizedName)
-        return Array(Set(names).subtracting(ignored).subtracting(["OwlhTuc"])).sorted()
+        return Array(Set(names).subtracting(ignored).subtracting(["OwlhTuck"])).sorted()
     }
 }
 
@@ -92,13 +92,13 @@ struct SettingsView: View {
             } header: {
                 Text("Stashar")
             } footer: {
-                Text("Standardstorleken gäller appar som OwlhTuc inte redan minns en storlek för. Spridningen drar in rutorna olika mycket så att de inte står på en linje.")
+                Text("Standardstorleken gäller appar som OwlhTuck inte redan minns en storlek för. Spridningen drar in rutorna olika mycket så att de inte står på en linje.")
             }
 
             Section {
                 Toggle("Starta vid inloggning", isOn: $store.launchAtLogin).disabled(!LoginItem.inApp)
             } footer: {
-                if !LoginItem.inApp { Text("Går bara när OwlhTuc körs som app (scripts/make-app.sh), inte från repot.") }
+                if !LoginItem.inApp { Text("Går bara när OwlhTuck körs som app (scripts/make-app.sh), inte från repot.") }
             }
 
             Section("Beteende") {

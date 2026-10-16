@@ -1,4 +1,4 @@
-# OwlhTuc, överlämning till ny chatt
+# OwlhTuck, överlämning till ny chatt
 
 Klistra in den här filen (eller hela zip:en) i en ny chatt tillsammans med den aktuella
 init.lua och säg vad du vill göra härnäst.
@@ -19,7 +19,7 @@ tangentbordsfokus flyttar aldrig något.
 
 1. `hammerspoon/init.lua` (v80, flera skärmar). Fungerande prototyp som används dagligen. Lua, ~700 rader.
    Installeras med `cp init.lua ~/.hammerspoon/init.lua` + Reload Config.
-2. Swift Package `OwlhTuc` (v0.1-skelett). `StashCore` (ren logik, 13 tester) +
+2. Swift Package `OwlhTuck` (v0.1-skelett). `StashCore` (ren logik, 13 tester) +
    `StashApp` (AppKit, meny-bar). Inte kompilerat ännu; byggdes utan Swift-toolchain.
    Första `swift build` på Mac ger troligen fel i SpineOverlay (rotation), AX.swift
    (AXValue-cast) och Hotkeys (Carbon/Unmanaged). CLAUDE.md i repot beskriver arbetsreglerna.
@@ -86,4 +86,4 @@ skärmen under pekaren. Cmd+Alt+D listar zoner per skärm.
 1. `swift test` och `swift build` i repot, rätta kompilatorfel med Claude Code.
 2. Portera Cmd+drag (ghost, hold-to-commit), swap och shake till Swift via CGEventTap.
 3. Inställningsfönster, Launch at login, signering, Sparkle.
-4. Namnet "OwlhTuc" är ett förslag; kolla GitHub och App Store.
+4. Namnet "OwlhTuck" är ett förslag; kolla GitHub och App Store.

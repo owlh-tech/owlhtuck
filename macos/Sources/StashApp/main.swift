@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         // Ugglan som template: macOS färgar den efter menyradens ljusa/mörka läge.
-        // I OwlhTuc.app ligger ikonen i appens Resources; körd från repot i SwiftPM:s resursbundle.
+        // I OwlhTuck.app ligger ikonen i appens Resources; körd från repot i SwiftPM:s resursbundle.
         let res = LoginItem.inApp ? Bundle.main : Bundle.module
         if let icon = res.image(forResource: "MenuIcon") {
             icon.isTemplate = true
@@ -83,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let a = NSAlert()
         a.messageText = "macOS kanttiling är på"
         a.informativeText = "När du drar ett fönster mot sidokanten tar macOS över och tilar det, och då krockar det med "
-            + "OwlhTuc. Stäng av ”Dra fönster till skärmkanter för att placera dem sida vid sida”? "
+            + "OwlhTuck. Stäng av ”Dra fönster till skärmkanter för att placera dem sida vid sida”? "
             + "Option-drag och dra mot toppen fungerar som förut."
         a.addButton(withTitle: "Stäng av")
         a.addButton(withTitle: "Inte nu")
@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func openSettings() { settingsWindow.show() }
 }
 
-/// Start vid inloggning via SMAppService. Bara för den installerade OwlhTuc.app: körd från
+/// Start vid inloggning via SMAppService. Bara för den installerade OwlhTuck.app: körd från
 /// repot finns ingen app att starta. Första starten av appen slår på den, sedan styr inställningen.
 enum LoginItem {
     static var inApp: Bool { Bundle.main.bundleURL.pathExtension == "app" }
@@ -114,7 +114,7 @@ enum LoginItem {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            NSLog("OwlhTuc: inloggningsobjekt: \(error)")
+            NSLog("OwlhTuck: inloggningsobjekt: \(error)")
         }
         if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
     }

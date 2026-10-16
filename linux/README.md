@@ -1,4 +1,4 @@
-# OwlhTuc Linux
+# OwlhTuck Linux
 
 Här läggs Linux-implementationen in.
 

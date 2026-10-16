@@ -12,8 +12,8 @@ enum Persistence {
     }
     struct Snapshot: Codable { var model: Model; var keys: [Key] }
 
-    private static let key = "owlhtuc.snapshot.v1"
-    private static let oldKeys = ["owlhstash.snapshot.v1", "sidestash.snapshot.v1"]     // innan appen bytte namn
+    private static let key = "owlhtuck.snapshot.v1"
+    private static let oldKeys = ["owlhtuc.snapshot.v1", "owlhstash.snapshot.v1", "sidestash.snapshot.v1"]     // innan appen bytte namn
 
     static func save(_ c: StashController) {
         if let data = try? JSONEncoder().encode(c.snapshot()) { UserDefaults.standard.set(data, forKey: key) }

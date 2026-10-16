@@ -1,4 +1,4 @@
-# OwlhTuc, arbetsregler för Claude Code
+# OwlhTuck, arbetsregler för Claude Code
 
 Monorepo: en implementation per plattform, en gemensam spec.
 

@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "OwlhTuc",
+    name: "OwlhTuck",
     platforms: [.macOS(.v13)],
     products: [
         .library(name: "StashCore", targets: ["StashCore"]),
-        .executable(name: "OwlhTuc", targets: ["StashApp"]),
+        .executable(name: "OwlhTuck", targets: ["StashApp"]),
     ],
     targets: [
         // Ren logik: geometri, poser, stapel. Ingen AppKit. Testas på alla plattformar.

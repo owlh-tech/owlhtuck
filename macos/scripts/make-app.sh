@@ -1,18 +1,18 @@
 #!/bin/zsh
-# Bygger OwlhTuc.app (release), installerar den i Program och startar den.
+# Bygger OwlhTuck.app (release), installerar den i Program och startar den.
 # Kör igen efter ändringar i koden: den gamla appen ersätts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ID=com.owlhtuc.OwlhTuc
+ID=com.owlhtuck.OwlhTuck
 VERSION=$(date +%Y.%m.%d)
-APP=.build/OwlhTuc.app
+APP=.build/OwlhTuck.app
 
 swift build -c release
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/OwlhTuc "$APP/Contents/MacOS/OwlhTuc"
+cp .build/release/OwlhTuck "$APP/Contents/MacOS/OwlhTuck"
 cp Sources/StashApp/Resources/*.png "$APP/Contents/Resources/"
 
 # Appikonen: alla storlekar macOS vill ha, ur assets/AppIcon.png (1024 px).
@@ -28,10 +28,10 @@ cat > "$APP/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key><string>OwlhTuc</string>
+    <key>CFBundleExecutable</key><string>OwlhTuck</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleIdentifier</key><string>$ID</string>
-    <key>CFBundleName</key><string>OwlhTuc</string>
+    <key>CFBundleName</key><string>OwlhTuck</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>$VERSION</string>
@@ -43,9 +43,11 @@ cat > "$APP/Contents/Info.plist" <<EOF
 EOF
 # Ad hoc-signatur knyter Hjälpmedel-behörigheten till bygget: varje ny build tappar den tyst.
 # Ett stabilt lokalt certifikat ger samma identitet varje gång. Saknas det: ad hoc som förut.
-CERT="OwlhTuc Local Signing"
+CERT="OwlhTuck Local Signing"
 # Certifikat skapat innan appen bytte namn duger lika bra.
-security find-identity -p codesigning | grep -q "\"$CERT\"" || CERT="Owlhstash Local Signing"
+for OLDCERT in "OwlhTuc Local Signing" "Owlhstash Local Signing"; do
+    security find-identity -p codesigning | grep -q "\"$CERT\"" || CERT=$OLDCERT
+done
 if security find-identity -p codesigning | grep -q "\"$CERT\""; then
     codesign --force --sign "$CERT" --identifier "$ID" "$APP"
 else
@@ -57,15 +59,16 @@ fi
 DEST=/Applications
 [[ -w $DEST ]] || { DEST=$HOME/Applications; mkdir -p "$DEST"; }
 
-pkill -x OwlhTuc || true
-pkill -x Owlhstash || true        # appens gamla namn
+pkill -x OwlhTuck || true
+pkill -x OwlhTuc || true          # appens gamla namn
+pkill -x Owlhstash || true
 pkill -x Sidestash || true
 sleep 0.5
 
 # Första gången följer inställningar och stashar med från en tidigare domän: appen när den hette
-# Owlhstash eller Sidestash, annars körd från repot. Inloggningsobjektet registreras om av den nya appen.
+# OwlhTuc, Owlhstash eller Sidestash, annars körd från repot. Inloggningsobjektet registreras om av den nya appen.
 if ! defaults read "$ID" >/dev/null 2>&1; then
-    for OLD in com.owlhstash.Owlhstash com.sidestash.Sidestash OwlhTuc Owlhstash Sidestash; do
+    for OLD in com.owlhtuc.OwlhTuc com.owlhstash.Owlhstash com.sidestash.Sidestash OwlhTuck OwlhTuc Owlhstash Sidestash; do
         if defaults read "$OLD" >/dev/null 2>&1; then
             defaults export "$OLD" - | defaults import "$ID" -
             defaults delete "$ID" loginItemOffered 2>/dev/null || true
@@ -73,9 +76,9 @@ if ! defaults read "$ID" >/dev/null 2>&1; then
         fi
     done
 fi
-rm -rf "$DEST/Sidestash.app" "$DEST/Owlhstash.app"
+rm -rf "$DEST/Sidestash.app" "$DEST/Owlhstash.app" "$DEST/OwlhTuc.app"
 
-rm -rf "$DEST/OwlhTuc.app"
+rm -rf "$DEST/OwlhTuck.app"
 cp -R "$APP" "$DEST/"
-open "$DEST/OwlhTuc.app"
-echo "Installerad: $DEST/OwlhTuc.app"
+open "$DEST/OwlhTuck.app"
+echo "Installerad: $DEST/OwlhTuck.app"

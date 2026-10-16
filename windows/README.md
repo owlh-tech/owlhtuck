@@ -1,4 +1,4 @@
-# OwlhTuc Windows
+# OwlhTuck Windows
 
 Här läggs Windows-implementationen in.
 
