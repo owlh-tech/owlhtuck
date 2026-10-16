@@ -104,7 +104,12 @@ target_sources(pocket PRIVATE ${POCKET_PREVIEW_SOURCES})
 target_link_libraries(pocket PUBLIC gdi32 ole32 shlwapi uuid)
 
 # win: clipboard history
-# (the clipboard area adds ClipboardHistory.* here)
+# C++/WinRT (from the Windows SDK) for Windows.ApplicationModel.DataTransfer;
+# windowsapp is its umbrella import library.
+target_sources(pocket PRIVATE
+    src/win/ClipboardHistory.h src/win/ClipboardHistory.cpp
+)
+target_link_libraries(pocket PUBLIC windowsapp)
 
 set_source_files_properties(qml/Theme.qml qml/Pointer.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -234,7 +239,16 @@ target_link_libraries(pocket-emoji-tests PRIVATE pocket-core Qt6::Test)
 add_test(NAME emoji COMMAND pocket-emoji-tests)
 
 # tests: clipboard
-# (the clipboard area adds tests/tst_clipboard.cpp here)
+# Compiles ClipboardHistory.cpp directly rather than linking all of `pocket`.
+# It only reads the history: the test never writes the user's clipboard.
+qt_add_executable(pocket-clipboard-tests
+    tests/tst_clipboard.cpp
+    src/win/ClipboardHistory.h src/win/ClipboardHistory.cpp
+)
+target_include_directories(pocket-clipboard-tests PRIVATE src)
+target_compile_definitions(pocket-clipboard-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(pocket-clipboard-tests PRIVATE Qt6::Core Qt6::Gui Qt6::Test windowsapp)
+add_test(NAME clipboard COMMAND pocket-clipboard-tests)
 
 endif() # PROJECT_IS_TOP_LEVEL
 
