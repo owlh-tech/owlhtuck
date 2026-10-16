@@ -62,7 +62,8 @@ QString sectionOf(ItemKind kind);
 double usageBoost(const History &history, const QString &query, const QString &key, const QDateTime &now);
 
 // candidates: items to match. parsed: items from the parsers (calc, conversion, path listing, web)
-// that already match by construction; a Calculation/Conversion among them is always the top hit.
+// that already match by construction; a Calculation/Conversion among them is always the top hit,
+// and failing that a strong Url (a weak one sits just above Web).
 //
 // Candidates with the same key count once (the best scoring copy), so a pin
 // that is also an app shows once. Parsed path items keep the parsers' order
