@@ -47,7 +47,10 @@ target_sources(pocket-core PRIVATE
 target_link_libraries(pocket-core PUBLIC Qt6::Gui)
 
 # core: web addresses and favicons
-# (the url area adds Url.* and Favicons.* here)
+target_sources(pocket-core PRIVATE
+    src/core/Url.h src/core/Url.cpp
+    src/core/Favicons.h src/core/Favicons.cpp
+)
 
 # core: emoji
 # (the emoji area adds Emoji.* and the emoji.json resource here)
@@ -219,7 +222,11 @@ target_link_libraries(preview-spike PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick d3d11 d
     user32 gdi32 dwmapi ole32 shell32 shlwapi uuid)
 
 # tests: url
-# (the url area adds tests/tst_url.cpp here)
+# Favicons are fetched from a local test server; set POCKET_NET_TESTS=1 to
+# also fetch a few real sites' icons (not part of the normal run).
+qt_add_executable(pocket-url-tests tests/tst_url.cpp)
+target_link_libraries(pocket-url-tests PRIVATE pocket-core Qt6::Network Qt6::Test)
+add_test(NAME url COMMAND pocket-url-tests)
 
 # tests: emoji
 # (the emoji area adds tests/tst_emoji.cpp here)
