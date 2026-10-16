@@ -41,6 +41,15 @@ constexpr double kParsedBase = 20.0;
 // Web is always last, below every real match, and only becomes the top hit
 // when nothing else matched at all.
 constexpr double kWebScore = -1.0;
+// A typed address that may be a file name ("readme.md", a weak Url) sits just
+// above the web search: below every real match, the top hit only when nothing
+// else matched. A strong one is the top hit instead, like a calculation.
+constexpr double kWeakUrlScore = -0.5;
+
+bool isStrongUrl(const Item &item)
+{
+    return item.kind == ItemKind::Url && item.data.value(QStringLiteral("strong")).toBool();
+}
 
 } // namespace
 
@@ -83,9 +92,12 @@ Results rank(const QString &query, const QList<Item> &candidates, const QList<It
     QHash<QString, size_t> byKey;   // index into hits, so a key shows once
 
     // A parser's copy of an item (a folder in a path listing) wins over the
-    // same item from a candidate list.
+    // same item from a candidate list. Not for a weak Url: a pinned or
+    // opened copy of that address ranks on its own merits, which beats the
+    // weak placing.
     QSet<QString> parsedKeys;
-    for (const Item &item : parsed) parsedKeys.insert(item.key);
+    for (const Item &item : parsed)
+        if (item.kind != ItemKind::Url || isStrongUrl(item)) parsedKeys.insert(item.key);
 
     Results results;
     const QueryMatcher matcher(query);
@@ -112,6 +124,12 @@ Results rank(const QString &query, const QList<Item> &candidates, const QList<It
         }
     }
 
+    auto parsedMatch = [&](const Item &item) {
+        Match m = matcher.match(item);
+        if (m.tier == 0) m = Match{6, 6.0, {}};   // matches by construction ("C:\" never matches a name)
+        return m;
+    };
+    const Item *strongUrl = nullptr;
     const qsizetype n = parsed.size();
     for (qsizetype i = 0; i < n; ++i) {
         const Item &item = parsed[i];
@@ -120,10 +138,23 @@ Results rank(const QString &query, const QList<Item> &candidates, const QList<It
             if (!results.top) results.top = Ranked{item, Match{6, 6.0, {}}, 100.0};
             continue;
         }
-        Match m = matcher.match(item);
-        if (m.tier == 0) m = Match{6, 6.0, {}};   // matches by construction ("C:\" never matches a name)
-        const double score = item.kind == ItemKind::Web ? kWebScore : kParsedBase + 0.9 * double(n - i) / double(n);
-        hits.push_back(Hit{&item, std::move(m), score});
+        if (isStrongUrl(item) && !strongUrl) {
+            strongUrl = &item;   // placed below, once it is known whether a calculation took the top
+            continue;
+        }
+        double score = kParsedBase + 0.9 * double(n - i) / double(n);
+        if (item.kind == ItemKind::Web) score = kWebScore;
+        if (item.kind == ItemKind::Url) {
+            if (byKey.contains(item.key)) continue;   // a pinned or opened copy matched and ranks higher
+            score = kWeakUrlScore;
+        }
+        hits.push_back(Hit{&item, parsedMatch(item), score});
+    }
+    // A strong address is the top hit, unless a calculation or conversion
+    // took it; then it waits in the Web section like a weak one.
+    if (strongUrl) {
+        if (!results.top) results.top = Ranked{*strongUrl, parsedMatch(*strongUrl), 100.0};
+        else hits.push_back(Hit{strongUrl, parsedMatch(*strongUrl), kWeakUrlScore});
     }
 
     std::stable_sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) { return a.score > b.score; });
