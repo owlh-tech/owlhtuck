@@ -57,3 +57,25 @@ private:
     struct Impl;
     Impl *d;
 };
+
+// What the worker read from one history entry, as plain values. Kept apart
+// from WinRT so the rules that turn it into an Item are tested on their own.
+struct ClipContent
+{
+    QString id;
+    QDateTime when;
+    bool hasText = false;
+    QString text;            // StandardDataFormats::Text, in full (clipItem caps it)
+    QString webLink;         // WebLink or Uri, when there is one
+    bool hasHtml = false;
+    QString htmlText;        // plain text taken from the HTML, for HTML without Text
+    bool hasRtf = false;
+    QString imagePath;       // the PNG copy, when the entry is a bitmap
+    int width = 0;           // the bitmap's own size, before any scaling for the copy
+    int height = 0;
+    QStringList files;       // StorageItems, names only
+};
+
+// The Item for one entry, by the rules above items(). An entry with nothing
+// Pocket can show (say RTF alone) gives an Item with an empty key.
+Item clipItem(const ClipContent &c);
