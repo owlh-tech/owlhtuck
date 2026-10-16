@@ -1,0 +1,205 @@
+import Foundation
+
+/// En stashad ruta. Fönstret självt (AXUIElement) lever i appen; kärnan känner bara id.
+public struct Record: Codable, Equatable {
+    public var id: Int                // app-intern nyckel
+    public var screen: String         // Zones.screenID
+    public var side: Side
+    public var y: Double              // plats i stapeln (överkant)
+    public var w: Double
+    public var h: Double
+    public var pose: Pose
+    public var depth: Int             // ankomstordning; senare ligger över tidigare
+    public var app: String
+    public var bundleID: String?
+    public var title: String
+    public var pre: Rect              // ram före stash, återställs vid avstash
+    public init(id: Int, screen: String, side: Side, y: Double, w: Double, h: Double, pose: Pose = .rest, depth: Int,
+                app: String, bundleID: String?, title: String, pre: Rect) {
+        self.id = id; self.screen = screen; self.side = side; self.y = y; self.w = w; self.h = h; self.pose = pose
+        self.depth = depth; self.app = app; self.bundleID = bundleID; self.title = title; self.pre = pre
+    }
+
+    /// Z-ordning i rännan: mindre fönster ligger alltid över större, annars ligger senare över tidigare.
+    /// Ett litet fönster kan annars försvinna helt bakom ett stort.
+    public func isAbove(_ o: Record) -> Bool {
+        let a = w * h, b = o.w * o.h
+        return a != b ? a < b : depth > o.depth
+    }
+}
+
+/// Hela modellen. Ren: tar händelser och skärmzoner, ger mål-ramar. Inget AppKit.
+public struct Main: Codable, Equatable {
+    public var id: Int
+    public var pre: Rect?
+    public init(id: Int, pre: Rect?) { self.id = id; self.pre = pre }
+}
+
+/// Hela modellen, alla skärmar. Ren: tar händelser och zoner per skärm, ger mål-ramar.
+public struct Model: Codable, Equatable {
+    public var records: [Record] = []
+    public var mains: [String: Main] = [:]     // screenID -> huvudfönster
+    public var nextDepth = 1
+    /// Storleksminne per app: [fw, fh] som andel av skärmen, så det skalar mellan skärmar.
+    public var sizes: [String: [Double]] = [:]
+    public init() {}
+
+    public var out: Record? { records.first { $0.pose.isOut } }
+    public func out(on screen: String) -> Record? { records.first { $0.pose.isOut && $0.screen == screen } }
+    public func record(_ id: Int) -> Record? { records.first { $0.id == id } }
+    public func side(_ s: Side, on screen: String, excluding: Int? = nil) -> [Record] {
+        records.filter { $0.side == s && $0.screen == screen && $0.id != excluding }.sorted { $0.depth < $1.depth }
+    }
+    /// Records på samma sida och skärm som ligger över `r`, nerifrån och upp.
+    public func above(_ r: Record) -> [Record] {
+        records.filter { $0.screen == r.screen && $0.side == r.side && $0.id != r.id && $0.isAbove(r) }
+            .sorted { $1.isAbove($0) }
+    }
+    public func main(on screen: String) -> Main? { mains[screen] }
+    public func isMain(_ id: Int) -> Bool { mains.values.contains { $0.id == id } }
+
+    // MARK: Ändringar
+
+    public mutating func stash(id: Int, side: Side, frame: Rect, app: String, bundleID: String?, title: String,
+                               centerY: Double?, zones z: Zones, settings s: Settings) {
+        guard let side = z.pick(side) else { return }
+        if let i = records.firstIndex(where: { $0.id == id }) {
+            records[i].side = side; records[i].screen = z.screenID
+        } else {
+            for (k, m) in mains where m.id == id { mains[k] = nil }
+            let (w, h) = arrivalSize(app: app, zones: z, settings: s)
+            records.append(Record(id: id, screen: z.screenID, side: side, y: frame.y, w: w, h: h, depth: nextDepth,
+                                  app: app, bundleID: bundleID, title: title, pre: frame))
+            nextDepth += 1
+        }
+        if let i = records.firstIndex(where: { $0.id == id }) { records[i].pose = .landing }
+        if let cy = centerY { insert(id, at: cy, side: side, screen: z.screenID) }
+        restack(zones: [z.screenID: z], settings: s)
+    }
+
+    /// Drag (spec 4.2, "the drop point"): rutan tar platsen i stapeln där pekaren släppte den,
+    /// före första ruta vars mitt ligger under `y`. Stapeln ordnas efter djup, så djupen byts
+    /// sinsemellan; samma värden, ny ordning.
+    mutating func insert(_ id: Int, at y: Double, side: Side, screen: String) {
+        let others = self.side(side, on: screen, excluding: id)
+        let at = others.firstIndex { $0.y + $0.h / 2 > y } ?? others.count
+        var order = others.map(\.id)
+        order.insert(id, at: at)
+        let depths = order.compactMap { o in records.first { $0.id == o }?.depth }.sorted()
+        for (k, o) in order.enumerated() {
+            if let i = records.firstIndex(where: { $0.id == o }) { records[i].depth = depths[k] }
+        }
+    }
+
+    public mutating func unstash(id: Int, zones: [String: Zones], settings s: Settings) -> Rect? {
+        guard let i = records.firstIndex(where: { $0.id == id }) else { return nil }
+        let pre = records[i].pre
+        records.remove(at: i)
+        restack(zones: zones, settings: s)
+        return pre
+    }
+
+    /// Super+klick: stashen och scenfönstret byter plats. Scenfönstret tar stashens sida, plats,
+    /// storlek och djup; stashen blir huvud. Utan scenfönster (`tile` nil) tar stashen bara scenen.
+    public mutating func swap(stash id: Int, tile: (id: Int, frame: Rect, app: String, bundleID: String?, title: String)?) {
+        guard let i = records.firstIndex(where: { $0.id == id }) else { return }
+        let r = records[i]
+        if let t = tile, t.id != id {
+            let pre = mains[r.screen].flatMap { $0.id == t.id ? $0.pre : nil } ?? t.frame
+            records[i] = Record(id: t.id, screen: r.screen, side: r.side, y: r.y, w: r.w, h: r.h, pose: .landing,
+                                depth: r.depth, app: t.app, bundleID: t.bundleID, title: t.title, pre: pre)
+        } else {
+            records.remove(at: i)
+        }
+        mains[r.screen] = Main(id: id, pre: r.pre)
+    }
+
+    public mutating func adoptSize(id: Int, real: Rect, zones: [String: Zones]) {
+        guard let i = records.firstIndex(where: { $0.id == id }) else { return }
+        let r = records[i]
+        if abs(real.w - r.w) > 8 || abs(real.h - r.h) > 8 {
+            records[i].w = real.w; records[i].h = real.h
+            if let z = zones[r.screen] { sizes[r.app] = [real.w / z.screen.w, real.h / z.screen.h] }
+        }
+    }
+
+    public func arrivalSize(app: String, zones z: Zones, settings s: Settings) -> (Double, Double) {
+        var fw = s.dockWidthFraction, fh = s.dockHeightFraction
+        if let m = sizes[app], m.count == 2 { fw = m[0]; fh = m[1] }
+        fw = min(fw, s.dockWidthMax); fh = min(fh, s.dockHeightMax)
+        return (floor(z.screen.w * fw), max(s.minStashHeight, floor(z.screen.h * fh)))
+    }
+
+    /// Lägger om stapeln per skärm och sida. Ordning = djup (ankomst).
+    public mutating func restack(zones: [String: Zones], settings s: Settings) {
+        for (sid, z) in zones {
+            for side in [Side.left, .right] {
+                let list = self.side(side, on: sid)
+                let ys = stackColumn(heights: list.map(\.h), screen: z.screen, gap: s.stackGap, spineRun: s.spineRun)
+                for (r, y) in zip(list, ys) {
+                    if let i = records.firstIndex(where: { $0.id == r.id }) { records[i].y = y }
+                }
+            }
+        }
+    }
+
+    /// Flyttar allt på skärm `a` till skärm `b`: records, deras ram före stash och huvudet.
+    /// Läge och storlek skalas så att de tar samma andel av skärmen.
+    public mutating func moveScreen(from a: Zones, to b: Zones) {
+        guard a.screenID != b.screenID else { return }
+        func map(_ r: Rect) -> Rect { Zones.map(r, from: a.screen, to: b.screen) }
+        for i in records.indices where records[i].screen == a.screenID {
+            let f = map(Rect(x: 0, y: records[i].y, w: records[i].w, h: records[i].h))
+            records[i].screen = b.screenID
+            records[i].y = f.y; records[i].w = f.w; records[i].h = f.h
+            records[i].pre = map(records[i].pre)
+            if !b.has(records[i].side), let p = b.pick(records[i].side) { records[i].side = p }
+            records[i].y = min(max(records[i].y, b.screen.y - records[i].h / 2), b.screen.maxY - records[i].h / 2)
+        }
+        if var m = mains[a.screenID] {
+            mains[a.screenID] = nil
+            if mains[b.screenID] == nil { m.pre = m.pre.map(map); mains[b.screenID] = m }
+        }
+    }
+
+    /// Skärmar ändrades: flytta records från försvunna skärmar till `fallback`, skala om de som blev kvar.
+    public mutating func zonesChanged(old: [String: Zones], new: [String: Zones], fallback: String) {
+        if let f = new[fallback] {
+            for (sid, oz) in old where new[sid] == nil { moveScreen(from: oz, to: f) }
+        }
+        for i in records.indices {
+            if new[records[i].screen] == nil { records[i].screen = fallback }
+            guard let z = new[records[i].screen] else { continue }
+            if let o = old[records[i].screen], o.screen != z.screen {
+                records[i].y = floor(records[i].y * (z.screen.h / o.screen.h))
+                records[i].w = floor(records[i].w * (z.screen.w / o.screen.w))
+                records[i].h = floor(records[i].h * (z.screen.h / o.screen.h))
+            }
+            if !z.has(records[i].side), let p = z.pick(records[i].side) { records[i].side = p }
+            records[i].y = min(max(records[i].y, z.screen.y - records[i].h / 2), z.screen.maxY - records[i].h / 2)
+        }
+        for k in mains.keys where new[k] == nil { mains[k] = nil }
+        handle(.zonesChanged)
+    }
+
+    /// Kör en händelse genom alla records. Returnerar true om någon pose ändrades.
+    @discardableResult
+    public mutating func handle(_ ev: Event, target: Int? = nil, clickHold: Bool = false) -> Bool {
+        var changed = false
+        for i in records.indices {
+            let targeted = target == nil ? true : records[i].id == target
+            // Riktade händelser: utan target gäller de ingen.
+            let isTargetedEvent = [Event.enter, .press, .release, .landed].contains(ev)
+            let t = isTargetedEvent ? (records[i].id == target) : targeted
+            if let to = transition(from: records[i].pose, event: ev, targeted: t, clickHold: clickHold), to != records[i].pose {
+                records[i].pose = to; changed = true
+            }
+        }
+        return changed
+    }
+
+    public func target(for r: Record, zones: [String: Zones]) -> Rect? {
+        guard let z = zones[r.screen] else { return nil }
+        return place(side: r.side, y: r.y, w: r.w, h: r.h, out: r.pose.isOut, visible: z.visible(id: r.id), zones: z)
+    }
+}

@@ -1,0 +1,459 @@
+import AppKit
+import ApplicationServices
+import StashCore
+
+/// Privat men stabilt sedan 10.x (används av yabai, Rectangle m.fl.). Ger fönstrets CGWindowID,
+/// som lever lika länge som fönstret och inte ändras med titeln.
+@_silgen_name("_AXUIElementGetWindow")
+private func _AXUIElementGetWindow(_ el: AXUIElement, _ id: inout CGWindowID) -> AXError
+
+/// Tunn wrapper runt ett AXUIElement-fönster. Quartz-koordinater (origo uppe till vänster).
+final class AXWindow: Hashable {
+    let element: AXUIElement
+    let pid: pid_t
+    init(_ element: AXUIElement, pid: pid_t) { self.element = element; self.pid = pid }
+
+    static func == (a: AXWindow, b: AXWindow) -> Bool { CFEqual(a.element, b.element) }
+    func hash(into h: inout Hasher) { h.combine(CFHash(element)) }
+
+    var app: NSRunningApplication? { NSRunningApplication(processIdentifier: pid) }
+    var appName: String { app?.localizedName ?? "?" }
+    var bundleID: String? { app?.bundleIdentifier }
+
+    private func attr<T>(_ name: String) -> T? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &v) == .success else { return nil }
+        return v as? T
+    }
+    var title: String { attr(kAXTitleAttribute) ?? "" }
+    /// Fönstret är stängt. Andra fel (appen upptagen, skärmar som läggs om) är tillfälliga och räknas inte.
+    var isGone: Bool {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &v) == .invalidUIElement
+    }
+    var windowID: CGWindowID? {
+        var id: CGWindowID = 0
+        return _AXUIElementGetWindow(element, &id) == .success && id != 0 ? id : nil
+    }
+    var subrole: String? { attr(kAXSubroleAttribute) }
+    var role: String? { attr(kAXRoleAttribute) }
+    var isMinimized: Bool { (attr(kAXMinimizedAttribute) as Bool?) ?? false }
+    var isFullScreen: Bool { (attr("AXFullScreen") as Bool?) ?? false }
+
+    var frame: Rect? {
+        guard let pv: AXValue = attr(kAXPositionAttribute), let sv: AXValue = attr(kAXSizeAttribute) else { return nil }
+        var p = CGPoint.zero, s = CGSize.zero
+        AXValueGetValue(pv, .cgPoint, &p); AXValueGetValue(sv, .cgSize, &s)
+        return Rect(x: p.x, y: p.y, w: s.width, h: s.height)
+    }
+
+    /// Sätter ramen och läser tillbaka vad fönstret faktiskt fick: appar vägrar storlekar.
+    @discardableResult
+    func place(_ r: Rect) -> Rect? {
+        setFrame(r)
+        return frame
+    }
+
+    @discardableResult
+    func setFrame(_ r: Rect) -> Bool {
+        var p = CGPoint(x: r.x, y: r.y), s = CGSize(width: r.w, height: r.h)
+        guard let pv = AXValueCreate(.cgPoint, &p), let sv = AXValueCreate(.cgSize, &s) else { return false }
+        // Storlek först: annars kan macOS klippa positionen mot den gamla storleken.
+        let a = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv)
+        let b = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv)
+        let c = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv)
+        return a == .success && b == .success && c == .success
+    }
+
+    func setPosition(_ x: Double, _ y: Double) {
+        var p = CGPoint(x: x, y: y)
+        if let pv = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) }
+    }
+
+    func setSize(_ w: Double, _ h: Double) {
+        var s = CGSize(width: w, height: h)
+        if let sv = AXValueCreate(.cgSize, &s) { AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sv) }
+    }
+
+    /// Fokusera: AXRaise + aktivera appen. Det enda sättet att lyfta ett fönster över andra appar.
+    func focus() {
+        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        app?.activate()
+    }
+
+    /// Är det här ett vanligt fönster, inte dialog, palett eller systemruta?
+    func isEligible(minW: Double, minH: Double, ignoredApps: Set<String>) -> Bool {
+        guard role == kAXWindowRole, subrole == kAXStandardWindowSubrole else { return false }
+        guard !isMinimized, !isFullScreen else { return false }
+        guard !ignoredApps.contains(appName) else { return false }
+        guard let f = frame, f.w >= minW, f.h >= minH else { return false }
+        return true
+    }
+}
+
+enum AX {
+    static var trusted: Bool { AXIsProcessTrusted() }
+
+    static func requestTrust() {
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        AXIsProcessTrustedWithOptions(opts)
+    }
+
+    static func focusedWindow() -> AXWindow? {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return nil }
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &v) == .success, let el = v else { return nil }
+        return AXWindow(el as! AXUIElement, pid: app.processIdentifier)
+    }
+
+    static func windows(of app: NSRunningApplication) -> [AXWindow] {
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &v) == .success,
+              let arr = v as? [AXUIElement] else { return [] }
+        return arr.map { AXWindow($0, pid: app.processIdentifier) }
+    }
+
+    /// Alla fönster i alla vanliga appar. Dyrt; anropa sparsamt.
+    static func allWindows() -> [AXWindow] {
+        NSWorkspace.shared.runningApplications
+            // Appar utan Dock-ikon (Owlhnote) kan också ha vanliga fönster; isEligible sållar.
+            .filter { $0.activationPolicy != .prohibited }
+            .flatMap { windows(of: $0) }
+    }
+
+    /// Synliga vanliga fönster framifrån och bakåt: (fönster-id, pid, ram i Quartz-koordinater).
+    static func zOrder() -> [(id: CGWindowID, pid: pid_t, frame: Rect)] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return [] }
+        return list.compactMap { d in
+            guard (d[kCGWindowLayer as String] as? Int) == 0, let id = d[kCGWindowNumber as String] as? CGWindowID,
+                  let pid = d[kCGWindowOwnerPID as String] as? pid_t,
+                  let b = d[kCGWindowBounds as String] as? [String: Double] else { return nil }
+            return (id, pid, Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, w: b["Width"] ?? 0, h: b["Height"] ?? 0))
+        }
+    }
+
+    /// Fönster som syns just nu: inte minimerade, inte i gömda appar, inte på andra skrivbord.
+    static func onScreenWindowIDs() -> Set<CGWindowID> { Set(zOrder().map(\.id)) }
+
+    /// Översta vanliga fönstret (nivå 0) under punkten. Våra egna hoppas över, liksom högre nivåer:
+    /// Docken lägger tillfälligt ett osynligt helskärmsfönster på nivå 20 (när den gömda Docken
+    /// visas, Mission Control), och det skulle annars täcka alla stashar.
+    static func topWindow(at x: Double, _ y: Double) -> (id: CGWindowID, pid: pid_t)? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return nil }
+        let me = ProcessInfo.processInfo.processIdentifier
+        for d in list {
+            guard let id = d[kCGWindowNumber as String] as? CGWindowID,
+                  let owner = d[kCGWindowOwnerPID as String] as? pid_t,
+                  let b = d[kCGWindowBounds as String] as? [String: Double] else { continue }
+            if owner == me || (d[kCGWindowAlpha as String] as? Double ?? 1) == 0 { continue }
+            guard (d[kCGWindowLayer as String] as? Int) == 0 else { continue }
+            if Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, w: b["Width"] ?? 0, h: b["Height"] ?? 0).contains(x, y) { return (id, owner) }
+        }
+        return nil
+    }
+
+    /// Ligger en meny, popover eller panel över vanliga fönster under punkten? Räknas: alla
+    /// fönster över nivå 0 som den aktiva appen äger, och alla popup-menyer (även menyradsextras).
+    /// Dockens osynliga helskärmsfönster (nivå 20) räknas inte, se `topWindow`.
+    static func popupAt(_ x: Double, _ y: Double) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        for d in list {
+            guard let owner = d[kCGWindowOwnerPID as String] as? pid_t,
+                  let b = d[kCGWindowBounds as String] as? [String: Double],
+                  let layer = d[kCGWindowLayer as String] as? Int else { continue }
+            if owner == me || (d[kCGWindowAlpha as String] as? Double ?? 1) == 0 { continue }
+            guard Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, w: b["Width"] ?? 0, h: b["Height"] ?? 0).contains(x, y) else { continue }
+            if layer == 0 { return false }
+            if layer == menuLevel || (layer > 0 && owner == front) { return true }
+        }
+        return false
+    }
+
+    /// Hör punkten till appen `pid`, i ett fönster som ligger framför `ref`? Gäller alla nivåer:
+    /// menyer, popovers, paneler och nya små fönster (Visa info) som appen öppnar från den utfällda rutan.
+    /// Det översta fönstret under punkten avgör; våra egna och osynliga hoppas över.
+    static func pointerOnApp(_ pid: pid_t, inFrontOf ref: CGWindowID, at x: Double, _ y: Double) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        let me = ProcessInfo.processInfo.processIdentifier
+        for d in list {
+            guard let id = d[kCGWindowNumber as String] as? CGWindowID,
+                  let owner = d[kCGWindowOwnerPID as String] as? pid_t,
+                  let b = d[kCGWindowBounds as String] as? [String: Double] else { continue }
+            if id == ref { return false }
+            if owner == me || (d[kCGWindowAlpha as String] as? Double ?? 1) == 0 { continue }
+            let f = Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, w: b["Width"] ?? 0, h: b["Height"] ?? 0)
+            if f.contains(x, y) { return owner == pid }
+        }
+        return false
+    }
+
+    /// Fönstret under punkten, vilket element man än träffar i det. Frågan får högst 50 ms.
+    static func windowAt(_ p: CGPoint) -> AXWindow? {
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sys, 0.05)
+        var el: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success, let el else { return nil }
+        AXUIElementSetMessagingTimeout(el, 0.05)
+        var pid: pid_t = 0
+        AXUIElementGetPid(el, &pid)
+        var roleV: CFTypeRef?
+        AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleV)
+        if roleV as? String == kAXWindowRole { return AXWindow(el, pid: pid) }
+        var win: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
+        return AXWindow(win as! AXUIElement, pid: pid)
+    }
+
+    /// Fönstret vars titelrad (eller tomma flik-/verktygsrad) ligger under punkten, annars nil.
+    /// Räknas: översta 52 px av fönstret utom de 6 px närmast kanten (där ändrar man storlek), och elementet där är inget man dubbelklickar i för
+    /// att göra något annat (text, knapp, flik). Varje fråga får högst 50 ms.
+    static func titleBarWindow(at p: CGPoint) -> AXWindow? {
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sys, 0.05)
+        var el: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success, let el else { return nil }
+        AXUIElementSetMessagingTimeout(el, 0.05)
+        var pid: pid_t = 0
+        AXUIElementGetPid(el, &pid)
+        var roleV: CFTypeRef?
+        AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleV)
+        let role = roleV as? String ?? ""
+        let chrome: Set<String> = [kAXWindowRole, kAXToolbarRole, kAXGroupRole, kAXTabGroupRole, kAXStaticTextRole,
+                                   kAXImageRole, kAXUnknownRole, "AXTitlebar"]
+        guard chrome.contains(role) else { return nil }
+        let w: AXWindow
+        if role == kAXWindowRole { w = AXWindow(el, pid: pid) }
+        else {
+            var win: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
+            w = AXWindow(win as! AXUIElement, pid: pid)
+        }
+        guard let f = w.frame, p.y >= f.y, p.y - f.y < 52 else { return nil }
+        // Kanten och hörnen är till för att ändra storlek, inte för att flytta.
+        let grip = 6.0
+        guard p.y - f.y >= grip, p.x - f.x >= grip, f.maxX - p.x >= grip else { return nil }
+        return w
+    }
+
+    /// Bundle-id för appikonen i Docken under punkten (Quartz-koordinater), annars nil.
+    static func dockApp(at p: CGPoint) -> String? {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
+        let dockPid = dock.processIdentifier
+        // Frågan går till appen under punkten; en app som hänger får inte hålla upp oss.
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sys, 0.05)
+        var el: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success,
+              let el else { return nil }
+        var pid: pid_t = 0
+        AXUIElementGetPid(el, &pid)
+        guard pid == dockPid else { return nil }
+        var sub: CFTypeRef?, url: CFTypeRef?
+        AXUIElementCopyAttributeValue(el, kAXSubroleAttribute as CFString, &sub)
+        guard (sub as? String) == "AXApplicationDockItem" else { return nil }
+        AXUIElementCopyAttributeValue(el, kAXURLAttribute as CFString, &url)
+        return (url as? URL).flatMap { Bundle(url: $0)?.bundleIdentifier }
+    }
+
+    /// Miniatyren under punkten i Mission Control: titel och ram. Docken visar varje fönster som en
+    /// AXButton i gruppen "mc.windows". Träffsökning på punkten går igenom till fönstret under,
+    /// så knapparna letas upp i trädet. Titeln kan vara förkortad med "…" i mitten.
+    static func missionControlThumb(at x: Double, _ y: Double) -> (title: String, frame: Rect)? {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
+        let app = AXUIElementCreateApplication(dock.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.05)
+        func attr<T>(_ e: AXUIElement, _ n: String) -> T? {
+            var v: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, n as CFString, &v) == .success ? v as? T : nil
+        }
+        func search(_ e: AXUIElement, depth: Int) -> (String, Rect)? {
+            let kids: [AXUIElement] = attr(e, kAXChildrenAttribute) ?? []
+            if (attr(e, "AXIdentifier") as String?) == "mc.windows" {
+                for b in kids {
+                    guard let pv: AXValue = attr(b, kAXPositionAttribute), let sv: AXValue = attr(b, kAXSizeAttribute) else { continue }
+                    var p = CGPoint.zero, s = CGSize.zero
+                    AXValueGetValue(pv, .cgPoint, &p); AXValueGetValue(sv, .cgSize, &s)
+                    let f = Rect(x: p.x, y: p.y, w: s.width, h: s.height)
+                    if f.contains(x, y) { return ((attr(b, kAXTitleAttribute) as String?) ?? "", f) }
+                }
+                return nil
+            }
+            guard depth < 4 else { return nil }
+            for k in kids { if let hit = search(k, depth: depth + 1) { return hit } }
+            return nil
+        }
+        return search(app, depth: 0).map { (title: $0.0, frame: $0.1) }
+    }
+
+    /// Dock-badgar: Dockens AXList har en AXStatusLabel per ikon med badge-texten.
+    static func dockBadges() -> [String: String] {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return [:] }
+        let ax = AXUIElementCreateApplication(dock.processIdentifier)
+        var out: [String: String] = [:]
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(ax, kAXChildrenAttribute as CFString, &v) == .success,
+              let lists = v as? [AXUIElement] else { return [:] }
+        for list in lists {
+            var c: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(list, kAXChildrenAttribute as CFString, &c) == .success,
+                  let items = c as? [AXUIElement] else { continue }
+            for it in items {
+                var t: CFTypeRef?, b: CFTypeRef?
+                AXUIElementCopyAttributeValue(it, kAXTitleAttribute as CFString, &t)
+                AXUIElementCopyAttributeValue(it, "AXStatusLabel" as CFString, &b)
+                if let title = t as? String, let badge = b as? String, !badge.isEmpty { out[title] = badge }
+            }
+        }
+        return out
+    }
+}
+
+/// Skärmar i Quartz-koordinater (AppKit har origo nere till vänster; AX uppe till vänster).
+enum Screen {
+    static func quartz(_ f: NSRect) -> Rect {
+        let primaryH = NSScreen.screens.first?.frame.height ?? 0
+        return Rect(x: f.origin.x, y: primaryH - (f.origin.y + f.height), w: f.width, h: f.height)
+    }
+
+    /// Stabilt id per skärm (display UUID om tillgängligt, annars NSScreen-hash).
+    static func id(of s: NSScreen) -> String {
+        if let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+           let uuid = CGDisplayCreateUUIDFromDisplayID(n.uint32Value)?.takeRetainedValue() {
+            return CFUUIDCreateString(nil, uuid) as String
+        }
+        return String(s.hash)
+    }
+
+    /// Alla skärmar: id och synlig ram (minus menyrad och Dock) i Quartz-koordinater.
+    static func all() -> [(id: String, frame: Rect)] {
+        NSScreen.screens.map { (id(of: $0), quartz($0.visibleFrame)) }
+    }
+
+    /// Ligger punkten i någon skärms menyrad (mellan skärmens överkant och den synliga ramen)?
+    static func inMenuBar(_ x: Double, _ y: Double) -> Bool {
+        NSScreen.screens.contains { s in
+            let full = quartz(s.frame), vis = quartz(s.visibleFrame)
+            return x >= full.x && x < full.x + full.w && y >= full.y && y < vis.y
+        }
+    }
+
+    static func mousePosition() -> (Double, Double) {
+        guard let primary = NSScreen.screens.first else { return (0, 0) }
+        let p = NSEvent.mouseLocation
+        return (p.x, primary.frame.height - p.y)
+    }
+
+    /// Skärm-id för den skärm som innehåller mitten av ramen.
+    static func idContaining(_ r: Rect) -> String? {
+        let cx = r.x + r.w / 2, cy = r.y + r.h / 2
+        return all().first { $0.frame.contains(cx, cy) }?.id
+    }
+}
+
+/// Säger till när den aktiva appen byter fokuserat fönster. macOS skickar ingen appaktivering när
+/// man byter mellan fönster i samma app (Mission Control, ⌘`), så det kräver en AX-observatör.
+final class FocusWatcher {
+    private var observer: AXObserver?
+    private var pid: pid_t = 0
+    var onChange: () -> Void = {}
+
+    /// Lyssna på appen `pid` i stället för den förra.
+    func watch(_ pid: pid_t) {
+        guard pid != self.pid else { return }
+        stop()
+        self.pid = pid
+        var obs: AXObserver?
+        guard AXObserverCreate(pid, { _, _, _, refcon in
+            Unmanaged<FocusWatcher>.fromOpaque(refcon!).takeUnretainedValue().onChange()
+        }, &obs) == .success, let obs else { return }
+        let app = AXUIElementCreateApplication(pid)
+        AXObserverAddNotification(obs, app, kAXFocusedWindowChangedNotification as CFString,
+                                  Unmanaged.passUnretained(self).toOpaque())
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        observer = obs
+    }
+
+    private func stop() {
+        if let o = observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode) }
+        observer = nil; pid = 0
+    }
+}
+
+/// Följer Mission Control via Dockens egna notiser: AXExposeShowAllWindows när det öppnas,
+/// AXExposeExit när det stängt klart (efter stängningsanimationen). Dockens fönster duger inte
+/// som tecken: Docken visar samma sorts helskärmsfönster när den gömda Docken fälls fram.
+/// Docken kan startas om, så observatören byggs om när Dockens pid ändrats.
+final class MissionControlWatcher {
+    private var observer: AXObserver?
+    private var pid: pid_t = 0
+    private(set) var isOpen = false
+    var onExit: () -> Void = {}
+
+    fileprivate func note(_ name: String) {
+        if name == "AXExposeShowAllWindows" { isOpen = true }
+        if name == "AXExposeExit" { isOpen = false; onExit() }
+    }
+
+    func watch() {
+        guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
+              dock.processIdentifier != pid else { return }
+        if let o = observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode) }
+        observer = nil
+        pid = dock.processIdentifier
+        var obs: AXObserver?
+        guard AXObserverCreate(pid, { _, _, name, refcon in
+            Unmanaged<MissionControlWatcher>.fromOpaque(refcon!).takeUnretainedValue().note(name as String)
+        }, &obs) == .success, let obs else { return }
+        let app = AXUIElementCreateApplication(pid)
+        for n in ["AXExposeShowAllWindows", "AXExposeExit"] {
+            AXObserverAddNotification(obs, app, n as CFString, Unmanaged.passUnretained(self).toOpaque())
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        observer = obs
+    }
+}
+
+/// Säger till när ett bevakat fönster stängs eller minimeras. Annars märks det först nästa gång
+/// något läggs om, och taggen står kvar utan fönster. En observatör per app.
+final class WindowWatcher {
+    private var observers: [pid_t: AXObserver] = [:]
+    private var watched = Set<AXWindow>()
+    var onChange: () -> Void = {}
+
+    func watch(_ w: AXWindow) {
+        guard !watched.contains(w) else { return }
+        if observers[w.pid] == nil {
+            var obs: AXObserver?
+            guard AXObserverCreate(w.pid, { _, _, _, refcon in
+                Unmanaged<WindowWatcher>.fromOpaque(refcon!).takeUnretainedValue().onChange()
+            }, &obs) == .success, let obs else { return }
+            CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+            observers[w.pid] = obs
+        }
+        guard let obs = observers[w.pid] else { return }
+        for n in [kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification] {
+            AXObserverAddNotification(obs, w.element, n as CFString, Unmanaged.passUnretained(self).toOpaque())
+        }
+        watched.insert(w)
+    }
+
+    /// Glöm stängda fönster och avslutade appar.
+    func prune(keeping live: Set<AXWindow>) {
+        watched = watched.intersection(live)
+        let pids = Set(watched.map(\.pid))
+        for (pid, o) in observers where !pids.contains(pid) {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
+            observers[pid] = nil
+        }
+    }
+}

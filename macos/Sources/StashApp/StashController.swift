@@ -1,0 +1,801 @@
+import AppKit
+import StashCore
+
+/// Ägaren. Bara den här klassen flyttar stashade fönster. Övriga delar rapporterar
+/// pekarläge eller avsikt (spec, sektion 8: "one owner, model then diff").
+final class StashController {
+    /// Inställningarna som går att ändra i inställningsfönstret. Varje värde sparas för sig i
+    /// UserDefaults, så att ett nytt fält i `Settings` inte gör de sparade ogiltiga.
+    static let bools: [String: WritableKeyPath<Settings, Bool>] = [
+        "clickHold": \.clickHold, "leftEnabled": \.leftEnabled, "rightEnabled": \.rightEnabled,
+        "badges": \.badges, "stashAppSiblings": \.stashAppSiblings]
+    static let numbers: [String: WritableKeyPath<Settings, Double>] = [
+        "gutterFraction": \.gutterFraction, "gutterMax": \.gutterMax, "stageMargin": \.stageMargin,
+        "stripPx": \.stripPx, "dockWidthFraction": \.dockWidthFraction, "dockHeightFraction": \.dockHeightFraction,
+        "stackGap": \.stackGap, "recessMaxPx": \.recessMaxPx, "dragEdge": \.dragEdge,
+        "animationDuration": \.animationDuration]
+
+    static func loadSettings() -> Settings {
+        var s = Settings()
+        let d = UserDefaults.standard
+        for (k, p) in bools { if let v = d.object(forKey: k) as? Bool { s[keyPath: p] = v } }
+        for (k, p) in numbers { if let v = d.object(forKey: k) as? Double { s[keyPath: p] = v } }
+        return s
+    }
+
+    private(set) var settings = StashController.loadSettings()
+
+    /// Nya inställningar från inställningsfönstret. Sparas, och det som påverkas läggs om direkt.
+    func update(_ new: Settings) {
+        var new = new
+        if !new.leftEnabled && !new.rightEnabled { new.leftEnabled = settings.leftEnabled; new.rightEnabled = settings.rightEnabled }
+        let old = settings
+        guard new != old else { return }
+        settings = new
+        let d = UserDefaults.standard
+        for (k, p) in Self.bools where new[keyPath: p] != old[keyPath: p] { d.set(new[keyPath: p], forKey: k) }
+        for (k, p) in Self.numbers where new[keyPath: p] != old[keyPath: p] { d.set(new[keyPath: p], forKey: k) }
+
+        animator.duration = new.animationDuration
+        // Avstängt medan en ruta hålls kvar efter ett klick: släpp den, pekaren avgör.
+        if old.clickHold && !new.clickHold, let o = model.out, o.pose == .held { handle(.release, target: o.id); dwell.reset() }
+        if new.badges != old.badges { if new.badges { pollBadges() } else { badges = [:] } }
+        // Rännor och scen hänger på zonerna: bygg om dem (stashar på en avstängd sida flyttar över).
+        if Zones(screen: Self.probe, settings: new) != Zones(screen: Self.probe, settings: old)
+            || Zones(screen: Self.probeWide, settings: new) != Zones(screen: Self.probeWide, settings: old) {
+            zonesChanged()
+        } else if enabled {
+            refresh()
+        }
+    }
+    /// En liten och en bred skärm att jämföra zoner på: ändrades något som rör rännorna?
+    private static let probe = Rect(x: 0, y: 0, w: 2056, h: 1329)
+    private static let probeWide = Rect(x: 0, y: 0, w: 3440, h: 1440)
+
+    /// Appar användaren aldrig vill stasha. Läggs en app till avstashas dess fönster.
+    var userIgnoredApps: [String] = UserDefaults.standard.stringArray(forKey: "ignoredApps") ?? [] {
+        didSet {
+            UserDefaults.standard.set(userIgnoredApps, forKey: "ignoredApps")
+            for r in model.records where userIgnoredApps.contains(r.app) { unstash(r.id) }
+        }
+    }
+
+    private(set) var model = Model()
+    private var zones: [String: Zones] = [:]
+    private var windows: [Int: AXWindow] = [:]      // id -> fönster
+    private var ids: [AXWindow: Int] = [:]
+    private var nextID = 1
+    private var real: [Int: Rect] = [:]              // senast lästa verkliga ram
+    private var enabled = false
+
+    private var dwell: Dwell<String>
+    private var sampler: Timer?
+    private var badgeTimer: Timer?
+    private var focusSettle: DispatchWorkItem?
+    private let focusWatcher = FocusWatcher()
+    private let windowWatcher = WindowWatcher()
+    private let missionControl = MissionControlWatcher()
+    private let spines = SpineOverlay()
+    private lazy var animator = Animator(duration: settings.animationDuration)
+    private var badges: [String: String] = [:]
+
+    var ignoredApps: Set<String> { Self.builtInIgnored.union(userIgnoredApps) }
+    private static let builtInIgnored: Set<String> = ["OwlhTuc", "SecurityAgent", "UserNotificationCenter", "CoreServicesUIAgent",
+                                    "Notification Center", "Control Center", "Spotlight", "Dock", "loginwindow", "Installer"]
+
+    init() {
+        zones = Self.buildZones(settings)
+        dwell = Dwell(samples: settings.dwellSamples)
+        sampler = Timer.scheduledTimer(withTimeInterval: settings.samplePeriod, repeats: true) { [weak self] _ in self?.sample() }
+        badgeTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.pollBadges() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in self?.appActivated() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                               object: nil, queue: .main) { [weak self] _ in self?.zonesChanged() }
+        focusWatcher.onChange = { [weak self] in self?.focusChangedInApp() }
+        windowWatcher.onChange = { [weak self] in self?.refresh() }
+        // Göms, visas eller avslutas en app, eller byts skrivbord: taggarna följer fönstren.
+        let ws = NSWorkspace.shared.notificationCenter
+        for n in [NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification,
+                  NSWorkspace.activeSpaceDidChangeNotification] {
+            ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.renderSpines() }
+        }
+        ws.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refresh()
+        }
+        if let a = NSWorkspace.shared.frontmostApplication { focusWatcher.watch(a.processIdentifier) }
+        missionControl.onExit = { [weak self] in self?.missionControlClosed() }
+        missionControl.watch()
+        Persistence.restore(into: self)
+        startMode()
+    }
+
+    /// Start av appen slår på läget: fönstret i fokus blir huvud, resten på dess skärm stashas (som ⌘⌥M).
+    /// Inget fönster i fokus (Finder utan fönster, appen startad från Spotlight): översta fönstret på scenen.
+    private func startMode() {
+        guard let w = AX.focusedWindow().flatMap({ $0.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH,
+                                                                  ignoredApps: ignoredApps) ? $0 : nil })
+                ?? zoneAtPointer().flatMap({ stageWindow(on: $0) }) else { return }
+        stashOthers(keep: w)
+    }
+
+    /// Zoner per skärm. En kant mot en grannskärm är ränna ändå (se `Zones`).
+    static func buildZones(_ s: Settings) -> [String: Zones] {
+        var out: [String: Zones] = [:]
+        for sc in Screen.all() { out[sc.id] = Zones(screenID: sc.id, screen: sc.frame, settings: s) }
+        return out
+    }
+
+    private func zone(for w: AXWindow) -> Zones? {
+        guard let f = w.frame, let id = Screen.idContaining(f) else { return zones.values.first }
+        return zones[id]
+    }
+
+    private func zoneAtPointer() -> Zones? {
+        let (px, py) = Screen.mousePosition()
+        return zones.values.first { $0.screen.contains(px, py) } ?? zones.values.first
+    }
+
+    // MARK: Identitet
+
+    private func id(for w: AXWindow) -> Int {
+        if let i = ids[w] { return i }
+        let i = nextID; nextID += 1
+        ids[w] = i; windows[i] = w
+        return i
+    }
+
+    private func readReal(_ id: Int) -> Rect? {
+        guard let f = windows[id]?.frame else { return nil }
+        real[id] = f
+        return f
+    }
+
+    // MARK: Modell -> fönster
+
+    private func apply(_ r: Record) {
+        guard let w = windows[r.id], var target = model.target(for: r, zones: zones) else { return }
+        if let t = animator.target(r.id), t.nearlyEquals(target) { return }     // redan på väg dit
+        guard let cur = real[r.id] ?? readReal(r.id), !cur.nearlyEquals(target) else { return }
+        var from = cur
+        if abs(cur.w - target.w) > 1 || abs(cur.h - target.h) > 1 {
+            // storleken sätts direkt och läses tillbaka; bara positionen animeras
+            w.setSize(target.w, target.h)
+            if let got = w.frame {
+                from = Rect(x: cur.x, y: cur.y, w: got.w, h: got.h)
+                if abs(got.w - target.w) > 1 || abs(got.h - target.h) > 1 {
+                    // appen vägrade storleken: anta den verkliga och lägg om
+                    model.adoptSize(id: r.id, real: got, zones: zones)
+                    model.restack(zones: zones, settings: settings)
+                    restackedInApply = true
+                    if let r2 = model.record(r.id), let t2 = model.target(for: r2, zones: zones) { target = t2 }
+                }
+            }
+        }
+        real[r.id] = target       // pekartest och nästa apply räknar med målet medan den rör sig
+        animator.move(r.id, w, from: from, to: target) { [weak self] in _ = self?.readReal(r.id); self?.renderSpines() }
+    }
+
+    /// Bara fönster som syns får tagg: inte de i en gömd app eller på ett annat skrivbord.
+    private func renderSpines() {
+        let onScreen = AX.onScreenWindowIDs()
+        var wids: [Int: CGWindowID] = [:]
+        for r in model.records { if let wid = windows[r.id]?.windowID { wids[r.id] = wid } }
+        let shown = model.records.filter { wids[$0.id].map(onScreen.contains) ?? false }
+        spines.render(records: shown, model: model, badges: badges, zones: zones, settings: settings, windowIDs: wids,
+                      moving: animator.moving)
+    }
+
+    private var restackedInApply = false
+
+    /// Varje record läses färskt ur modellen. Vägrade en app sin storlek lades stapeln om mitt
+    /// i: då körs ett varv till, så att de redan flyttade också får sina nya platser.
+    private func applyAll() {
+        for _ in 0..<2 {
+            restackedInApply = false
+            for id in model.records.map(\.id) { if let r = model.record(id) { apply(r) } }
+            if !restackedInApply { return }
+        }
+    }
+
+    private func refresh() {
+        // döda och minimerade fönster bort; de minimerade rörs inte, de ligger i Docken
+        for r in model.records {
+            let w = windows[r.id]
+            if (readReal(r.id) == nil && w?.isGone != false) || w?.isMinimized == true {
+                _ = model.unstash(id: r.id, zones: zones, settings: settings)
+                animator.cancel(r.id); real[r.id] = nil
+            }
+        }
+        let live = model.records.compactMap { windows[$0.id] }
+        live.forEach(windowWatcher.watch)
+        windowWatcher.prune(keeping: Set(live))
+        model.restack(zones: zones, settings: settings)
+        applyAll()
+        model.restack(zones: zones, settings: settings)   // en gång till med verkliga höjder
+        applyAll()
+        renderSpines()
+        dwell.reset()
+        Persistence.save(self)
+    }
+
+    // MARK: Kommandon
+
+    /// `pre`: ramen fönstret återställs till vid avstash (ett drag in: där det låg innan draget).
+    /// `zones`: skärmen det stashas på, annars den fönstret ligger på.
+    /// `apply` false: bara modellen; den som anropar kör `refresh` själv (efter en animation).
+    /// `centerY`: drag, rutan tar platsen i stapeln vid den höjden.
+    func stash(_ w: AXWindow, side: Side, pre: Rect? = nil, zones dz: Zones? = nil, centerY: Double? = nil, apply: Bool = true) {
+        guard w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps), let f = w.frame,
+              let z = dz ?? zone(for: w) else { return }
+        enabled = true
+        let id = id(for: w)
+        real[id] = f
+        model.stash(id: id, side: side, frame: pre ?? f, app: w.appName, bundleID: w.bundleID, title: w.title,
+                    centerY: centerY, zones: z, settings: settings)
+        guard apply else { return }
+        refresh()
+    }
+
+    /// Stasha ett fönster från skärm `a` in på skärm `b`, på den sida det låg närmast.
+    /// Ramen före stash räknas om till `b`, så en avstash lägger det på `b`.
+    private func stash(_ w: AXWindow, over a: Zones, to b: Zones) {
+        guard let f = w.frame else { return }
+        let mf = Zones.map(f, from: a.screen, to: b.screen)
+        let side = nearestSide(mf, in: b.screen)
+        let id = id(for: w)
+        real[id] = f
+        model.stash(id: id, side: side, frame: mf, app: w.appName, bundleID: w.bundleID, title: w.title,
+                    centerY: nil, zones: b, settings: settings)
+    }
+
+    func stashFocused(side: Side) {
+        guard let w = AX.focusedWindow() else { return }
+        stash(w, side: side, apply: false)
+        // Vägrades fönstret (dialog, palett, för litet) ska inte resten av appen åka iväg.
+        guard let id = ids[w], model.record(id) != nil else { return }
+        if settings.stashAppSiblings, let app = w.app, let z = zone(for: w) {
+            for o in AX.windows(of: app) where o != w && !isStashed(o) && zone(for: o)?.screenID == z.screenID {
+                stash(o, side: side, apply: false)
+            }
+        }
+        refresh()
+        if let r = model.record(id), !model.above(r).isEmpty { restackAfterReturn(r) }
+    }
+
+    /// Ligger i en ränna nu. (`ids` minns alla fönster vi någonsin rört, även avstashade.)
+    private func isStashed(_ w: AXWindow) -> Bool { ids[w].flatMap { model.record($0) } != nil }
+
+    /// `dropped`: ramen fönstret hade när det släpptes efter ett drag ut. Det stannar där, i den
+    /// storleken, inom skärmen. Utan: tillbaka till ramen före stash.
+    func unstash(_ id: Int, dropped: Rect? = nil) {
+        guard let w = windows[id], let r = model.record(id),
+              let pre = model.unstash(id: id, zones: zones, settings: settings) else { return }
+        var f = pre
+        if let d = dropped, let z = zones.values.first(where: { $0.screen.contains(d.x + d.w / 2, d.midY) }) ?? zones[r.screen] {
+            f = clamp(d, into: z.screen)
+        }
+        animator.cancel(id)
+        w.place(f)
+        real[id] = nil
+        refresh()
+    }
+
+    /// Return-tangenten: stash -> avstasha, scenfönster -> blir huvud och alla andra stashas.
+    func toggleFocused() {
+        guard let w = AX.focusedWindow() else { return }
+        if let id = ids[w], isStashed(w) { unstash(id) } else { stashOthers(keep: w) }
+    }
+
+    func stashOthers(keep: AXWindow) {
+        guard keep.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps), let z = zone(for: keep) else { return }
+        enabled = true
+        let keepID = id(for: keep)
+        var others: [(AXWindow, Rect)] = []
+        for w in AX.allWindows() where w != keep && !isStashed(w) {
+            guard w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps), let f = w.frame,
+                  Screen.idContaining(f) == z.screenID else { continue }
+            if f.maxX > z.stage.x && f.x < z.stage.maxX { others.append((w, f)) }
+        }
+        // Bara modellen per fönster; en enda refresh på slutet (annars en full omläggning per fönster).
+        for (w, f) in others.sorted(by: { $0.1.y < $1.1.y }) {
+            stash(w, side: nearestSide(f, in: z.screen), apply: false)
+        }
+        if model.record(keepID) != nil {
+            _ = model.unstash(id: keepID, zones: zones, settings: settings)
+            animator.cancel(keepID); real[keepID] = nil
+        }
+        if model.mains[z.screenID]?.id != keepID { model.mains[z.screenID] = Main(id: keepID, pre: keep.frame) }
+        keep.place(z.stage)
+        keep.focus()
+        refresh()
+    }
+
+    /// ⌘⌥+klick. Träffar pekaren en stash byter den plats med scenfönstret och klicket äts upp.
+    /// Scenfönstret är det översta vanliga fönstret vars mitt ligger på scenen och som inte är stashat.
+    /// (Fokus duger inte: stashen under pekaren har fokus när man klickar på den.)
+    func swapAtPointer() -> Bool {
+        guard enabled, case .stash(let id) = classify() else { return false }
+        return swap(id)
+    }
+
+    /// Stashen `id` byter plats med scenfönstret.
+    @discardableResult
+    private func swap(_ id: Int, animated: Bool = true) -> Bool {
+        guard let r = model.record(id), let w = windows[id], let z = zones[r.screen] else { return false }
+        let tileW = stageWindow(on: z, excluding: w)
+        let tile = tileW.flatMap { t in t.frame.map { (id: self.id(for: t), frame: $0, app: t.appName, bundleID: t.bundleID, title: t.title) } }
+        model.swap(stash: id, tile: tile)
+        real[id] = nil
+        if let t = tile { real[t.id] = nil }
+        place(id, w, at: tile?.frame ?? z.stage, animated: animated) { [weak self] in self?.refresh() }
+        w.focus()
+        return true
+    }
+
+    /// Ett fönster tar scenen (eller scenfönstrets plats). Animerat: det får sin nya storlek
+    /// direkt, förankrat i kanten som vetter mot målet så att det som syns står still, och glider
+    /// sedan dit som en låda. Bara positionen animeras (storlek bild för bild hackar i tunga appar).
+    /// Därefter `then`, där den gamla huvudrutan glider ut bakom den nya. Ramen läses alltid tillbaka.
+    private func place(_ id: Int, _ w: AXWindow, at f: Rect, animated: Bool, then: @escaping () -> Void) {
+        animator.cancel(id)
+        guard animated, let cur = w.frame, !cur.nearlyEquals(f) else {
+            w.place(f); then(); return
+        }
+        let start = drawerStart(from: cur, to: f)
+        let got = w.place(start) ?? start          // vägrad storlek: glid i den storlek appen tog
+        animator.move(id, w, from: got, to: Rect(x: f.x, y: f.y, w: got.w, h: got.h)) {
+            w.place(f)
+            then()
+        }
+    }
+
+    // MARK: Drag in och ut
+
+    /// Ett tryck som kan bli ett fönsterdrag. Fönstret drar appen (eller systemet) själv; vi tittar bara,
+    /// visar skuggrutan och gör jobbet när knappen släpps.
+    private struct Drag {
+        let w: AXWindow
+        let start: CGPoint
+        let frame: Rect          // fönstrets ram vid trycket
+        let stashID: Int?        // satt om fönstret redan ligger i en ränna
+        var moving = false       // pekaren har gått förbi tröskeln från titelraden: det är ett fönsterdrag
+        var drop: Drop = .none
+        var zones: Zones?
+    }
+    private var drag: Drag?
+    private let ghost = Ghost()
+
+    func mouseDown(at p: CGPoint) {
+        drag = nil
+        press()
+        // Bara titelraden kan bli ett fönsterdrag; en AX-fråga per tryck.
+        guard let w = AX.titleBarWindow(at: p), w.pid != getpid(), let f = w.frame else { return }
+        let sid = ids[w].flatMap { model.record($0) }?.id
+        guard sid != nil || w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps)
+        else { return }
+        drag = Drag(w: w, start: p, frame: f, stashID: sid)
+    }
+
+    func mouseDragged(to p: CGPoint) {
+        guard var d = drag else { return }
+        let travel = hypot(p.x - d.start.x, p.y - d.start.y)
+        if !d.moving {
+            guard travel > settings.dragThreshold else { return }
+            // Trycket var i titelraden, där drar macOS fönstret. Fönstrets ram duger inte som bevis:
+            // AX visar den gamla ramen tills knappen släpps.
+            d.moving = true
+            if let id = d.stashID { animator.cancel(id) }
+        }
+        let z = zones.values.first { $0.screen.contains(p.x, p.y) }
+        d.zones = z
+        d.drop = z.map { dropTarget(px: p.x, py: p.y, zones: $0, stashed: d.stashID != nil, travel: travel,
+                                    minTravel: settings.dragUnstashTravel, edge: settings.dragEdge) } ?? .none
+        // nytt mål (eller ny skärm): glid dit; samma mål: följ pekaren direkt
+        let glide = d.drop != drag?.drop || d.zones?.screenID != drag?.zones?.screenID
+        drag = d
+        // I rännan ändras rutan bara när pekaren byter plats i stapeln: glid dit.
+        var slide = glide
+        if case .side = d.drop { slide = true }
+        if let g = ghostFrame(d, at: p) { ghost.show(g, glide: slide) } else { ghost.hide() }
+    }
+
+    /// Musavlyssningen stängdes av (OwlhTuc var upptagen): släppet kan ha gått förlorat.
+    /// Släpp draget i stället för att hänga kvar i det.
+    func cancelDrag() {
+        release()
+        guard let d = drag else { return }
+        drag = nil
+        ghost.hide()
+        if d.moving, let id = d.stashID { real[id] = nil; refresh() }
+    }
+
+    func mouseUp(at p: CGPoint) {
+        defer { release() }        // efter draget: en stash som just flyttats är `landing` och berörs inte
+        if let t = missionControlThumb {
+            missionControlThumb = nil
+            pickInMissionControl(t, releasedAt: p)
+        }
+        guard let d = drag else { return }
+        drag = nil
+        ghost.hide()
+        guard d.moving else { return }
+        // Ändrades storleken var det en storleksändring (eller en skärm med annan skala), inte ett
+        // drag in eller ut. Ett vanligt fönster lämnas som det är; en stash läggs tillbaka i rännan.
+        if let f = d.w.frame, abs(f.w - d.frame.w) > 1 || abs(f.h - d.frame.h) > 1 {
+            if let id = d.stashID { real[id] = nil; refresh() }
+            return
+        }
+        switch d.drop {
+        case .side(let side):
+            stash(d.w, side: side, pre: d.stashID == nil ? d.frame : nil, zones: d.zones, centerY: p.y)
+        case .stage:
+            if let id = d.stashID, let f = d.w.frame { unstash(id, dropped: f) }
+        case .none:
+            if let id = d.stashID { real[id] = nil; refresh() }      // tillbaka på sin plats
+        }
+        dwell.reset()
+    }
+
+    // MARK: Tryck i en stash (spec 5.3, `held`)
+
+    /// Knappen ner. I en stash: den hålls ute så länge knappen är nere, så att den inte fälls in
+    /// när man drar en fil, ett mejl eller text ut över scenen. Någon annanstans: en utfälld
+    /// ruta fälls in direkt. Med `clickHold` hålls rutan ute efter släppet också, tills man
+    /// trycker någon annanstans; då blir den `peek` och pekarens läge spelas upp igen.
+    private func press() {
+        guard enabled, !model.records.isEmpty else { return }
+        if case .stash(let i) = classify() { handle(.press, target: i) } else { handle(.pressOut) }
+        dwell.reset()
+    }
+
+    /// Knappen upp: `held` blir `peek`, och pekarens läge just nu spelas upp igen (dwell
+    /// nollställs). Är pekaren ute på scenen fälls rutan in, är den kvar i rutan stannar den ute.
+    /// Med `clickHold` stannar den `held` (övergångstabellen).
+    private func release() {
+        guard enabled, let o = model.out, o.pose == .held else { return }
+        handle(.release, target: o.id)
+        dwell.reset()
+    }
+
+    /// Där fönstret syns om man släpper nu. I en ränna: hela rutan som den ser ut utfälld vid kanten,
+    /// så det syns tydligt var den fäster. Ut på scenen: ingen, fönstret självt syns där det hamnar.
+    private func ghostFrame(_ d: Drag, at p: CGPoint) -> Rect? {
+        guard let z = d.zones else { return nil }
+        switch d.drop {
+        case .none:
+            return nil
+        case .side(let side):
+            var m = model
+            let id = d.stashID ?? -1
+            m.stash(id: id, side: side, frame: d.frame, app: d.w.appName, bundleID: nil, title: "",
+                    centerY: p.y, zones: z, settings: settings)
+            guard var r = m.record(id) else { return nil }
+            r.pose = .peek
+            return m.target(for: r, zones: zones).map { clipVertically($0, to: z.screen) }
+        case .stage:
+            return nil      // fönstret självt visar var det hamnar: det stannar där det släpps
+        }
+    }
+
+    // MARK: Dock
+
+    private var pendingDock: String?        // bundle-id för appen som just klickades i Docken
+    private var missionControlPick: Date?   // klick i Mission Control: fönstret som får fokus blir huvud
+    private var missionControlThumb: (title: String, frame: Rect)?   // miniatyren trycket träffade
+    private var pendingMissionControl: AXWindow?   // valt i Mission Control, blir huvud när det stängt
+
+    /// Vanligt klick någonstans. Träffar det en app i Docken blir appens fönster huvud när appen
+    /// aktiveras. Var appen redan aktiv kommer ingen aktivering, så då hanteras det direkt.
+    /// I Mission Control: fönstret man väljer blir huvud, i en ny app eller i samma.
+    func clicked(at p: CGPoint) {
+        guard enabled else { return }
+        missionControl.watch()                 // Docken kan ha startats om
+        let mc = missionControl.isOpen
+        missionControlPick = mc ? Date() : nil
+        if !mc { pendingMissionControl = nil }
+        missionControlThumb = mc ? AX.missionControlThumb(at: p.x, p.y) : nil
+        if mc { return }
+        guard let bundle = AX.dockApp(at: p) else { return }
+        pendingDock = bundle
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundle { appActivated() }
+    }
+
+    // MARK: Dubbelklick = maximera i arbetsytan
+
+    private var maximized: [CGWindowID: (pre: Rect, got: Rect)] = [:]   // maximerat av oss: ram före, ram det fick
+
+    /// Dubbelklick på ett fönsters titelrad. Anropas från klick-tappen innan appen får klicket:
+    /// returnerar true om vi tar det. Då zoomar macOS aldrig (inget att slåss med) och fönstret
+    /// läggs i arbetsytan, eller tillbaka om vi redan maximerat det. Textfält, flikar och knappar
+    /// släpps igenom.
+    func doubleClicked(at p: CGPoint) -> Bool {
+        guard enabled, let hit = AX.titleBarWindow(at: p), let f = hit.frame, let wid = hit.windowID,
+              !isStashed(hit),
+              hit.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps),
+              let z = zone(for: hit) else { return false }
+        DispatchQueue.main.async { [self] in
+            // Jämför mot ramen fönstret faktiskt fick: en app som vägrar scenstorleken ska ändå kunna återställas.
+            if let m = maximized.removeValue(forKey: wid), f.nearlyEquals(m.got) {
+                hit.place(m.pre)
+            } else if let got = hit.place(z.stage) {
+                maximized[wid] = (f, got)
+            }
+        }
+        return true
+    }
+
+    /// Fönstret blir huvud. I rännan: byter plats med scenfönstret. Annars tar det scenen och det
+    /// förra scenfönstret stashas på den sida som har minst.
+    private func makeMain(_ w: AXWindow, animated: Bool = true) {
+        guard w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps),
+              let z = zone(for: w) ?? zoneAtPointer() else { return }
+        if let id = ids[w], isStashed(w) { swap(id, animated: animated); return }
+        let id = id(for: w)
+        if model.mains[z.screenID]?.id == id, let f = w.frame, f.nearlyEquals(z.stage) { return }
+        if let old = stageWindow(on: z, excluding: w) {
+            let l = model.side(.left, on: z.screenID).count, r = model.side(.right, on: z.screenID).count
+            stash(old, side: l <= r ? .left : .right, apply: false)
+        }
+        model.mains[z.screenID] = Main(id: id, pre: w.frame)
+        place(id, w, at: z.stage, animated: animated) { [weak self] in self?.refresh() }
+        w.focus()
+    }
+
+    private func stageWindow(on z: Zones, excluding skip: AXWindow? = nil) -> AXWindow? {
+        var stashed = Set(model.records.compactMap { windows[$0.id]?.windowID })
+        if let wid = skip?.windowID { stashed.insert(wid) }
+        var byPid: [pid_t: [AXWindow]] = [:]
+        for e in AX.zOrder() where !stashed.contains(e.id) && z.stage.contains(e.frame.x + e.frame.w / 2, e.frame.midY) {
+            if byPid[e.pid] == nil { byPid[e.pid] = NSRunningApplication(processIdentifier: e.pid).map(AX.windows(of:)) ?? [] }
+            if let w = byPid[e.pid]?.first(where: { $0.windowID == e.id }),
+               w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps) { return w }
+        }
+        return nil
+    }
+
+    func unstashAll() { model.records.map(\.id).forEach { unstash($0) } }
+
+    func modeOff() {
+        unstashAll()
+        for m in model.mains.values { if let pre = m.pre, let w = windows[m.id] { w.place(pre) } }
+        model.mains = [:]; enabled = false
+        spines.clear()
+        Persistence.clear()
+    }
+
+    // MARK: Poser
+
+    private func focusMain(on screen: String) {
+        if let m = model.mains[screen], let w = windows[m.id] { w.focus() }
+        else if let z = zones[screen] { stageWindow(on: z)?.focus() }
+    }
+
+    /// Efter återgång (eller ny stash) ligger rutan överst. De som ska ligga ovanpå den
+    /// (mindre, eller lika stora och senare) fokuseras nerifrån och upp, sedan scenen.
+    /// macOS har inget z-API utan fokus; det här är den enda fokusbursten.
+    private func restackAfterReturn(_ prev: Record) {
+        for o in model.above(prev) { windows[o.id]?.focus() }
+        focusMain(on: prev.screen)
+    }
+
+    private func handle(_ ev: Event, target: Int? = nil) {
+        let wasOut = model.out
+        if let o = wasOut, let f = readReal(o.id) { model.adoptSize(id: o.id, real: f, zones: zones) }
+        guard model.handle(ev, target: target, clickHold: settings.clickHold) else { return }
+        model.restack(zones: zones, settings: settings)
+        applyAll()
+        let nowOut = model.out
+        if let n = nowOut, n.id != wasOut?.id { windows[n.id]?.focus() }
+        else if let p = wasOut, nowOut == nil { restackAfterReturn(p) }
+        renderSpines()
+    }
+
+    private enum Hit: Equatable { case stash(Int), stage, edge }
+
+    private func classify() -> Hit {
+        let (px, py) = Screen.mousePosition()
+        // Menyraden hör till appen i fokus, alltså den utfällda rutans: där fälls den inte in.
+        if let o = model.out, Screen.inMenuBar(px, py) { return .stash(o.id) }
+        guard let z = zoneAtPointer() else { return .edge }
+        if let o = model.out, let f = real[o.id], f.inset(by: settings.peekMargin).contains(px, py),
+           !(f.contains(px, py) && covered(o.id, px, py, ownApp: true)) { return .stash(o.id) }
+        // menyer, popovers och små fönster som den utfällda rutans app öppnat utanför rutan
+        if let o = model.out, let w = windows[o.id], let wid = w.windowID,
+           AX.pointerOnApp(w.pid, inFrontOf: wid, at: px, py) { return .stash(o.id) }
+        // Rutorna under pekaren. Vilken som syns avgörs av den verkliga z-ordningen (fokus), inte
+        // modellens: en ruta som fokuserats ligger över en mindre. Ligger ett annat fönster överst
+        // (Finder, en dialog) är pekaren i det, inte i någon ruta.
+        let under = model.records.sorted(by: { $0.isAbove($1) })
+            .filter { !$0.pose.isOut && $0.screen == z.screenID && z.strip > 0 && real[$0.id]?.contains(px, py) == true }
+        // En meny eller popover (t.ex. scenfönstrets) som ligger över stashen: pekaren är i menyn.
+        if let first = under.first, !AX.popupAt(px, py) {
+            guard let top = AX.topWindow(at: px, py) else { return .stash(first.id) }
+            if let r = under.first(where: { windows[$0.id]?.windowID == top.id }) { return .stash(r.id) }
+        }
+        return z.stage.contains(px, py) ? .stage : .edge
+    }
+
+    /// Ligger ett annat fönster (Finder, en dialog) ovanpå stashen under pekaren? Då är pekaren i det
+    /// fönstret, inte i rutan. `ownApp`: stashens egna menyer och popovers räknas som rutan.
+    /// Utanför marginalen runt rutan finns inget fönster under: där räknas rutan som träffad.
+    private func covered(_ id: Int, _ px: Double, _ py: Double, ownApp: Bool) -> Bool {
+        guard let w = windows[id], let wid = w.windowID, let top = AX.topWindow(at: px, py) else { return false }
+        return top.id != wid && !(ownApp && top.pid == w.pid)
+    }
+
+    private func sample() {
+        // Knappen nere på en titelrad: inget hover. Fälls rutan ut under trycket slåss vi med macOS om fönstret.
+        guard enabled, !model.records.isEmpty, drag == nil else { return }
+        let hit = classify()
+        let key: String
+        switch hit { case .stash(let i): key = "s\(i)"; case .stage: key = "stage"; case .edge: key = "edge" }
+        guard dwell.feed(key) != nil else { return }
+        switch hit {
+        case .stash(let i): handle(.enter, target: i)
+        case .stage:        handle(.leaveStage)
+        case .edge:         handle(.leaveEdge)
+        }
+    }
+
+    /// Släppt på en miniatyr i Mission Control: fönstret blir huvud direkt, innan Mission Control
+    /// hinner animera tillbaka det till sin gamla plats (annars åker det dit och sedan till scenen).
+    /// Släpps knappen utanför miniatyren var det ett drag (till ett annat skrivbord): rör inget.
+    /// Hittas inget fönster med titeln tar fokusvägen över.
+    private func pickInMissionControl(_ t: (title: String, frame: Rect), releasedAt p: CGPoint) {
+        guard enabled, t.frame.contains(p.x, p.y), let w = window(matching: t) else { return }
+        missionControlPick = nil
+        pendingMissionControl = w
+    }
+
+    /// Mission Control har stängt klart: fönstren står där de stod innan. Nu glider det valda
+    /// fönstret till scenen. Görs det medan Mission Control är öppet animerar Mission Control
+    /// ändå till de gamla platserna och fönstret hoppar när det stängt.
+    private func missionControlClosed() {
+        guard let w = pendingMissionControl else { return }
+        pendingMissionControl = nil
+        makeMain(w)
+    }
+
+    /// Fönstret en miniatyr visar. Titeln kan vara förkortad med "…" eller kortare än AX-titeln; flera träffar avgörs av
+    /// vilket fönsters proportioner som liknar miniatyrens. Alla fönster i apparna som har ett
+    /// känt fönster med titeln jämförs, så att appens andra fönster med samma titel (Heliums
+    /// tilläggsruta och huvudfönster) tävlar på lika villkor. Ingen känd träff: alla fönster.
+    private func window(matching t: (title: String, frame: Rect)) -> AXWindow? {
+        let parts = t.title.components(separatedBy: "…")
+        // Mission Control visar ibland en kortare titel än AX: Helium lägger till " – ingår i gruppen … – Helium".
+        // Därför räcker det att AX-titeln börjar med miniatyrens; proportionerna avgör sedan.
+        func matches(_ title: String) -> Bool {
+            guard parts.count == 2 else { return title.hasPrefix(t.title) }
+            return title.hasPrefix(parts[0]) && title.contains(parts[1])
+        }
+        let aspect = t.frame.w / max(t.frame.h, 1)
+        func best(_ ws: [AXWindow]) -> AXWindow? {
+            let c = ws.compactMap { w in w.frame.map { (w, $0) } }.filter { matches($0.0.title) }
+            return c.min { abs($0.1.w / max($0.1.h, 1) - aspect) < abs($1.1.w / max($1.1.h, 1) - aspect) }?.0
+        }
+        let apps = Set(windows.values.filter { matches($0.title) }.map(\.pid))
+        let pool = apps.isEmpty ? AX.allWindows()
+            : apps.compactMap { NSRunningApplication(processIdentifier: $0) }.flatMap(AX.windows(of:))
+        return best(pool)
+    }
+
+    /// Valet i Mission Control gäller bara fokusbytet som följer direkt på klicket. Stängdes
+    /// Mission Control utan val ska ett senare ⌘-tabb inte flytta något.
+    private var missionControlPicked: Bool {
+        guard let t = missionControlPick else { return false }
+        return Date().timeIntervalSince(t) < 1.5
+    }
+
+    /// Fokus bytte fönster inom den aktiva appen. Spelar bara roll efter ett val i Mission Control.
+    /// Notisen kommer när fokus redan har bytts, så här behövs ingen settle: agera direkt,
+    /// medan Mission Control fortfarande tonar ut, så att man inte ser den gamla layouten först.
+    private func focusChangedInApp() {
+        guard enabled, missionControlPicked, let fw = AX.focusedWindow() else { return }
+        missionControlPick = nil
+        focusSettle?.cancel()
+        makeMain(fw)
+    }
+
+    private func appActivated() {
+        if let a = NSWorkspace.shared.frontmostApplication { focusWatcher.watch(a.processIdentifier) }
+        guard enabled else { return }
+        renderSpines()        // fönsterordningen ändrades: sortera om taggarna ovanför sina fönster
+        focusSettle?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.missionControlPicked {
+                self.missionControlPick = nil
+                if let fw = AX.focusedWindow() { self.makeMain(fw) }
+                return
+            }
+            if let b = self.pendingDock {
+                self.pendingDock = nil
+                if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == b, let fw = AX.focusedWindow() {
+                    self.makeMain(fw); return
+                }
+            }
+            if let fw = AX.focusedWindow(), self.isStashed(fw) { return }
+            if case .stash = self.classify() { return }
+            self.handle(.stageFocused)
+        }
+        focusSettle = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + settings.focusSettle, execute: item)
+    }
+
+    private func zonesChanged() {
+        let old = zones
+        zones = Self.buildZones(settings)
+        guard enabled else { return }
+        let fallback = Screen.all().first?.id ?? ""
+        model.zonesChanged(old: old, new: zones, fallback: fallback)
+        // En ny skärm som är större än alla som fanns: allt flyttar dit.
+        let widest = old.values.map(\.screen.w).max() ?? 0
+        if let big = zones.values.filter({ old[$0.screenID] == nil }).max(by: { $0.screen.w < $1.screen.w }),
+           big.screen.w > widest {
+            let all = AX.allWindows()
+            for z in zones.values where z.screenID != big.screenID {
+                // fönster som låg öppna där och inte hanteras än stashas också in på den stora
+                let loose = all.filter { w in
+                    ids[w].map { model.record($0) == nil && !model.isMain($0) } ?? true
+                        && w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps)
+                        && w.frame.flatMap(Screen.idContaining) == z.screenID
+                }
+                model.moveScreen(from: z, to: big)
+                for w in loose { stash(w, over: z, to: big) }
+            }
+        }
+        for (sid, m) in model.mains { if let z = zones[sid], let w = windows[m.id] { w.place(z.stage) } }
+        refresh()
+    }
+
+    private func pollBadges() {
+        guard enabled, settings.badges, !model.records.isEmpty else { return }
+        let found = AX.dockBadges()
+        var next: [String: String] = [:]
+        for r in model.records {
+            if let b = found[r.app] { next[r.app] = b }
+            else if let w = windows[r.id], let m = w.title.range(of: #"\((\d+)\)"#, options: .regularExpression) {
+                next[r.app] = String(w.title[m]).trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+            }
+        }
+        if next != badges { badges = next; renderSpines() }
+    }
+
+    // MARK: Persistens-stöd
+
+    func snapshot() -> Persistence.Snapshot {
+        Persistence.Snapshot(model: model, keys: model.records.map { r in
+            let w = windows[r.id]
+            return Persistence.Key(id: r.id, bundleID: r.bundleID, title: r.title, pid: w?.pid ?? 0,
+                                   windowID: w?.windowID, frame: real[r.id])
+        })
+    }
+
+    func adopt(_ snap: Persistence.Snapshot) {
+        // Matcha sparade records mot levande fönster: fönster-id, annars samma pid och ram
+        // (en stash ligger kvar där vi lade den), sist bundle + titel. Varje fönster tas en gång.
+        var m = snap.model
+        var kept: [Record] = []
+        var free = AX.allWindows()
+        for r in m.records {
+            guard let key = snap.keys.first(where: { $0.id == r.id }) else { continue }
+            let same = free.filter { $0.bundleID == key.bundleID }
+            let hit = key.windowID.flatMap { wid in free.first { $0.windowID == wid } }
+                ?? key.frame.flatMap { f in same.first { $0.pid == key.pid && $0.frame.map { $0.nearlyEquals(f) } == true } }
+                ?? same.first { $0.pid == key.pid && $0.title == key.title }
+                ?? same.first { $0.title == key.title }
+            guard let w = hit else { continue }
+            free.removeAll { $0 == w }
+            let id = id(for: w)
+            var rr = r; rr.id = id; rr.pose = .rest
+            kept.append(rr)
+            if let f = w.frame { real[id] = f }
+        }
+        m.records = kept
+        m.mains = [:]
+        model = m
+        if !kept.isEmpty { enabled = true; refresh() }
+    }
+}
+
