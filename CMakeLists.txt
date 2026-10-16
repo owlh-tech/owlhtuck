@@ -46,6 +46,12 @@ target_sources(pocket-core PRIVATE
 # FilePeek reads image sizes with QImageReader (QtGui, no QGuiApplication needed).
 target_link_libraries(pocket-core PUBLIC Qt6::Gui)
 
+# core: web addresses and favicons
+# (the url area adds Url.* and Favicons.* here)
+
+# core: emoji
+# (the emoji area adds Emoji.* and the emoji.json resource here)
+
 # The library a host links: the window, the Win32 wrappers and the QML
 # module `Pocket`. It knows nothing about wintuck.
 qt_add_library(pocket STATIC
@@ -90,6 +96,9 @@ set(POCKET_PREVIEW_SOURCES
 )
 target_sources(pocket PRIVATE ${POCKET_PREVIEW_SOURCES})
 target_link_libraries(pocket PUBLIC gdi32 ole32 shlwapi uuid)
+
+# win: clipboard history
+# (the clipboard area adds ClipboardHistory.* here)
 
 set_source_files_properties(qml/Theme.qml qml/Pointer.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
@@ -208,6 +217,15 @@ target_include_directories(preview-spike PRIVATE src)
 target_compile_definitions(preview-spike PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(preview-spike PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick d3d11 dxgi
     user32 gdi32 dwmapi ole32 shell32 shlwapi uuid)
+
+# tests: url
+# (the url area adds tests/tst_url.cpp here)
+
+# tests: emoji
+# (the emoji area adds tests/tst_emoji.cpp here)
+
+# tests: clipboard
+# (the clipboard area adds tests/tst_clipboard.cpp here)
 
 endif() # PROJECT_IS_TOP_LEVEL
 

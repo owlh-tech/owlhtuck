@@ -23,9 +23,12 @@ int sectionIndex(ItemKind kind)
     case ItemKind::File: return 2;
     case ItemKind::Setting:
     case ItemKind::System: return 3;
-    case ItemKind::Web: return 4;
+    case ItemKind::Web:
+    case ItemKind::Url: return 4;
     case ItemKind::Calculation:
-    case ItemKind::Conversion: return -1;
+    case ItemKind::Conversion:
+    case ItemKind::Emoji:   // the picker ranks its own
+    case ItemKind::Clip: return -1;
     }
     return -1;
 }

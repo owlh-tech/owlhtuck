@@ -36,6 +36,9 @@ with a comment). Nobody edits another area's files, `qml/`, `src/ui/` or
 | apps | `src/win/Apps.*`, `AppIcons.*`, `Launcher.*` | `tests/tst_apps.cpp` |
 | system | `src/win/SystemInfo.*`, `Windows.*`, `Power.*`, `SettingsPages.*`, `src/win/settings-pages.json` | `tests/tst_system.cpp` |
 | preview | `src/win/Thumbs.*`, `DwmThumb.*`, `PreviewHost.*` | `tests/tst_preview.cpp` |
+| url | `src/core/Url.*`, `Favicons.*`, the Url lines in `Ranker.cpp` | `tests/tst_url.cpp` |
+| emoji | `src/core/Emoji.*`, `src/core/emoji.json`, `tools/emoji/*` | `tests/tst_emoji.cpp` |
+| clipboard | `src/win/ClipboardHistory.*` | `tests/tst_clipboard.cpp` |
 | ui (integrator) | `src/ui/*`, `qml/*`, `src/app/*` | |
 
 ## Contracts
@@ -229,6 +232,19 @@ class PreviewHost : public QObject {
 signals: void ready(); void failed();
 };
 ```
+
+### url, emoji, clipboard
+
+The headers are the contracts: `src/core/Url.h`, `src/core/Favicons.h`,
+`src/core/Emoji.h`, `src/win/ClipboardHistory.h`. The new kinds (Url, Emoji,
+Clip), their keys, data and actions are in `Item.h` and `Actions.cpp`.
+
+Ranking a Url: `urlItem` is a parsed item. A strong one is always the top
+hit (like a calculation, unless a calculation or conversion took it); a weak
+one ranks in the Web section above "Search the web", and is the top hit only
+when nothing else matched. Emoji and Clip items never go through `rank`:
+the integrator shows them in their own views, `e ` and `:` at the start of
+the query.
 
 ## Rules for every area
 

@@ -27,6 +27,7 @@ constexpr KindName kKinds[] = {
     {ItemKind::App, "app"},          {ItemKind::Window, "window"},   {ItemKind::Folder, "folder"},
     {ItemKind::File, "file"},        {ItemKind::Setting, "setting"}, {ItemKind::System, "system"},
     {ItemKind::Calculation, "calculation"}, {ItemKind::Conversion, "conversion"}, {ItemKind::Web, "web"},
+    {ItemKind::Url, "url"},          {ItemKind::Emoji, "emoji"},     {ItemKind::Clip, "clip"},
 };
 
 QString kindName(ItemKind kind)

@@ -11,7 +11,8 @@ struct Action
 {
     QString id;      // open admin location pin unpin uninstall switch close stashLeft stashRight
                      // explorer terminal vscode copyPath openWith showInFolder run copyResult
-                     // copyExpression search moveLeft moveRight
+                     // copyExpression search moveLeft moveRight copyLink copyEmoji
+                     // copyClip removeClip
     QString label;
     QString glyph;   // Segoe Fluent Icons code point, hex
 };

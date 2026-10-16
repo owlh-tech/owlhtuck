@@ -18,6 +18,9 @@ enum class ItemKind {
     Calculation,   // arithmetic
     Conversion,    // units and currency
     Web,           // "Search the web for ..."
+    Url,           // a web address typed in the box, or pinned
+    Emoji,         // one emoji from the picker ("e ")
+    Clip,          // one entry of Windows' clipboard history (":")
 };
 
 struct Item
@@ -29,6 +32,8 @@ struct Item
     //   window:<HWND as hex>                    setting:<ms-settings: URI>
     //   system:<lock|sleep|restart|shutdown|signout|emptybin>
     //   calc:<expression>  convert:<query>      web:
+    //   url:<normalized URL>                    emoji:<the emoji>
+    //   clip:<clipboard history item id>
     QString key;
 
     QString title;          // what the row shows and what matching runs on
@@ -36,7 +41,8 @@ struct Item
     QStringList keywords;   // extra words that match (an app's description, a page's synonyms)
 
     // What the row draws: "image://pocket-appicon/<id>", "image://pocket-thumb/<path>", or
-    // "glyph:<hex code point>" for a Segoe Fluent Icons glyph.
+    // "glyph:<hex code point>" for a Segoe Fluent Icons glyph, "emoji:<the emoji>" for an
+    // emoji drawn in Segoe UI Emoji, or a "file:///" URL (a cached favicon, a clipboard image).
     QString icon;
 
     // What opening uses: the AppUserModelID / parsing name, the path, the
@@ -51,6 +57,11 @@ struct Item
     //   System:      "confirm" (bool: asks first)
     //   App:         "packaged" (bool), "path" (QString, a classic shortcut's target)
     //   File/Folder: "when" (QDateTime, from Windows' Recent list)
+    //   Url:         "host" (QString), "strong" (bool: unmistakably an address, so the top hit)
+    //   Emoji:       "group" (QString, the Unicode group: "Smileys & Emotion" ...)
+    //   Clip:        "format" (QString: text | link | image | html | files), "text" (QString, the
+    //                full text, capped), "image" (QString, path of a PNG copy), "when" (QDateTime),
+    //                "width"/"height" (int, images)
     QVariantMap data;
 };
 

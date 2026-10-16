@@ -63,6 +63,9 @@ QString ItemModel::kindName(ItemKind k)
     case ItemKind::Calculation: return QStringLiteral("calculation");
     case ItemKind::Conversion: return QStringLiteral("conversion");
     case ItemKind::Web: return QStringLiteral("web");
+    case ItemKind::Url: return QStringLiteral("url");
+    case ItemKind::Emoji: return QStringLiteral("emoji");
+    case ItemKind::Clip: return QStringLiteral("clip");
     }
     return {};
 }

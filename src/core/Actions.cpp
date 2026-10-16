@@ -58,6 +58,16 @@ QList<Action> actionsFor(const Item &item, const ActionContext &ctx)
     case ItemKind::Web:
         list << a("search", "Search", "E721");
         break;
+    case ItemKind::Url:
+        list << a("open", "Open", "E8A7") << a("copyLink", "Copy link", "E71B");
+        pinning(list, ctx);
+        break;
+    case ItemKind::Emoji:
+        list << a("copyEmoji", "Copy", "E8C8");
+        break;
+    case ItemKind::Clip:
+        list << a("copyClip", "Copy", "E8C8") << a("removeClip", "Remove from history", "E74D");
+        break;
     }
     return list;
 }
