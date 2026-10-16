@@ -83,8 +83,21 @@ final class AXWindow: Hashable {
     }
 
     /// Är det här ett vanligt fönster, inte dialog, palett eller systemruta?
+    /// Inställningsfönster (Outlooks "Regler", SwiftUI:s Settings). Vanliga standardfönster för AX,
+    /// men de hör till stunden: de stashas inte, blir inte huvud och ska ligga över allt annat.
+    /// Känns igen på AXIdentifier, som appen själv sätter.
+    var isAuxiliary: Bool {
+        guard let i = (attr("AXIdentifier") as String?)?.lowercased() else { return false }
+        return i.contains("setting") || i.contains("preference")
+    }
+
+    /// Frågor som väntar på svar: dialoger (Finders "Ersätt?") och modala fönster.
+    var isDialog: Bool {
+        subrole == kAXDialogSubrole || subrole == kAXSystemDialogSubrole || (attr(kAXModalAttribute) as Bool?) == true
+    }
+
     func isEligible(minW: Double, minH: Double, ignoredApps: Set<String>) -> Bool {
-        guard role == kAXWindowRole, subrole == kAXStandardWindowSubrole else { return false }
+        guard role == kAXWindowRole, subrole == kAXStandardWindowSubrole, !isAuxiliary, !isDialog else { return false }
         guard !isMinimized, !isFullScreen else { return false }
         guard !ignoredApps.contains(appName) else { return false }
         guard let f = frame, f.w >= minW, f.h >= minH else { return false }

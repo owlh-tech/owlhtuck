@@ -228,6 +228,8 @@ final class StashController {
                 animator.cancel(r.id); real[r.id] = nil
             }
         }
+        // Ett inställningsfönster som blivit huvud (före den här versionen): släpp det.
+        for (k, m) in model.mains where windows[m.id]?.isAuxiliary == true { model.mains[k] = nil }
         let live = model.records.compactMap { windows[$0.id] }
         live.forEach(windowWatcher.watch)
         windowWatcher.prune(keeping: Set(live))
@@ -599,6 +601,21 @@ final class StashController {
     private func restackAfterReturn(_ prev: Record) {
         for o in model.above(prev) { windows[o.id]?.focus() }
         focusMain(on: prev.screen)
+        raiseTransient()
+    }
+
+    /// Synliga inställningsfönster och frågor (dialoger, modala fönster) läggs överst igen, frågorna
+    /// sist så att de får fokus. Fokusbursten lägger annars huvudrutan över dem, och en fråga från
+    /// en stash som just fällts in (Finders "Ersätt?" efter ett drag) hamnar bakom allt.
+    private func raiseTransient() {
+        let onScreen = AX.zOrder()
+        let ids = Set(onScreen.map(\.id))
+        var found: [AXWindow] = []
+        for pid in Set(onScreen.map(\.pid)) where pid != getpid() {
+            guard let app = NSRunningApplication(processIdentifier: pid) else { continue }
+            found += AX.windows(of: app).filter { ($0.isAuxiliary || $0.isDialog) && $0.windowID.map(ids.contains) == true }
+        }
+        for w in found.sorted(by: { !$0.isDialog && $1.isDialog }) { w.focus() }
     }
 
     private func handle(_ ev: Event, target: Int? = nil) {
