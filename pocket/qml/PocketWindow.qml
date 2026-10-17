@@ -621,19 +621,5 @@ Window {
             Hint { visible: win.onBrowsedFolder && !win.actionsOpen; key: "Shift+Tab"; does: "actions" }
             Hint { visible: win.searching && win.mode === "" && !win.actionsOpen; key: "\\"; does: "after a folder browses it" }
         }
-        // The two explicit commands, where they can be learned.
-        Row {
-            anchors { right: escHint.left; rightMargin: win.px(16); verticalCenter: parent.verticalCenter }
-            visible: !win.searching && !win.actionsOpen
-            spacing: win.px(16)
-            Hint { key: "e"; does: "and a space: emoji" }
-            Hint { key: ":"; does: "clipboard history" }
-        }
-        Hint {
-            id: escHint
-            anchors { right: parent.right; rightMargin: win.px(16); verticalCenter: parent.verticalCenter }
-            key: "Esc"
-            does: win.actionsOpen || win.allApps ? "back" : win.searching ? "clear" : "close"
-        }
     }
 }
