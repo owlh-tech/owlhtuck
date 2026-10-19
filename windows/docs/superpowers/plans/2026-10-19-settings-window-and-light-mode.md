@@ -191,6 +191,8 @@
 
 ### Task 8: The settings window
 
+**Backdrop: Mica, in process, with the software renderer** (spike result, 2026-10-19). The owner tried the spike (`ws-d-mica`, commit 4619b9d, `windows/tools/spike-mica/`): `mica software` and `mica opengl` both look right; `mica d3d11` paints the client white (Mica hidden, dark-mode text on white). tuck-win already forces `QSGRendererInterface::Software` for the whole process (`src/main.cpp:73`), so the settings window lives in tuck-win and copies the spike's setup: `DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_MAINWINDOW`, `DwmExtendFrameIntoClientArea` margins -1, transparent QML window colour with an alpha buffer, immersive dark mode from App mode, re-applied on `ImmersiveColorSet`. The acrylic and solid fallbacks are not needed except solid when transparency effects are off (Mica goes flat on its own then).
+
 **Files:**
 - Create: `windows/qml/settings/SettingsWindow.qml`, `windows/qml/settings/` controls: `SettingsCard.qml`, `SettingsExpander.qml`, `ToggleSwitch.qml`, `FluentSlider.qml`, `FluentComboBox.qml`, `FluentButton.qml`, `SectionHeader.qml` (names may differ; one control per file), `windows/src/SettingsBackdrop.h/.cpp` (whatever Task 7 settled)
 - Modify: `windows/qml/Main.qml` (create on `Backend.showSettings`, single instance), `windows/src/Backend.h/.cpp` (`Q_INVOKABLE void initSettingsWindow(QObject *window)` applying the backdrop and dark mode from App mode, and re-applying on theme change), `windows/CMakeLists.txt`
