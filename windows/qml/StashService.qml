@@ -58,8 +58,10 @@ QtObject {
     // The taskbar is hidden outright while the mode is on (a top bar such as
     // PowerToys' carries what it held). Off: Windows' own setting stands.
     property bool   hideTaskbar: false
-    // The rail across the top of the stage (Rail.qml), while the mode is on.
+    // The rail across the stage (Rail.qml), while the mode is on, at its top
+    // or its bottom.
     property bool   rail:        true
+    property string railPosition: "top"
     // What the rail's Start button opens: "palette" (PowerToys Command
     // Palette, centred on screen; Windows' Start if it is not installed),
     // "start" (Windows' Start, which opens where the taskbar would be) or
@@ -175,7 +177,7 @@ QtObject {
         for (var k in ch) if (_relayoutKeys.indexOf(k) >= 0) relayout = true
         if (ch.clickHold === false) released()
         if (ch.hideTaskbar !== undefined) Backend.suppressTaskbar(ch.hideTaskbar)
-        if (ch.rail !== undefined) { _applyTopBar(); relayout = true }
+        if (ch.rail !== undefined || ch.railPosition !== undefined) { _applyTopBar(); relayout = true }
         if (relayout) _relayoutSoon()
         return true
     }
@@ -579,10 +581,11 @@ QtObject {
     }
 
     function _applyGutters() { Backend.setGutters(enabled ? hairLeft : 0, enabled ? hairRight : 0) }
-    // The rail's strip: its gap above, the rail, and a little air before the
-    // stage (whose hairline adds its own inset).
+    // The rail's strip: its gap at the screen's edge, the rail, and a little
+    // air before the stage (whose hairline adds its own inset).
     function _applyTopBar() {
-        Backend.setTopBar(enabled && rail ? px(Theme.railGap) + px(Theme.railHeight) + px(2) : 0)
+        Backend.setTopBar(enabled && rail ? px(Theme.railGap) + px(Theme.railHeight) + px(2) : 0,
+                          railPosition === "bottom")
     }
 
     // What the hooks need: the zones for the drag and pointer trackers, and

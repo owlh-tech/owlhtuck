@@ -13,13 +13,13 @@ Window {
     property bool open: false
     property rect anchorRect: Qt.rect(0, 0, 0, 0)   // the chevron, on screen
     property real anchorCenter: 0
-    property real anchorBottom: 0
+    property real anchorEdge: 0          // the rail's edge it opens from
 
     function px(v) { return service.px(v) }
-    function toggle(center, bottom) {
+    function toggle(center, edge) {
         if (open) { close(); return }
         anchorCenter = center
-        anchorBottom = bottom
+        anchorEdge = edge
         Tray.prune()
         open = Tray.count > 0
     }
@@ -50,7 +50,8 @@ Window {
         var left = work ? work.x : 0, right = work ? work.x + work.w : 1e6
         return Math.max(left, Math.min(right - width, Math.round(anchorCenter - width / 2)))
     }
-    y: anchorBottom + px(Theme.railGap)
+    // Under the rail, or above it when the rail is at the bottom.
+    y: service.railPosition === "bottom" ? anchorEdge - px(Theme.railGap) - height : anchorEdge + px(Theme.railGap)
 
     Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win) }
 

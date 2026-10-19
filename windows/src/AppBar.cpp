@@ -69,7 +69,15 @@ void AppBars::set(int left, int right)
     resize(Right, right);
 }
 
-void AppBars::setTop(int height) { resize(Top, height); }
+void AppBars::setTop(int height, bool bottom)
+{
+    // Moving to the other edge keeps the size, so resize alone wouldn't
+    // place it again.
+    const bool moved = bottom != m_railBottom;
+    m_railBottom = bottom;
+    if (moved && height > 0 && height == m_bar[Top].want && m_bar[Top].registered) place(Top, true);
+    else resize(Top, height);
+}
 
 void AppBars::resize(int side, int size)
 {
@@ -110,10 +118,11 @@ void AppBars::place(int side, bool force)
         b.registered = true;
         force = true;
     }
-    abd.uEdge = side == Left ? ABE_LEFT : side == Right ? ABE_RIGHT : ABE_TOP;
+    abd.uEdge = side == Left ? ABE_LEFT : side == Right ? ABE_RIGHT : m_railBottom ? ABE_BOTTOM : ABE_TOP;
     auto fit = [&] {
         if (side == Left) abd.rc.right = abd.rc.left + b.want;
         else if (side == Right) abd.rc.left = abd.rc.right - b.want;
+        else if (m_railBottom) abd.rc.top = abd.rc.bottom - b.want;
         else abd.rc.bottom = abd.rc.top + b.want;
     };
     abd.rc = primaryMonitor();

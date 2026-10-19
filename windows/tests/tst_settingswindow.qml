@@ -56,7 +56,7 @@ TestCase {
                  "Default size", "Width", "Height", "Minimum height", "Remembered sizes",
                  "Start at sign-in", "Keep a stash out after a click",
                  "Win+Alt+H / L takes all the app's windows", "Animation time",
-                 "Rail across the top", "Start button opens", "Hide the taskbar",
+                 "Rail", "Position", "Start button opens", "Hide the taskbar",
                  "Apps left alone", "Steam", "Xbox Game Bar", "^game.*"])
         var head = _cards()[0]
         compare(head.description, "3 windows stashed")
@@ -110,6 +110,16 @@ TestCase {
         compare(svc.startButton, "start")
         keyClick(Qt.Key_Up)
         compare(svc.startButton, "palette")
+    }
+
+    function test_rail_position_combo() {
+        var c = findChild(page, "railCombo")
+        compare(c.currentIndex, 0)
+        c.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        compare(svc.railPosition, "bottom")
+        keyClick(Qt.Key_Up)
+        compare(svc.railPosition, "top")
     }
 
     function test_never_stashed() {

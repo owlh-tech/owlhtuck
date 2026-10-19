@@ -10,6 +10,14 @@ TestCase {
     readonly property var builtins: ["searchhost\\.exe", "startmenuexperiencehost\\.exe",
                                      "shellexperiencehost\\.exe", "textinputhost\\.exe", "lockapp\\.exe"]
 
+    function test_rail_position() {
+        compare(S.valid("railPosition", "bottom"), "bottom")
+        compare(S.valid("railPosition", "top"), "top")
+        compare(S.valid("railPosition", "left"), undefined)
+        compare(S.DEFAULTS.railPosition, "top")
+        verify(S.RESET.indexOf("railPosition") < 0)
+    }
+
     function test_valid_new_keys() {
         compare(S.valid("gutterMax", 900), 800)
         compare(S.valid("gutterMax", 100), 160)

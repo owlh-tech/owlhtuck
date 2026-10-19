@@ -79,9 +79,9 @@ public:
     // hidden again whenever Explorer shows it, so it never slides up. The
     // user's auto-hide state is kept in taskbar.json until it is put back.
     Q_INVOKABLE void suppressTaskbar(bool on);
-    // The rail's strip along the top of the primary (height in physical px;
-    // 0 removes it), and where the shell put it: { x, y, w, h }.
-    Q_INVOKABLE void setTopBar(int height);
+    // The rail's strip along the top (or the bottom) of the primary (height
+    // in physical px; 0 removes it), and where the shell put it: { x, y, w, h }.
+    Q_INVOKABLE void setTopBar(int height, bool bottom = false);
     Q_INVOKABLE QVariantMap topBar() const;
     // An overlay that needs the keyboard for a moment (a Wi-Fi password):
     // on, it can be activated and is; off, clicks leave focus alone again.

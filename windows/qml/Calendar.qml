@@ -10,13 +10,13 @@ Window {
     property bool open: false
     property rect anchorRect: Qt.rect(0, 0, 0, 0)   // the clock, on screen
     property real anchorRight: 0
-    property real anchorBottom: 0
+    property real anchorEdge: 0          // the rail's edge it opens from
 
     function px(v) { return service.px(v) }
-    function toggle(right, bottom) {
+    function toggle(right, edge) {
         if (open) { open = false; return }
         anchorRight = right
-        anchorBottom = bottom
+        anchorEdge = edge
         // Today first: the month on show follows it, and the app may have
         // been running since another month.
         today = new Date()
@@ -37,7 +37,8 @@ Window {
     width: px(348)
     height: col.implicitHeight + px(32)
     x: Math.max(work ? work.x : 0, anchorRight - width)
-    y: anchorBottom + px(Theme.railGap)
+    // Under the rail, or above it when the rail is at the bottom.
+    y: service.railPosition === "bottom" ? anchorEdge - px(Theme.railGap) - height : anchorEdge + px(Theme.railGap)
 
     Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win) }
 

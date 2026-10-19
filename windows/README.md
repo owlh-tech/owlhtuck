@@ -107,6 +107,8 @@ for the tray (every app's notification icon, its own picture, in a flyout:
 click, double click, right click for its menu), then the date and time
 (click for the calendar). It narrows with the hairline, hides
 under a fullscreen window, and reserves its strip like the taskbar does.
+`railPosition: "bottom"` puts it along the bottom of the stage instead; its
+panels then open above it.
 
 Windows' own flyouts open where the taskbar would be, so the status group
 opens a panel of tuck-win's own under the rail instead: Wi-Fi and Bluetooth
@@ -158,7 +160,8 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   (160 to 800 px, wide screens), `stageMargin` (compact screens),
   `defaultWidth` (0.15 to 0.50) and `defaultHeight` (0.20 to 0.90),
   `minHeight`, `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
-  windows jump), `rail`, `startButton` (palette | start | pocket),
+  windows jump), `rail`, `railPosition` (top | bottom), `startButton`
+  (palette | start | pocket),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizeShares` (remembered
   sizes, as shares of the usable area). Edits are picked up while it runs.

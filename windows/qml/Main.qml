@@ -31,9 +31,9 @@ QtObject {
     property Rail _rail: Rail {
         service: app.stash
         trayOpen: app._tray.open
-        onClockClicked: (right, bottom) => { app._panel.close(); app._tray.close(); app._calendar.toggle(right, bottom) }
-        onStatusClicked: (right, bottom) => { app._calendar.open = false; app._tray.close(); app._panel.toggle(right, bottom) }
-        onTrayClicked: (center, bottom) => { app._calendar.open = false; app._panel.close(); app._tray.toggle(center, bottom) }
+        onClockClicked: (right, edge) => { app._panel.close(); app._tray.close(); app._calendar.toggle(right, edge) }
+        onStatusClicked: (right, edge) => { app._calendar.open = false; app._tray.close(); app._panel.toggle(right, edge) }
+        onTrayClicked: (center, edge) => { app._calendar.open = false; app._panel.close(); app._tray.toggle(center, edge) }
     }
     property StatusPanel _panel: StatusPanel {
         service: app.stash

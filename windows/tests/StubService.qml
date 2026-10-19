@@ -19,6 +19,7 @@ QtObject {
     property int motionMs: 500
     property bool hideTaskbar: false
     property bool rail: true
+    property string railPosition: "top"
     property string startButton: "pocket"
     property var exclude: ["steam\\.exe", "xboxgamebar\\.exe", "^game.*"]
     property int count: 3

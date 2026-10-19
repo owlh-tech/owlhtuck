@@ -300,9 +300,9 @@ void Backend::suppressTaskbar(bool on)
     }
 }
 
-void Backend::setTopBar(int height)
+void Backend::setTopBar(int height, bool bottom)
 {
-    m_bars->setTop(height);
+    m_bars->setTop(height, bottom);
     refreshMonitors();
 }
 

@@ -291,12 +291,26 @@ Item {
             SettingsCard {
                 width: parent.width
                 glyph: ""
-                title: "Rail across the top"
+                title: "Rail"
                 description: "Start, open windows, status and the clock"
                 FluentToggle {
                     anchors.verticalCenter: parent.verticalCenter
                     checked: page.service.rail
                     onToggled: (on) => page.service.setValue("rail", on)
+                }
+            }
+            SettingsCard {
+                width: parent.width
+                glyph: ""
+                title: "Position"
+                description: "Across the top or the bottom of the stage"
+                FluentComboBox {
+                    objectName: "railCombo"
+                    anchors.verticalCenter: parent.verticalCenter
+                    model: [{ text: "Top", value: "top" },
+                            { text: "Bottom", value: "bottom" }]
+                    currentValue: page.service.railPosition
+                    onActivated: (v) => page.service.setValue("railPosition", v)
                 }
             }
             SettingsCard {

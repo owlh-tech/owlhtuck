@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Window
 
-// The rail: tuck's top rail, as a Windows cousin. Same shape (a floating
+// The rail: tuck's top rail, as a Windows cousin (at the top of the stage,
+// or its bottom: `railPosition`). Same shape (a floating
 // strip across the stage that narrows with the hairline when the gutters
 // change), Windows 11's materials (the native surface beneath, Segoe UI
 // Variable and Fluent icons, Fluent's quiet hover fills). It takes over what
@@ -15,9 +16,11 @@ import QtQuick.Window
 Window {
     id: win
     required property var service
-    signal clockClicked(real right, real bottom)
-    signal statusClicked(real right, real bottom)
-    signal trayClicked(real center, real bottom)
+    // `edge`: the rail's side its panels open from (its bottom, or its top
+    // when it sits at the bottom of the screen).
+    signal clockClicked(real right, real edge)
+    signal statusClicked(real right, real edge)
+    signal trayClicked(real center, real edge)
     property bool trayOpen: false
     // The clock's place on screen, so a click there can be told apart from a
     // click outside the calendar.
@@ -50,7 +53,10 @@ Window {
     // Across the stage, hairline to hairline, moving with it.
     x: zone ? zone.fl : 0
     width: zone ? zone.fr - zone.fl : 1
-    y: bar.y + px(Theme.railGap)
+    readonly property bool atBottom: service.railPosition === "bottom"
+    readonly property real panelEdge: atBottom ? win.y : win.y + win.height
+    // In its strip with the gap at the screen's edge.
+    y: atBottom ? bar.y + bar.h - px(Theme.railGap) - height : bar.y + px(Theme.railGap)
     height: px(Theme.railHeight)
     Behavior on x     { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
     Behavior on width { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
@@ -202,7 +208,7 @@ Window {
         RailButton {
             id: status
             width: statusRow.implicitWidth + win.px(20)
-            onClicked: win.statusClicked(win.x + right.x + status.x + status.width, win.y + win.height)
+            onClicked: win.statusClicked(win.x + right.x + status.x + status.width, win.panelEdge)
             onWheel: (steps) => {
                 if (Sys.volume < 0) return
                 Sys.setVolume(Sys.volume + steps * 2)
@@ -254,7 +260,7 @@ Window {
             id: tray
             visible: Tray.count > 0
             width: win.px(28)
-            onClicked: win.trayClicked(win.x + right.x + tray.x + tray.width / 2, win.y + win.height)
+            onClicked: win.trayClicked(win.x + right.x + tray.x + tray.width / 2, win.panelEdge)
             Text {
                 anchors.centerIn: parent
                 text: ""
@@ -269,7 +275,7 @@ Window {
         RailButton {
             id: clock
             width: clockRow.implicitWidth + win.px(20)
-            onClicked: win.clockClicked(win.x + right.x + clock.x + clock.width, win.y + win.height)
+            onClicked: win.clockClicked(win.x + right.x + clock.x + clock.width, win.panelEdge)
             Row {
                 id: clockRow
                 anchors.centerIn: parent

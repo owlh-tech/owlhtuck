@@ -17,17 +17,17 @@ Window {
     property bool open: false
     property rect anchorRect: Qt.rect(0, 0, 0, 0)   // the status group, on screen
     property real anchorRight: 0
-    property real anchorBottom: 0
+    property real anchorEdge: 0          // the rail's edge it opens from
     property real minX: 0
     property string page: ""            // "" | wifi | outputs
     property string joining: ""         // the network whose password is asked for
     property string failed: ""          // the network that did not take its password
 
     function px(v) { return service.px(v) }
-    function toggle(right, bottom) {
+    function toggle(right, edge) {
         if (open) { close(); return }
         anchorRight = right
-        anchorBottom = bottom
+        anchorEdge = edge
         page = ""
         joining = ""
         failed = ""
@@ -63,7 +63,8 @@ Window {
     width: px(360)
     height: body.implicitHeight + px(32)
     x: Math.max(minX, work ? work.x : 0, anchorRight - width)
-    y: anchorBottom + px(Theme.railGap)
+    // Under the rail, or above it when the rail is at the bottom.
+    y: service.railPosition === "bottom" ? anchorEdge - px(Theme.railGap) - height : anchorEdge + px(Theme.railGap)
 
     Component.onCompleted: { Backend.initOverlay(win, false); Backend.attachSurface(win); syncNetworks() }
 
