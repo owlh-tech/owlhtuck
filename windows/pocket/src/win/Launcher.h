@@ -29,6 +29,8 @@ bool openUri(const QString &uri);                    // ms-settings:, https:, ma
 bool openInTerminal(const QString &folder);          // Windows Terminal (wt -d), else cmd
 bool openInVSCode(const QString &folder);            // false if VS Code isn't installed
 void copyText(const QString &text);
+bool setDesktopWallpaper(const QString &path);       // every monitor, keeping the fit setting
+bool setLockScreen(const QString &path);             // the lock screen's picture
 
 // What openInTerminal and openInVSCode run, worked out without running
 // anything; for tests and for deciding whether to offer the action.

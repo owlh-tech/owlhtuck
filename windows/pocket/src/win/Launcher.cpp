@@ -19,6 +19,9 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Storage.h>
+#include <winrt/Windows.System.UserProfile.h>
 
 namespace Launcher {
 
@@ -290,6 +293,48 @@ bool openInVSCode(const QString &folder)
 void copyText(const QString &text)
 {
     QGuiApplication::clipboard()->setText(text);
+}
+
+bool setDesktopWallpaper(const QString &path)
+{
+    if (path.isEmpty()) return false;
+    const QString p = QDir::toNativeSeparators(path);
+    return dispatch("set desktop wallpaper", [p] {
+        if (!QFileInfo::exists(p)) return false;
+        // The shell's own interface: one call covers every monitor, and the
+        // fit (fill, fit, span ...) stays as the user chose it.
+        IDesktopWallpaper *dw = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dw)))) return false;
+        const bool ok = SUCCEEDED(dw->SetWallpaper(nullptr, w(p)));
+        dw->Release();
+        return ok;
+    });
+}
+
+bool setLockScreen(const QString &path)
+{
+    if (path.isEmpty()) return false;
+    const QString p = QDir::toNativeSeparators(path);
+    return dispatch("set lock screen", [p] {
+        if (!QFileInfo::exists(p)) return false;
+        // WinRT's LockScreen. Its async calls may not be waited on in the
+        // worker's single-threaded apartment, so they run on a thread of
+        // their own in the multithreaded one.
+        bool ok = false;
+        std::thread([&] {
+            winrt::init_apartment(winrt::apartment_type::multi_threaded);
+            try {
+                const auto file = winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(
+                    winrt::hstring(reinterpret_cast<const wchar_t *>(p.utf16()))).get();
+                winrt::Windows::System::UserProfile::LockScreen::SetImageFileAsync(file).get();
+                ok = true;
+            } catch (const winrt::hresult_error &e) {
+                qWarning("launcher: lock screen: 0x%08x", static_cast<unsigned>(e.code().value));
+            }
+            winrt::uninit_apartment();
+        }).join();
+        return ok;
+    });
 }
 
 QString terminalPath()

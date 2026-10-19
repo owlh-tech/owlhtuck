@@ -106,6 +106,28 @@ private slots:
         QVERIFY(!actionsFor(packaged, {}).isEmpty());
         for (const Action &a : actionsFor(packaged, {})) QVERIFY(a.id != QStringLiteral("location"));
     }
+    void wallpaperActionsOnPictures()
+    {
+        auto ids = [](const QString &path) {
+            Item it; it.kind = ItemKind::File; it.target = path;
+            QStringList out;
+            for (const Action &a : actionsFor(it, {})) out << a.id;
+            return out;
+        };
+        for (const QString &p : { QStringLiteral("C:\\Pictures\\beach.JPG"), QStringLiteral("C:\\a\\b.png"),
+                                  QStringLiteral("C:\\a\\b.jfif") }) {
+            QVERIFY(ids(p).contains(QStringLiteral("wallpaper")));
+            QVERIFY(ids(p).contains(QStringLiteral("lockScreen")));
+            QCOMPARE(ids(p).first(), QStringLiteral("open"));
+        }
+        for (const QString &p : { QStringLiteral("C:\\a\\notes.txt"), QStringLiteral("C:\\a\\logo.svg"),
+                                  QStringLiteral("C:\\a\\app.ico"), QStringLiteral("C:\\a\\png") }) {
+            QVERIFY(!ids(p).contains(QStringLiteral("wallpaper")));
+            QVERIFY(!ids(p).contains(QStringLiteral("lockScreen")));
+        }
+        Item folder; folder.kind = ItemKind::Folder; folder.target = QStringLiteral("C:\\a\\holiday.jpg");
+        for (const Action &a : actionsFor(folder, {})) QVERIFY(a.id != QStringLiteral("wallpaper"));
+    }
 
     // Settings
 

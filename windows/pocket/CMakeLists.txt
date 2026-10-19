@@ -198,7 +198,7 @@ target_include_directories(pocket-tests-apps PRIVATE src)
 target_compile_definitions(pocket-tests-apps PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(pocket-tests-apps PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test
-    user32 shell32 ole32 propsys advapi32)
+    user32 shell32 ole32 propsys advapi32 windowsapp)
 add_test(NAME apps COMMAND pocket-tests-apps)
 
 # tests: system

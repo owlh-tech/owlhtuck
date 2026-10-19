@@ -1,5 +1,7 @@
 #include "Actions.h"
 
+#include <QFileInfo>
+
 namespace {
 
 Action a(const char *id, const char *label, const char *glyph)
@@ -15,6 +17,16 @@ void pinning(QList<Action> &list, const ActionContext &ctx)
 }
 
 } // namespace
+
+bool isWallpaperImage(const QString &path)
+{
+    // What Windows takes for both the desktop and the lock screen. Icons and
+    // SVGs are images too, but not pictures to put behind anything.
+    static const QStringList exts = { QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("jfif"),
+                                      QStringLiteral("png"), QStringLiteral("bmp"), QStringLiteral("gif"),
+                                      QStringLiteral("tif"), QStringLiteral("tiff") };
+    return exts.contains(QFileInfo(path).suffix(), Qt::CaseInsensitive);
+}
 
 QList<Action> actionsFor(const Item &item, const ActionContext &ctx)
 {
@@ -39,6 +51,8 @@ QList<Action> actionsFor(const Item &item, const ActionContext &ctx)
     case ItemKind::File:
         list << a("open", "Open", "E8A7") << a("openWith", "Open with…", "E7AC")
              << a("showInFolder", "Show in folder", "E838") << a("copyPath", "Copy path", "E8C8");
+        if (isWallpaperImage(item.target))
+            list << a("wallpaper", "Set as desktop wallpaper", "E771") << a("lockScreen", "Set as lock screen", "E72E");
         pinning(list, ctx);
         break;
     case ItemKind::Setting:

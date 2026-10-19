@@ -338,7 +338,7 @@ actions there. Up and Down move, Enter runs, and Esc, Tab or Left goes back.
 | App | Open, Run as administrator, Open file location, Pin / Unpin, Uninstall (opens Settings) |
 | Window | Switch to, Close window, Stash left / Stash right (only when hosted by wintuck) |
 | Folder | Open in Explorer, Open in Terminal, Open in VS Code, Copy path, Pin / Unpin |
-| File | Open, Open with…, Show in folder, Copy path, Pin / Unpin |
+| File | Open, Open with…, Show in folder, Copy path, Pin / Unpin; on a picture (JPEG, PNG, BMP, GIF, TIFF) also Set as desktop wallpaper, Set as lock screen |
 | Settings page | Open, Pin |
 | System command | Run, Pin |
 | Calculation | Copy result, Copy expression |

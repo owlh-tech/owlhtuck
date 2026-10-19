@@ -892,6 +892,10 @@ bool Pocket::runItem(const Item &item, const QString &id)
     } else if (id == u"copyPath") {
         Launcher::copyText(t);
         return true;
+    } else if (id == u"wallpaper") {
+        return Launcher::setDesktopWallpaper(t);
+    } else if (id == u"lockScreen") {
+        return Launcher::setLockScreen(t);
     } else if (id == u"run") {
         if (item.data.value(QStringLiteral("confirm")).toBool()) {
             m_confirmItem = item;
