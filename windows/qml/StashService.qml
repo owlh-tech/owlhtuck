@@ -1,5 +1,6 @@
 import QtQuick
 import "StashGeometry.js" as Geo
+import "Settings.js" as Settings
 
 // Stash Mode on Windows: a stage in the middle of the primary monitor and
 // two side gutters where windows rest, stay live, and come forward when the
@@ -619,7 +620,8 @@ QtObject {
     // `pre` (its rect before).
     function _arrivalSize(z, a, c, pre) {
         if (!c.resizable) return [c.size[0], c.size[1]]
-        return Geo.organicSize(z, compact, a, c.exe, [pre.w, pre.h], sizeMemory, px(minHeight))
+        return Geo.arrivalSize(z, compact, c.exe, {}, { defaultWidth: Settings.DEFAULTS.defaultWidth,
+                               defaultHeight: Settings.DEFAULTS.defaultHeight, minHeight: px(minHeight) })
     }
     // A window's rect before it arrives: a fill's is the one it had before
     // it filled the stage (as _stashAt will take it).

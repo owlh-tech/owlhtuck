@@ -1,0 +1,152 @@
+.pragma library
+
+// The settings tuck-win keeps in settings.json: what each one may hold, its
+// default, and how an older file becomes today's. Pure functions only, so
+// tests/tst_settings.qml can pin them; StashService holds the values.
+
+// The plain settings, as `set <key> <value>`, settings.json and the settings
+// window take them: a range for numbers, the choices for strings, or "bool".
+// `enabled`, `exclude` and the remembered sizes are kept apart.
+var SPEC = {
+    sides:           ["both", "left", "right"],
+    ratio:           [0.10, 0.30],     // gutter width per side, of the usable width
+    gutterMax:       [160, 800],       // ... capped here on a wide screen (logical px)
+    stageMargin:     [50, 150],        // compact screens: what each side keeps (logical px)
+    defaultWidth:    [0.15, 0.50],     // a new app's stash, of the usable width
+    defaultHeight:   [0.20, 0.90],     // ... and height
+    minHeight:       [80, 240],        // logical px
+    clickHold:       "bool",
+    stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
+    motionMs:        [0, 500],         // 0: windows jump
+    hideTaskbar:     "bool",
+    rail:            "bool",
+    startButton:     ["palette", "start", "pocket"]
+}
+
+var DEFAULTS = {
+    sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
+    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120,
+    clickHold: false, stashAppWindows: true, motionMs: 500,
+    hideTaskbar: false, rail: true, startButton: "palette"
+}
+
+// Fractions are kept as given; motionMs goes in steps of 10; other numbers
+// are whole.
+var FRACTIONS = { ratio: true, defaultWidth: true, defaultHeight: true }
+
+// Windows' own shell, never stashed. Always applied, never shown in the
+// list and never saved.
+var BUILTIN_EXCLUDE = ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
+                       "textinputhost\\.exe", "lockapp\\.exe"]
+
+function _bool(v) { return v === true || v === 1 || v === "1" || v === "true" }
+
+// A value for `key` from outside, or undefined if it isn't one.
+function valid(key, v) {
+    var spec = SPEC.hasOwnProperty(key) ? SPEC[key] : undefined
+    if (spec === undefined || v === undefined || v === null) return undefined
+    if (spec === "bool") return _bool(v)
+    if (typeof spec[0] === "string") return spec.indexOf(v) >= 0 ? v : undefined
+    if (typeof v === "string" && v.trim() === "") return undefined
+    v = Number(v)
+    if (isNaN(v)) return undefined
+    v = Math.max(spec[0], Math.min(spec[1], v))
+    if (FRACTIONS[key]) return v
+    if (key === "motionMs") return Math.round(v / 10) * 10
+    return Math.round(v)
+}
+
+// The sides setting from the window's two toggles; null when both are off,
+// which is refused.
+function sidesFor(left, right) {
+    return left && right ? "both" : left ? "left" : right ? "right" : null
+}
+
+// An older settings.json as today's. Safe to run on its own output.
+//   motion (bool)     -> motionMs: 0 when it was off, else 500
+//   gutterTint        dropped
+//   sizes {rw, rh}    handed back as legacySizes (gutter units: only the
+//                     service knows the screen to convert them with)
+//   exclude           without the built-ins, the rest once each
+// Returns { settings, legacySizes }; `d` is left as it was.
+function migrate(d) {
+    var s = {}
+    if (d && typeof d === "object") for (var k in d) s[k] = d[k]
+    if (s.motionMs === undefined) s.motionMs = s.motion === undefined || s.motion === null || _bool(s.motion) ? 500 : 0
+    delete s.motion
+    delete s.gutterTint
+    var legacy = null
+    if (s.sizes !== undefined) {
+        if (s.sizes && typeof s.sizes === "object") {
+            for (var e in s.sizes) {
+                var m = s.sizes[e]
+                if (m && m.rw !== undefined) { legacy = s.sizes; break }
+            }
+        }
+        delete s.sizes
+    }
+    if (Array.isArray(s.exclude)) {
+        var out = [], seen = {}
+        for (var i = 0; i < s.exclude.length; i++) {
+            var x = s.exclude[i]
+            if (typeof x !== "string" || x === "") continue
+            var low = x.toLowerCase()
+            if (seen[low] || BUILTIN_EXCLUDE.indexOf(low) >= 0) continue
+            seen[low] = true
+            out.push(x)
+        }
+        s.exclude = out
+    }
+    return { settings: s, legacySizes: legacy }
+}
+
+// Remembered sizes in gutter units (`unit` px, the gutter of the screen
+// they were made on) as fractions of the usable width and height.
+function convertSizes(legacy, unit, uw, uh) {
+    var out = {}
+    if (!legacy || !(unit > 0) || !(uw > 0) || !(uh > 0)) return out
+    for (var exe in legacy) {
+        var m = legacy[exe]
+        if (!m || !(m.rw > 0) || !(m.rh > 0)) continue
+        out[exe] = { fw: +(m.rw * unit / uw).toFixed(4), fh: +(m.rh * unit / uh).toFixed(4) }
+    }
+    return out
+}
+
+// Remembered sizes as settings.json has them, without anything broken.
+function shares(o) {
+    var out = {}
+    if (!o || typeof o !== "object" || Array.isArray(o)) return out
+    for (var exe in o) {
+        var m = o[exe]
+        if (m && typeof m.fw === "number" && typeof m.fh === "number" && m.fw > 0 && m.fh > 0)
+            out[exe] = { fw: m.fw, fh: m.fh }
+    }
+    return out
+}
+
+// The entry for a program, as the settings window adds it (`code\.exe`).
+function excludeFor(exe) { return ("" + exe).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") }
+// The program an entry names, read back.
+function exeOf(pattern) { return ("" + pattern).replace(/\\(.)/g, "$1").toLowerCase() }
+// An entry that names exactly one program: the window shows it as that app.
+// Anything else (a pattern typed by hand) is shown as written.
+function isPlainExe(pattern) {
+    var exe = exeOf(pattern)
+    return /\.exe$/.test(exe) && excludeFor(exe) === ("" + pattern).toLowerCase()
+}
+
+// The apps the window offers to leave alone: the programs with an eligible
+// window open now, one entry each (its frontmost window), not excluded
+// already and not tuck-win, sorted by name.
+function candidates(clients, isExcluded, nameOf) {
+    var by = {}, out = []
+    for (var i = 0; i < clients.length; i++) {
+        var c = clients[i]
+        if (!c.exe || !c.eligible || c.cloaked || by[c.exe] || c.exe === "tuck-win.exe" || isExcluded(c.exe)) continue
+        by[c.exe] = true
+        out.push({ exe: c.exe, name: nameOf(c), addr: c.addr })
+    }
+    out.sort(function(p, q) { return p.name.localeCompare(q.name) || p.exe.localeCompare(q.exe) })
+    return out
+}

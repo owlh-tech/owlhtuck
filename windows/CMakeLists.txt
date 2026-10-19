@@ -50,6 +50,7 @@ qt_add_qml_module(tuck-win
         qml/StatusPanel.qml
         qml/TrayPanel.qml
         qml/StashGeometry.js
+        qml/Settings.js
 )
 
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

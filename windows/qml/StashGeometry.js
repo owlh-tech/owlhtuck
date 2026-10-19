@@ -27,7 +27,9 @@ function usable(m) {
 }
 
 // The gutter width G comes from the PRIMARY monitor (the one wearing the
-// hairline and the AppBars) and applies everywhere.
+// hairline and the AppBars) and applies everywhere: `ratio` of its usable
+// width, kept between `gutterMin` and `gutterMax` (px) as on the Mac, so a
+// very wide screen doesn't give a third of itself to the gutters.
 // Everything shifts by G, so with the mode off the numbers collapse back to
 // the plain layout: hairline at `inset` from the usable edge, tiles at the
 // outer gap. Stashed windows mirror the tiles about the hairline.
@@ -37,8 +39,9 @@ function usable(m) {
 // side and stashed windows tuck DEEP, hanging off the edge with only a strip
 // (and a spine with their name) showing.
 //
-// o: { primary, compactMaxWidth, stageMargin, ratio, sides, minFocusWidth,
-//      inset, spinePad, spineW, castGap, gaps: {t, r, b, l} }
+// o: { primary, compactMaxWidth, stageMargin, ratio, gutterMin, gutterMax,
+//      sides, minFocusWidth, inset, spinePad, spineW, castGap,
+//      gaps: {t, r, b, l} }
 function zonesFor(monitors, o) {
     var p = null
     for (var i = 0; i < monitors.length && !p; i++) if (monitors[i].primary) p = monitors[i]
@@ -47,6 +50,8 @@ function zonesFor(monitors, o) {
     var pu = usable(p)
     var compact = pu.uw <= o.compactMaxWidth
     var G = compact ? o.stageMargin : Math.round(o.ratio * pu.uw)
+    if (!compact && o.gutterMax > 0) G = Math.min(G, o.gutterMax)
+    if (!compact && o.gutterMin > 0) G = Math.max(G, o.gutterMin)
     var l = o.sides !== "right", r = o.sides !== "left", fb = false
     if (l && r && pu.uw - 2 * G - 2 * o.inset < o.minFocusWidth) { l = false; fb = true }
     var GL = l ? G : 0, GR = r ? G : 0, g = o.gaps, tuckOff = o.spinePad + o.spineW + o.castGap
@@ -57,14 +62,15 @@ function zonesFor(monitors, o) {
             id: m.id, name: m.name,
             mx: u.mx, my: u.my, mw: u.mw, mh: u.mh,
             uy: u.uy,
+            uw: u.uw, uh: u.uh,                    // usable size: what stash sizes are shares of
             fl: u.ux + o.inset + GL,               // hairline edges
             fr: u.ux + u.uw - o.inset - GR,
             // Compact: where a tucked window's inner edge sits, leaving room
             // between it and the hairline for its spine.
             tl: u.ux + o.inset + GL - tuckOff,
             tr: u.ux + u.uw - o.inset - GR + tuckOff,
-            // Organic sizes scale with this: the gutter on a widescreen, the
-            // gutter it WOULD have on a compact one.
+            // Stashes scale with this when the zones change: the gutter on a
+            // widescreen, the gutter it WOULD have on a compact one.
             unit: compact ? Math.round(o.ratio * u.uw) : G,
             left:  { x0: u.ux + g.l,                           x1: u.ux + GL + 2 * o.inset - g.l },
             right: { x0: u.ux + u.uw - GR - 2 * o.inset + g.r, x1: u.ux + u.uw - g.r },
@@ -95,7 +101,7 @@ function classify(zones, leftOn, rightOn, x, y) {
 // ── Placement ─────────────────────────────────────────────────────
 
 // Stable per window: the same address always gives the same number, so a
-// window gets the same size and spot every time it is stashed.
+// window gets the same spot every time it is stashed.
 function hash(s, salt) {
     var h = 2166136261, t = salt + ":" + s
     for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0 }
@@ -139,30 +145,28 @@ function scatterCx(z, side, addr, w) {
     return r.inner + (0.25 + 0.50 * unitHash(addr, "x")) * (r.outer - r.inner)
 }
 
-// Landscape presets, as multiples of the gutter unit (k) and aspect (a).
-// All are wider than the gutter, so a new stash hangs a little over both
-// the hairline and the screen edge; a peek brings the rest in.
-var presets = [ { k: 1.15, a: 3 / 2 }, { k: 1.35, a: 16 / 10 }, { k: 1.6, a: 16 / 10 }, { k: 1.85, a: 16 / 9 } ]
-
-// An arrival's size: what you last gave that app in the stash (memory, as
-// multiples of the unit), else a preset picked from how much of the focus
-// zone it filled, one step either way so neighbours differ.
-function organicSize(z, compact, addr, cls, preSize, memory, minHeight) {
-    var g = z.unit, w, h
-    var m = cls ? memory[cls] : null
-    if (m && m.rw > 0 && m.rh > 0) { w = m.rw * g; h = m.rh * g }
-    else {
-        var share = (preSize ? preSize[0] : g) / Math.max(1, z.fr - z.fl)
-        var i = share < 0.35 ? 0 : share < 0.55 ? 1 : share < 0.8 ? 2 : 3
-        i = Math.max(0, Math.min(presets.length - 1, i + (hash(addr, "size") % 3) - 1))
-        w = presets[i].k * g
-        h = w / presets[i].a
-    }
-    h = Math.max(minHeight, Math.min(z.y1 - z.y0, h))
+// An arrival's size, as on the Mac: what you last gave its app in the
+// stash (memory: exe -> { fw, fh }, shares of the usable width and
+// height), else the default size (o: { defaultWidth, defaultHeight,
+// minHeight }), at most half the width and 90 % of the height.
+var maxShareW = 0.50, maxShareH = 0.90
+function arrivalSize(z, compact, exe, memory, o) {
+    var m = exe && memory ? memory[exe] : null
+    var ok = m && m.fw > 0 && m.fh > 0
+    var w = Math.min(maxShareW, ok ? m.fw : o.defaultWidth) * z.uw
+    var h = Math.min(maxShareH, ok ? m.fh : o.defaultHeight) * z.uh
+    h = Math.max(o.minHeight, Math.min(z.y1 - z.y0, h))
     // Compact: never wider than the screen can show at once, so a peek
     // really brings all of it in.
-    w = Math.max(minHeight, Math.min(compact ? z.right.x1 - z.left.x0 : z.mw, w))
+    w = Math.max(o.minHeight, Math.min(compact ? z.right.x1 - z.left.x0 : z.mw, w))
     return [Math.round(w), Math.round(h)]
+}
+
+// A stash whose size is no longer the one it was given (by more than a
+// rounding's worth): resized by hand, or its app insisted on its own. Only
+// then is the size remembered for its app.
+function sizeChanged(given, actual) {
+    return Math.abs(actual[0] - given[0]) > 8 || Math.abs(actual[1] - given[1]) > 8
 }
 
 // Does a window resting at x reach over the hairline into the focus zone?

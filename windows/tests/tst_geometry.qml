@@ -1,0 +1,67 @@
+import QtQuick
+import QtTest
+import "../qml/StashGeometry.js" as Geo
+
+// StashGeometry.js: the gutter cap, the default stash size and when a size
+// is worth remembering.
+TestCase {
+    name: "Geometry"
+
+    function opts(extra) {
+        var o = { compactMaxWidth: 2560, stageMargin: 100, ratio: 0.16, sides: "both", minFocusWidth: 900,
+                  inset: 6, spinePad: 8, spineW: 16, castGap: 3, gaps: { t: 8, r: 8, b: 8, l: 8 },
+                  gutterMin: 160, gutterMax: 420 }
+        for (var k in extra) o[k] = extra[k]
+        return o
+    }
+    function mon(w) {
+        return { id: "A", name: "A", primary: true, x: 0, y: 0, w: w, h: 1440,
+                 work: { x: 0, y: 0, w: w, h: 1400 }, base: { x: 0, y: 0, w: w, h: 1400 } }
+    }
+
+    function test_gutter_cap() {
+        compare(Geo.zonesFor([mon(3440)], opts({})).GL, 420)
+        compare(Geo.zonesFor([mon(3440)], opts({ ratio: 0.10 })).GL, 344)
+        compare(Geo.zonesFor([mon(3440)], opts({ ratio: 0.30, gutterMax: 800 })).GR, 800)
+        compare(Geo.zonesFor([mon(3440)], opts({ ratio: 0.10, gutterMin: 400, gutterMax: 800 })).GL, 400)
+        var c = Geo.zonesFor([mon(2560)], opts({}))
+        verify(c.compact)
+        compare(c.GL, 100)
+        var z = Geo.zonesFor([mon(3440)], opts({})).zones["A"]
+        compare(z.uw, 3440)
+        compare(z.uh, 1400)
+        compare(z.unit, 420)
+    }
+
+    function zone() {
+        return { uw: 3000, uh: 1500, mw: 3000, y0: 8, y1: 1492, left: { x0: 8, x1: 500 }, right: { x0: 2500, x1: 2992 } }
+    }
+    readonly property var defs: ({ defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120 })
+
+    function test_arrival_size() {
+        var z = zone()
+        compare(Geo.arrivalSize(z, false, "a.exe", {}, defs), [900, 600])
+        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0.7, fh: 0.95 } }, defs), [1500, 1350])
+        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0.2, fh: 0.2 } }, defs), [600, 300])
+        // Another app's memory doesn't count, nor does a broken entry.
+        compare(Geo.arrivalSize(z, false, "a.exe", { "b.exe": { fw: 0.2, fh: 0.2 } }, defs), [900, 600])
+        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0, fh: 0.2 } }, defs), [900, 600])
+        compare(Geo.arrivalSize(z, false, "a.exe", {}, { defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 700 }),
+                [900, 700])
+        // Taller than the zone: kept to it.
+        var low = zone()
+        low.y1 = 1000
+        compare(Geo.arrivalSize(low, false, "a.exe", { "a.exe": { fw: 0.3, fh: 0.9 } }, defs), [900, 992])
+        // Compact: never wider than the screen can show at once.
+        var narrow = zone()
+        narrow.right.x1 = 700
+        compare(Geo.arrivalSize(narrow, true, "a.exe", {}, defs)[0], 692)
+    }
+
+    function test_size_changed() {
+        verify(!Geo.sizeChanged([800, 600], [808, 600]))
+        verify(!Geo.sizeChanged([800, 600], [792, 592]))
+        verify(Geo.sizeChanged([800, 600], [809, 600]))
+        verify(Geo.sizeChanged([800, 600], [800, 591]))
+    }
+}
