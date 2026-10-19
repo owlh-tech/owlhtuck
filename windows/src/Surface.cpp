@@ -9,10 +9,12 @@ QList<Surface *> Surface::s_all;
 namespace {
 
 constexpr const wchar_t *kClass = L"TuckWinSurface";
-// Windows 11's dark solid layer (what acrylic falls back to with
-// transparency effects off), and the tint laid over the blur with them on.
+// Windows 11's solid layer (what acrylic falls back to with transparency
+// effects off), and the tint laid over the blur with them on: dark and light.
 constexpr COLORREF kSolid = RGB(0x20, 0x20, 0x20);
 constexpr DWORD kTint = 0xB8202020;   // AABBGGRR
+constexpr COLORREF kSolidLight = RGB(0xf9, 0xf9, 0xf9);
+constexpr DWORD kTintLight = 0xB8F9F9F9;
 
 // Undocumented but long stable (TranslucentTB, RetroBar): the only acrylic
 // that keeps showing on a window that is never active. The documented system
@@ -21,11 +23,11 @@ struct AccentPolicy { int state, flags; DWORD gradient; int animation; };
 struct CompositionData { int attribute; void *data; SIZE_T size; };
 using SetWca = BOOL(WINAPI *)(HWND, CompositionData *);
 
-void setAccent(HWND h, bool acrylic)
+void setAccent(HWND h, bool acrylic, bool light)
 {
     static auto fn = reinterpret_cast<SetWca>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
     if (!fn) return;
-    AccentPolicy a{ acrylic ? 4 : 0, 2, kTint, 0 };   // 4: ACCENT_ENABLE_ACRYLICBLURBEHIND
+    AccentPolicy a{ acrylic ? 4 : 0, 2, light ? kTintLight : kTint, 0 };   // 4: ACCENT_ENABLE_ACRYLICBLURBEHIND
     CompositionData d{ 19, &a, sizeof(a) };           // 19: WCA_ACCENT_POLICY
     fn(h, &d);
 }
@@ -37,6 +39,15 @@ bool Surface::transparencyOn()
     DWORD v = 1, size = sizeof(v);
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                  L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &v, &size);
+    return v != 0;
+}
+
+// Windows mode: what the taskbar, Start and the shell's flyouts follow.
+bool Surface::lightOn()
+{
+    DWORD v = 0, size = sizeof(v);   // missing: dark
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &v, &size);
     return v != 0;
 }
 
@@ -59,7 +70,6 @@ Surface::Surface(QWindow *content) : QObject(content), m_content(content)
     int corner = 2;                                  // DWMWCP_ROUND
     DwmSetWindowAttribute(m_h, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
     BOOL yes = TRUE;
-    DwmSetWindowAttribute(m_h, DWMWA_USE_IMMERSIVE_DARK_MODE, &yes, sizeof(yes));
     DwmSetWindowAttribute(m_h, DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof(yes));
     DwmSetWindowAttribute(m_h, DWMWA_EXCLUDED_FROM_PEEK, &yes, sizeof(yes));
 
@@ -88,7 +98,11 @@ void Surface::refreshAll()
 void Surface::refresh()
 {
     m_acrylic = transparencyOn();
-    setAccent(m_h, m_acrylic);
+    m_light = lightOn();
+    // Dark mode darkens the DWM border and shadow; light keeps Windows' own.
+    BOOL dark = !m_light;
+    DwmSetWindowAttribute(m_h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    setAccent(m_h, m_acrylic, m_light);
     InvalidateRect(m_h, nullptr, TRUE);
 }
 
@@ -123,7 +137,8 @@ LRESULT CALLBACK Surface::proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
         // Under acrylic the client must be clear (black reads as alpha 0).
-        HBRUSH b = CreateSolidBrush(self && self->m_acrylic ? RGB(0, 0, 0) : kSolid);
+        HBRUSH b = CreateSolidBrush(self && self->m_acrylic ? RGB(0, 0, 0)
+                                       : self && self->m_light ? kSolidLight : kSolid);
         FillRect(dc, &ps.rcPaint, b);
         DeleteObject(b);
         EndPaint(h, &ps);

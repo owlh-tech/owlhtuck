@@ -502,10 +502,32 @@ void Status::refreshTheme()
     if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", RRF_RT_REG_DWORD,
                      nullptr, &abgr, &size) == ERROR_SUCCESS)
         accent = QColor(abgr & 0xff, (abgr >> 8) & 0xff, (abgr >> 16) & 0xff);
+    // AccentPalette: eight RGBA entries from lightest to darkest. Entry 1 is
+    // Fluent's accent on dark surfaces, entry 4 its accent on light ones.
+    QColor onDark(0x60, 0xcd, 0xff), onLight(0x00, 0x5f, 0xb8);
+    BYTE pal[32];
+    size = sizeof(pal);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+                     L"AccentPalette", RRF_RT_REG_BINARY, nullptr, pal, &size) == ERROR_SUCCESS && size == sizeof(pal)) {
+        onDark = QColor(pal[4], pal[5], pal[6]);
+        onLight = QColor(pal[16], pal[17], pal[18]);
+    }
     bool t = Surface::transparencyOn();
-    if (accent == m_accent && t == m_transparency) return;
+    bool ls = Surface::lightOn();
+    DWORD apps = 0;
+    size = sizeof(apps);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &apps, &size);   // missing: dark
+    bool la = apps != 0;
+    if (accent == m_accent && t == m_transparency && ls == m_lightSystem && la == m_lightApps
+        && onDark == m_accentDarkMode && onLight == m_accentLightMode)
+        return;
     m_accent = accent;
     m_transparency = t;
+    m_lightSystem = ls;
+    m_lightApps = la;
+    m_accentDarkMode = onDark;
+    m_accentLightMode = onLight;
     emit themeChanged();
 }
 

@@ -54,7 +54,7 @@ Window {
         Behavior on x     { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
         Behavior on width { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
         color: "transparent"
-        border.color: win.flash ? Theme.borderStrong : Theme.border
+        border.color: win.flash ? Theme.shell.borderStrong : Theme.shell.border
         Behavior on border.color { ColorAnimation { duration: win.flash ? Theme.durFast : Theme.durSlow } }
         border.width: 1
         radius: win.px(Theme.radiusHairline)
@@ -146,7 +146,7 @@ Window {
             width: parent.width
             height: Math.min(parent.height, sp.textLen)
             radius: width / 2
-            color: Theme.plate
+            color: Theme.shell.plate
         }
 
         Item {
@@ -168,7 +168,7 @@ Window {
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(Theme.sizeCaption)
                     font.weight: Theme.weightMedium
-                    color: Theme.textPrimary
+                    color: Theme.shell.textPrimary
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd))
                 }
@@ -179,7 +179,7 @@ Window {
                     text: sp.title
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(Theme.sizeCaption)
-                    color: Theme.textTertiary
+                    color: Theme.shell.textTertiary
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd - nameText.width - row.spacing))
                 }

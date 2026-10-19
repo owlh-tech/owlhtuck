@@ -109,11 +109,11 @@ Window {
     }
 
     // Takes the pointer everywhere, and is solid when the surface is, for
-    // crisp text (Theme.winSolid).
+    // crisp text (Theme.shell.winSolid).
     Rectangle {
         anchors.fill: parent
         radius: Sys.transparency ? 0 : win.px(Theme.radiusSurface)
-        color: Sys.transparency ? "#01000000" : Theme.winSolid
+        color: Sys.transparency ? "#01000000" : Theme.shell.winSolid
     }
 
     Item {
@@ -347,7 +347,7 @@ Window {
                             elide: Text.ElideRight
                             font.family: Theme.fontSans
                             font.pixelSize: win.px(13)
-                            color: Theme.winText
+                            color: Theme.shell.winText
                         }
                         Glyph {
                             visible: modelData.current
@@ -364,7 +364,6 @@ Window {
     }
 
     // ── Helpers ────────────────────────────────────────────────────
-    readonly property color accentLight: Qt.lighter(Sys.accent, 1.35)
 
     function volumeGlyph() {
         var v = Sys.volume
@@ -391,32 +390,32 @@ Window {
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         font.family: Theme.fontIcons
         font.pixelSize: win.px(16)
-        color: Theme.winText
+        color: Theme.shell.winText
     }
 
     component Caption: Text {
         font.family: Theme.fontSans
         font.pixelSize: win.px(12)
-        color: Theme.winTextSecond
+        color: Theme.shell.winTextSecond
     }
 
     component Divider: Rectangle {
         width: parent ? parent.width : 0
         height: 1
-        color: Theme.winDivider
+        color: Theme.shell.winDivider
     }
 
     // A control's fill: the accent when it is on, a faint one when off,
-    // each a shade lighter under the pointer.
+    // each Fluent's hover shade under the pointer.
     component Fill: Rectangle {
         property bool on
         property bool hot
         anchors.fill: parent
         radius: win.px(Theme.radiusControl)
-        color: on ? (hot ? Qt.lighter(win.accentLight, 1.08) : win.accentLight)
-                  : Qt.rgba(1, 1, 1, hot ? 0.083 : 0.061)
+        color: on ? (hot ? Theme.shell.accentHover : Theme.shell.accent)
+                  : (hot ? Theme.shell.controlFillHover : Theme.shell.controlFill)
         border.width: on ? 0 : 1
-        border.color: Qt.rgba(1, 1, 1, 0.07)
+        border.color: Theme.shell.controlStroke
         Behavior on color { ColorAnimation { duration: Theme.durFast } }
     }
 
@@ -431,7 +430,7 @@ Window {
         Rectangle {
             anchors.fill: parent
             radius: win.px(Theme.radiusControl)
-            color: pma.pressed ? Theme.winPressed : pma.containsMouse || p.selected ? Theme.winHover : "transparent"
+            color: pma.pressed ? Theme.shell.winPressed : pma.containsMouse || p.selected ? Theme.shell.winHover : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.durFast } }
         }
         MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: p.clicked() }
@@ -460,7 +459,7 @@ Window {
             text: lb.text
             font.family: Theme.fontSans
             font.pixelSize: win.px(13)
-            color: Theme.winText
+            color: Theme.shell.winText
         }
         Glyph { anchors { right: parent.right; rightMargin: win.px(12) } text: ""; font.pixelSize: win.px(12) }
     }
@@ -478,7 +477,7 @@ Window {
             font.family: Theme.fontDisplay
             font.pixelSize: win.px(15)
             font.weight: Font.DemiBold
-            color: Theme.winText
+            color: Theme.shell.winText
         }
     }
 
@@ -510,13 +509,13 @@ Window {
                     text: tile.glyph
                     font.family: Theme.fontIcons
                     font.pixelSize: win.px(16)
-                    color: tile.active ? "#000000" : Theme.winText
+                    color: tile.active ? Theme.shell.textOnAccent : Theme.shell.winText
                 }
             }
             Rectangle {
                 x: faceMa.width; y: win.px(12)
                 width: 1; height: parent.height - win.px(24)
-                color: tile.active ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.08)
+                color: tile.active ? Theme.shell.dividerOnAccent : Theme.shell.winDivider
             }
             MouseArea {
                 id: moreMa
@@ -530,7 +529,7 @@ Window {
                     text: ""
                     font.family: Theme.fontIcons
                     font.pixelSize: win.px(12)
-                    color: tile.active ? "#000000" : Theme.winText
+                    color: tile.active ? Theme.shell.textOnAccent : Theme.shell.winText
                 }
             }
         }
@@ -541,7 +540,7 @@ Window {
             elide: Text.ElideRight
             font.family: Theme.fontSans
             font.pixelSize: win.px(12)
-            color: Theme.winText
+            color: Theme.shell.winText
         }
     }
 
@@ -570,24 +569,24 @@ Window {
             x: win.px(10); width: parent.width - win.px(20)
             height: win.px(4); radius: height / 2
             anchors.verticalCenter: parent.verticalCenter
-            color: Qt.rgba(1, 1, 1, 0.544)
+            color: Theme.shell.controlStrongFill
         }
         Rectangle {
             x: track.x; width: track.width * sl.shown / 100
             height: track.height; radius: track.radius
             anchors.verticalCenter: parent.verticalCenter
-            color: sl.dim ? Theme.winTextThird : win.accentLight
+            color: sl.dim ? Theme.shell.winTextThird : Theme.shell.accent
         }
         Rectangle {
             width: win.px(20); height: width; radius: width / 2
             x: track.x + track.width * sl.shown / 100 - width / 2
             anchors.verticalCenter: parent.verticalCenter
-            color: "#454545"
-            border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.094)
+            color: Theme.shell.controlSolid
+            border.width: 1; border.color: Theme.shell.controlSolidStroke
             Rectangle {
                 anchors.centerIn: parent
                 width: win.px(drag.pressed ? 10 : drag.containsMouse ? 14 : 12); height: width; radius: width / 2
-                color: sl.dim ? Theme.winTextThird : win.accentLight
+                color: sl.dim ? Theme.shell.winTextThird : Theme.shell.accent
                 Behavior on width { NumberAnimation { duration: Theme.durFast } }
             }
         }
@@ -625,7 +624,7 @@ Window {
             font.family: Theme.fontSans
             font.pixelSize: win.px(12)
             font.weight: seg.active ? Font.DemiBold : Font.Normal
-            color: seg.active ? "#000000" : Theme.winText
+            color: seg.active ? Theme.shell.textOnAccent : Theme.shell.winText
         }
     }
 
@@ -638,14 +637,14 @@ Window {
         Rectangle {
             anchors.fill: parent
             radius: height / 2
-            color: sw.active ? win.accentLight : "transparent"
+            color: sw.active ? Theme.shell.accent : "transparent"
             border.width: sw.active ? 0 : 1
-            border.color: Theme.winTextSecond
+            border.color: Theme.shell.winTextSecond
             Rectangle {
                 width: win.px(swMa.pressed ? 14 : 12); height: win.px(12); radius: height / 2
                 anchors.verticalCenter: parent.verticalCenter
                 x: sw.active ? parent.width - width - win.px(4) : win.px(4)
-                color: sw.active ? "#000000" : Theme.winTextSecond
+                color: sw.active ? Theme.shell.textOnAccent : Theme.shell.winTextSecond
                 Behavior on x { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
             }
         }
@@ -708,7 +707,7 @@ Window {
                     elide: Text.ElideRight
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(13)
-                    color: Theme.winText
+                    color: Theme.shell.winText
                 }
                 Caption {
                     text: row.busy ? "Connecting..."
@@ -743,14 +742,14 @@ Window {
                 x: win.px(4); y: win.px(4)
                 width: parent.width - win.px(8); height: win.px(32)
                 radius: win.px(Theme.radiusControl)
-                color: Qt.rgba(1, 1, 1, password.activeFocus ? 0.03 : 0.06)
+                color: password.activeFocus ? Theme.shell.controlFillActive : Theme.shell.controlFill
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.08)
+                border.color: Theme.shell.controlStroke
                 Rectangle {
                     visible: password.activeFocus
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                     height: win.px(2)
-                    color: win.accentLight
+                    color: Theme.shell.accent
                 }
                 TextInput {
                     id: password
@@ -760,9 +759,9 @@ Window {
                     maximumLength: 63
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(13)
-                    color: Theme.winText
-                    selectionColor: win.accentLight
-                    selectedTextColor: "#000000"
+                    color: Theme.shell.winText
+                    selectionColor: Theme.shell.accent
+                    selectedTextColor: Theme.shell.textOnAccent
                     selectByMouse: true
                     clip: true
                     onAccepted: if (ask.ready) Sys.connectWifi(row.net.ssid, text)
@@ -772,7 +771,7 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         text: "Password"
                         font: password.font
-                        color: Theme.winTextThird
+                        color: Theme.shell.winTextThird
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -806,7 +805,7 @@ Window {
             text: ab.text
             font.family: Theme.fontSans
             font.pixelSize: win.px(13)
-            color: ab.accent ? "#000000" : Theme.winText
+            color: ab.accent ? Theme.shell.textOnAccent : Theme.shell.winText
         }
         MouseArea { id: abMa; anchors.fill: parent; hoverEnabled: true; onClicked: ab.clicked() }
     }

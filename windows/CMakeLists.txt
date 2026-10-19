@@ -45,6 +45,7 @@ qt_add_qml_module(tuck-win
         qml/StashModel.qml
         qml/StateFile.qml
         qml/Theme.qml
+        qml/Palette.qml
         qml/Backdrop.qml
         qml/Rail.qml
         qml/Calendar.qml

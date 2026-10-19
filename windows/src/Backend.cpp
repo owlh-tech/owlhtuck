@@ -65,7 +65,12 @@ Backend::Backend(QObject *parent) : QObject(parent)
             if (!parts.isEmpty()) emit command(parts.takeFirst(), parts);
         },
         [this] { m_status.refreshPower(); },
-        [this] { m_status.refreshTheme(); Surface::refreshAll(); },
+        [this] {
+            m_status.refreshTheme();
+            Surface::refreshAll();
+            // The tray owl follows the taskbar: black on a light one.
+            if (m_tray) m_tray->setIcon(trayIcon(m_enableAct->isChecked(), Surface::lightOn()));
+        },
     });
     m_monitors = m_win.monitors();
 
@@ -372,14 +377,14 @@ void Backend::setTrayState(bool enabled, int count)
 {
     if (!m_tray) return;
     m_enableAct->setChecked(enabled);
-    m_tray->setIcon(trayIcon(enabled, false));
+    m_tray->setIcon(trayIcon(enabled, Surface::lightOn()));
     m_tray->setToolTip(enabled ? QStringLiteral("OwlhTuck: %1 stashed").arg(count) : QStringLiteral("OwlhTuck: off"));
 }
 
 void Backend::buildTray()
 {
     if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
-    m_tray = new QSystemTrayIcon(trayIcon(false, false), this);
+    m_tray = new QSystemTrayIcon(trayIcon(false, Surface::lightOn()), this);
     auto *menu = new QMenu();
     m_enableAct = menu->addAction(QStringLiteral("Stash mode"));
     m_enableAct->setCheckable(true);
