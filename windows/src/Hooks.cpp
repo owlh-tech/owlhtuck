@@ -332,9 +332,11 @@ void Hooks::pointerTick()
 // resize frame, or just inside the visible edge) stands in. Alt+drag tools
 // (AltSnap) take the press before our hook sees it and resize with the right
 // button from anywhere in the window, so a move loop that starts with no
-// press of ours and the right button down is a resize. The size can't
-// decide it: Windows Snap (if edge snapping is on) resizes a moved window
-// just before the move ends.
+// press of ours and the right button down is a resize. AltSnap's hook eats
+// both buttons, though (measured: neither shows as down), so its resizes are
+// caught as the window changes size while the loop runs (dragTick). The
+// size at the end can't decide it: Windows Snap (if edge snapping is on)
+// resizes a moved window just before the move ends.
 // The window's rect at the start comes along, since by the time it is dropped
 // the window is wherever the hand (or Snap) left it.
 // During a move Windows clips the cursor to the work area, which our AppBars
@@ -360,6 +362,7 @@ void Hooks::dragBegin(HWND h)
     D.ax = r.left; D.ay = r.top;
     D.w0 = r.right - r.left; D.h0 = r.bottom - r.top;
     D.cx0 = r.left + D.w0 / 2; D.cy0 = r.top + D.h0 / 2;
+    D.mon0 = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
     D.stashed = isStash(h);
     D.max0 = IsZoomed(h);
     DWORD_PTR hit = 0;
@@ -406,6 +409,22 @@ void Hooks::dragTick()
     if (!GetCursorPos(&p)) return;
     ++D.ticks;
     D.maxd = std::max(D.maxd, int(std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y)));
+    // AltSnap hides its buttons from us (its hook runs first and eats
+    // them), so its resizes start out looking like moves. A window that
+    // changes size while the loop runs is being resized: a move keeps its
+    // size (Snap is off while the mode is on), unless it went to a monitor
+    // with another DPI or started maximized (it is restored as it goes).
+    // Whatever the drag had streamed is let go.
+    if (!D.sized && !D.max0 && D.ticks > 1) {
+        RECT r;
+        if (Windows::visibleRect(D.h, r) && MonitorFromWindow(D.h, MONITOR_DEFAULTTONEAREST) == D.mon0
+                && (std::abs((r.right - r.left) - D.w0) > px(4) || std::abs((r.bottom - r.top) - D.h0) > px(4))) {
+            D.sized = true;
+            D.armed = false;
+            debug(QStringLiteral("drag %1 is a resize").arg(Windows::hex(D.h)));
+            if (m_ev.dragIdle) m_ev.dragIdle();
+        }
+    }
     // A resize lands nowhere: no hairline flash, no arming.
     if (D.sized) { D.prev = p; return; }
     unclip();

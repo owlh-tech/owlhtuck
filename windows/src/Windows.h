@@ -19,10 +19,11 @@ public:
     Windows();
 
     // { clients: [...], monitors: [...], active: hwnd | "" }. A client:
-    //   { addr, cls, exe, app, title, at: [x, y], size: [w, h],
+    //   { addr, cls, exe, app, appId, title, at: [x, y], size: [w, h],
     //     normal: { x, y, w, h }, maximized, minimized, fullscreen,
     //     monitor, cloaked, eligible, resizable, stashed, order }
-    // `order` is the z-order, 0 on top. `normal` is the restored rect (the
+    // `appId` is the AppUserModelID the window names, if any (a packaged
+    // app's frame, an installed web app). `order` is the z-order, 0 on top. `normal` is the restored rect (the
     // one a maximized or minimized window comes back to).
     QVariantMap snapshot(const QSet<HWND> &stashes);
 
@@ -78,6 +79,7 @@ private:
     bool m_selfElevated = false;
     QHash<DWORD, Proc> m_procs;
     QHash<HWND, RECT> m_margins;        // last frame margins seen in the normal state
+    QHash<HWND, QString> m_appIds;      // the AppUserModelIDs windows have named
     RECT m_barL{}, m_barR{};
     QList<HWND> m_backdrops;
 };

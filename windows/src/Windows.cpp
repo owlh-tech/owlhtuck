@@ -3,6 +3,9 @@
 #include <QFileInfo>
 #include <dwmapi.h>
 #include <shellscalingapi.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <algorithm>
 #include <vector>
 
@@ -86,6 +89,25 @@ POINT workspaceOffset(HWND h)
     mi.cbSize = sizeof(mi);
     GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
     return { mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top };
+}
+
+// PKEY_AppUserModel_ID, spelled out so no GUID library is needed.
+const PROPERTYKEY kAumid = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 5 };
+
+// The app a window names for itself (its AppUserModelID): a packaged app in
+// ApplicationFrameHost's frame, an installed web app in its browser's
+// process. Empty for most windows, which go by their exe.
+QString windowAppId(HWND h)
+{
+    QString id;
+    IPropertyStore *ps = nullptr;
+    if (FAILED(SHGetPropertyStoreForWindow(h, IID_PPV_ARGS(&ps)))) return id;
+    PROPVARIANT v;
+    PropVariantInit(&v);
+    if (SUCCEEDED(ps->GetValue(kAumid, &v)) && v.vt == VT_LPWSTR) id = QString::fromWCharArray(v.pwszVal);
+    PropVariantClear(&v);
+    ps->Release();
+    return id;
 }
 
 } // namespace
@@ -324,12 +346,18 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         }
         wchar_t title[512];
         int tn = GetWindowTextW(h, title, 512);
+        // Asked again until there is one: a browser names its web app's
+        // window a moment after making it.
+        auto aid = m_appIds.constFind(h);
+        QString appId = aid != m_appIds.cend() ? *aid : windowAppId(h);
+        if (aid == m_appIds.cend() && !appId.isEmpty()) m_appIds.insert(h, appId);
 
         QVariantMap c;
         c.insert("addr", hex(h));
         c.insert("cls", QString::fromWCharArray(cls));
         c.insert("exe", p.exe);
         c.insert("app", p.app);
+        c.insert("appId", appId);
         c.insert("title", QString::fromWCharArray(title, tn));
         c.insert("at", pair(vr.left, vr.top));
         c.insert("size", pair(vr.right - vr.left, vr.bottom - vr.top));
@@ -349,6 +377,8 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
     m_procs = seen;
     for (auto it = m_margins.begin(); it != m_margins.end();)
         it = IsWindow(it.key()) ? std::next(it) : m_margins.erase(it);
+    for (auto it = m_appIds.begin(); it != m_appIds.end();)
+        it = IsWindow(it.key()) ? std::next(it) : m_appIds.erase(it);
 
     HWND fg = GetForegroundWindow();
     return { { "clients", clients }, { "monitors", monitors() }, { "active", fg ? hex(fg) : QString() } };

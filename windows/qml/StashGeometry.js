@@ -146,16 +146,26 @@ function scatterCx(z, side, addr, w) {
     return r.inner + (0.25 + 0.50 * unitHash(addr, "x")) * (r.outer - r.inner)
 }
 
-// An arrival's size, as on the Mac: what you last gave its app in the
-// stash (memory: exe -> { fw, fh }, shares of the usable width and
-// height), else the default size (o: { defaultWidth, defaultHeight,
-// minHeight }), at most half the width and 90 % of the height.
+// An arrival's size: what you last gave its app in the stash (memory:
+// key -> { fw, fh }, shares of the usable width and height; `keys` its
+// app's keys, most specific first, or one key), else the default size (o:
+// { defaultWidth, defaultHeight, minHeight }), at most half the width and
+// 90 % of the height. A size you gave is kept whatever its share: capped,
+// a stash wider than half the screen came back narrower every time.
 var maxShareW = 0.50, maxShareH = 0.90
-function arrivalSize(z, compact, exe, memory, o) {
-    var m = exe && memory ? memory[exe] : null
-    var ok = m && m.fw > 0 && m.fh > 0
-    var w = Math.min(maxShareW, ok ? m.fw : o.defaultWidth) * z.uw
-    var h = Math.min(maxShareH, ok ? m.fh : o.defaultHeight) * z.uh
+function remembered(memory, keys) {
+    if (!memory) return null
+    keys = Array.isArray(keys) ? keys : [keys]
+    for (var i = 0; i < keys.length; i++) {
+        var m = keys[i] ? memory[keys[i]] : null
+        if (m && m.fw > 0 && m.fh > 0) return m
+    }
+    return null
+}
+function arrivalSize(z, compact, keys, memory, o) {
+    var m = remembered(memory, keys)
+    var w = (m ? m.fw : Math.min(maxShareW, o.defaultWidth)) * z.uw
+    var h = (m ? m.fh : Math.min(maxShareH, o.defaultHeight)) * z.uh
     h = Math.max(o.minHeight, Math.min(z.y1 - z.y0, h))
     // Compact: never wider than the screen can show at once, so a peek
     // really brings all of it in.
@@ -163,9 +173,9 @@ function arrivalSize(z, compact, exe, memory, o) {
     return [Math.round(w), Math.round(h)]
 }
 
-// A stash whose size is no longer the one it was given (by more than a
-// rounding's worth): resized by hand, or its app insisted on its own. Only
-// then is the size remembered for its app.
+// A stash that came out of a move or resize another size than it went in
+// (by more than an app rounding to its own cell size): resized by hand.
+// Only then is the size remembered for its app.
 function sizeChanged(given, actual) {
     return Math.abs(actual[0] - given[0]) > 8 || Math.abs(actual[1] - given[1]) > 8
 }

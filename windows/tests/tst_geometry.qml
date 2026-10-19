@@ -41,8 +41,20 @@ TestCase {
     function test_arrival_size() {
         var z = zone()
         compare(Geo.arrivalSize(z, false, "a.exe", {}, defs), [900, 600])
-        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0.7, fh: 0.95 } }, defs), [1500, 1350])
+        // A size you gave is kept past the default's caps (half the width,
+        // 90 % of the height), within the screen.
+        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0.534, fh: 0.8755 } }, defs), [1602, 1313])
+        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0.7, fh: 0.95 } }, defs), [2100, 1425])
+        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 1.4, fh: 0.5 } }, defs), [3000, 750])
+        compare(Geo.arrivalSize(z, false, "a.exe", {}, { defaultWidth: 0.8, defaultHeight: 0.95, minHeight: 120 }),
+                [1500, 1350])
         compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0.2, fh: 0.2 } }, defs), [600, 300])
+        // Keys, most specific first: an app inside a shared exe (a UWP app in
+        // ApplicationFrameHost, a web app in Chrome), then the exe itself.
+        var mem = { "x.exe|app": { fw: 0.2, fh: 0.2 }, "x.exe": { fw: 0.4, fh: 0.4 } }
+        compare(Geo.arrivalSize(z, false, ["x.exe|app", "x.exe"], mem, defs), [600, 300])
+        compare(Geo.arrivalSize(z, false, ["x.exe|other", "x.exe"], mem, defs), [1200, 600])
+        compare(Geo.arrivalSize(z, false, ["y.exe|app", "y.exe"], mem, defs), [900, 600])
         // Another app's memory doesn't count, nor does a broken entry.
         compare(Geo.arrivalSize(z, false, "a.exe", { "b.exe": { fw: 0.2, fh: 0.2 } }, defs), [900, 600])
         compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0, fh: 0.2 } }, defs), [900, 600])

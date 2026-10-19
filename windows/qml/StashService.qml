@@ -35,9 +35,10 @@ QtObject {
     property real   ratio:       0.16         // gutter width per side, of usable width
     // ... at most this on a wide screen (logical px), as on the Mac.
     property int    gutterMax:   420
-    // exe -> { fw, fh }: the size that app's stash ended up (you resized it,
-    // or the app insisted on its own), as shares of the usable width and
-    // height. Saved as `sizeShares`.
+    // App -> { fw, fh }: the size you last gave that app's stash by hand, as
+    // shares of the usable width and height. Saved as `sizeShares`. An app
+    // is its exe, or "exe|appid" for one that names itself on its window
+    // (_sizeKeys).
     property var    sizeMemory:  ({})
     readonly property int rememberedCount: Object.keys(sizeMemory).length
     // A new app's stash, as shares of the usable width and height.
@@ -125,7 +126,8 @@ QtObject {
     // Where the pointer is: { addr, where: on|stage|edge }.
     property var _ptr: ({ addr: "", where: "" })
     // Windows filling the primary's stage: addr -> { rect: where it was
-    // before, at: the fill it was given }. Kept in memory only.
+    // before, at: the fill it was given }. Saved (_saveFills), so a restart
+    // doesn't lose the size a fill goes back to.
     property var _fills: ({})
     // The monitor showing a fullscreen foreground window, or "".
     property string _fsMon: ""
@@ -323,14 +325,14 @@ QtObject {
     }
     // The rail's window list: a click puts that window on the primary's
     // stage, filling it, and focused, whatever it was doing. A stash trades
-    // places with the window in front (a swap, but filling the stage);
+    // places with the window in front (a swap);
     // anything else (minimized, behind, on another monitor) is restored there.
     function present(hwnd) {
         if (!enabled) return "off"
         _query(function(st) {
             var c = st.byAddr[hwnd], z = zones[primaryId]
             if (!c) return
-            if (records[hwnd]) { _swap(st, hwnd, true); return }
+            if (records[hwnd]) { _swap(st, hwnd); return }
             var op = { hwnd: hwnd, show: true }
             if (z && c.resizable) {
                 if (!_filled(c)) op = _fillOp(hwnd, _clampStage(_rectOf(c), z))
@@ -370,18 +372,26 @@ QtObject {
     }
     function forgetSizes() { sizeMemory = ({}); _legacySizes = null; _save(); return "ok" }
 
-    // An app's size in the stash, per program, as shares of its zone's
-    // usable width and height. Only a size the stash ended up with on its
-    // own (see _sync) is kept; the default is never written down.
-    function _remember(exe, size, z) {
-        if (!exe || !z || !(z.uw > 0) || !(z.uh > 0)) return
+    // An app's size in the stash, as shares of its zone's usable width and
+    // height. Only a size you gave a stash by hand is kept (_handleDrop);
+    // the default is never written down.
+    function _remember(key, size, z) {
+        if (!key || !z || !(z.uw > 0) || !(z.uh > 0)) return
         var m = { fw: +(size[0] / z.uw).toFixed(4), fh: +(size[1] / z.uh).toFixed(4) }
-        var o = sizeMemory[exe]
+        var o = sizeMemory[key]
         if (o && Math.abs(o.fw - m.fw) * z.uw <= 2 && Math.abs(o.fh - m.fh) * z.uh <= 2) return
         var mem = Object.assign({}, sizeMemory)
-        mem[exe] = m
+        mem[key] = m
         sizeMemory = mem
         _save()
+    }
+    // What a window's size is remembered under, most specific first. Apps
+    // that share an exe (packaged apps in ApplicationFrameHost, installed
+    // web apps in their browser) name themselves on the window, so each
+    // gets its own size; the bare exe is what sizes were kept under before.
+    function _sizeKeys(c) {
+        if (!c.exe) return []
+        return c.appId ? [c.exe + "|" + ("" + c.appId).toLowerCase(), c.exe] : [c.exe]
     }
 
     // A handle as `tuck-win.exe <command> 0x1A2B` gives it: our keys are
@@ -506,10 +516,10 @@ QtObject {
     }
 
     // Bring the model up to date with a fresh snapshot: windows that are
-    // gone, and sizes. A size we didn't give it is taken as is; if it is more
-    // than a rounding away (an app that enforces its own minimum, a resize
-    // while we were down), it becomes what its app gets in the stash from
-    // now on.
+    // gone, and sizes. A size we didn't give it is taken as is, but not
+    // remembered for its app: only a hand resize is (_handleDrop). Taken as
+    // a preference, an app's own minimum under a swapped-in stash's size, a
+    // DPI change or an app resizing itself overwrote the size you gave.
     function _sync(st) {
         for (var f in _fills) if (!st.byAddr[f]) delete _fills[f]
         var gone = []
@@ -519,10 +529,8 @@ QtObject {
             if (c.fullscreen || c.minimized || c.maximized || c.cloaked || (dragging && a === dragAddr)) continue
             var dw = c.size[0] - r.rest.w, dh = c.size[1] - r.rest.h
             if (Math.abs(dw) <= 1 && Math.abs(dh) <= 1) continue
-            var given = [r.rest.w, r.rest.h]
             if (r.side === "right") r.rest.x -= dw      // keeps its outer edge
             r.rest.w = c.size[0]; r.rest.h = c.size[1]
-            if (c.resizable && Geo.sizeChanged(given, c.size)) _remember(c.exe, c.size, zones[r.monitor])
         }
         if (!gone.length) return
         // A window that only hid (an app minimizing to its tray icon) goes
@@ -540,6 +548,7 @@ QtObject {
         _applyGutters()
         _applyTopBar()
         _adopt(st)
+        _adoptFills(st)
         _relayout(st)
         _fillMaximized(st)
         _pushTracking()
@@ -744,7 +753,7 @@ QtObject {
     // default size.
     function _arrivalSize(z, c) {
         if (!c.resizable) return [c.size[0], c.size[1]]
-        return Geo.arrivalSize(z, compact, c.exe, sizeMemory,
+        return Geo.arrivalSize(z, compact, _sizeKeys(c), sizeMemory,
                                { defaultWidth: defaultWidth, defaultHeight: defaultHeight, minHeight: px(minHeight) })
     }
 
@@ -866,13 +875,14 @@ QtObject {
     }
 
     // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
-    // The stash and the window on stage trade places: the stash takes the
-    // stage window's rect (filling the stage if that one filled it or was
-    // maximized, or `fill`; one that can't be resized keeps its size,
-    // centred there), and the stage window takes the stash's spot (rest,
-    // size, depth). With several on stage it replaces the one in front; an
-    // empty stage just takes the stash.
-    function _swap(st, a, fill) {
+    // The stash and the window on stage trade places, not sizes: the stash
+    // fills the stage (as any window taken out does; one that can't be
+    // resized keeps its size, centred where the stage window was), and the
+    // stage window lands where the stash was (its centre, side and depth)
+    // at its own app's size in the stash. Taking the stash's size, it came
+    // out the next time at a size nobody gave it. With several on stage it
+    // replaces the one in front; an empty stage just takes the stash.
+    function _swap(st, a) {
         var S = st.byAddr[a], rec = records[a]
         var z = rec ? zones[rec.monitor] : null
         if (!S || !z) return
@@ -887,17 +897,25 @@ QtObject {
         var t = T.addr, tf = _filled(T)
         var tr = tf ? _fills[t].rect : _rectOf(T)
         delete _fills[t]
+        var size = _arrivalSize(z, T)
+        var cx = rec.rest.x + rec.rest.w / 2, cy = rec.rest.y + rec.rest.h / 2
         var nr = {
-            addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, unit: rec.unit, z: rec.z,
-            rest: { x: rec.rest.x, y: rec.rest.y, w: rec.rest.w, h: rec.rest.h },
+            addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, unit: z.unit, z: rec.z,
+            rest: { x: Geo.restX(z, compact, rec.side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
+                    w: size[0], h: size[1] },
             pre: { maximized: !!T.maximized || tf, rect: tr }, pose: "tucked"
         }
-        if (!T.resizable) { nr.rest.w = T.size[0]; nr.rest.h = T.size[1] }
-        var big = S.resizable && (!!T.maximized || tf || !!fill)
-        var fo = big && rec.monitor === primaryId ? _fillOp(a, tr) : null
-        var to = S.resizable ? tr : _clampStage({ x: tr.x + (tr.w - S.size[0]) / 2, y: tr.y + (tr.h - S.size[1]) / 2,
-                                                  w: S.size[0], h: S.size[1] }, z)
-        var ops = [fo || { hwnd: a, show: true, x: to.x, y: to.y, w: to.w, h: to.h, maximize: big }]
+        // The stash fills the stage, going back to its own size from before
+        // it was stashed; off the primary's stage that is a real maximize.
+        var w = _wayBack(rec, S, null, true)
+        var ops
+        if (w.fill) ops = [_fillOp(a, w.r)]
+        else if (S.resizable) ops = [{ hwnd: a, show: true, x: w.r.x, y: w.r.y, w: w.r.w, h: w.r.h, maximize: true }]
+        else {
+            var to = _clampStage({ x: tr.x + (tr.w - S.size[0]) / 2, y: tr.y + (tr.h - S.size[1]) / 2,
+                                   w: S.size[0], h: S.size[1] }, z)
+            ops = [{ hwnd: a, show: true, x: to.x, y: to.y, w: to.w, h: to.h }]
+        }
         var next = Object.assign({}, records)
         delete next[a]
         next[t] = nr
@@ -960,6 +978,28 @@ QtObject {
                 _send([_fillOp(h, _clampStage(c.normal, z))])
             }
         })
+    }
+
+    // After a restart: the fills of the last run whose windows still fill
+    // the stage (the same HWND and program, not moved, resized, minimized or
+    // maximized since). The rest are gone or were changed while we were down.
+    function _adoptFills(st) {
+        var from = _savedFills
+        _savedFills = ({})
+        for (var a in from) {
+            var c = st.byAddr[a], f = from[a]
+            if (!c || _fills[a] || !f || !f.rect || !f.at || f.exe !== c.exe || c.minimized || c.maximized) continue
+            if (_near(_rectOf(c), f.at)) _fills[a] = { rect: f.rect, at: f.at }
+        }
+    }
+    function _saveFills(st) {
+        if (!_loaded) return
+        var out = {}
+        for (var a in _fills) {
+            var c = st.byAddr[a]
+            if (c) out[a] = { exe: c.exe, rect: _fills[a].rect, at: _fills[a].at }
+        }
+        _fillStore.save(out)
     }
 
     // Switching the mode on: what is maximized on the primary fills instead.
@@ -1082,9 +1122,16 @@ QtObject {
 
     function _handleDrop(st, d) {
         var rec = records[d.addr], c = st.byAddr[d.addr]
+        // A stash that leaves the loop another size than it went in was
+        // resized by hand (AltSnap's resizes included, whichever way they
+        // were read): that size is its app's in the stash from now on. Not
+        // one that ended on another monitor (a DPI change resizes it) or
+        // maximized.
+        if (rec && c && c.resizable && !c.maximized && !c.minimized && c.monitor === rec.monitor
+                && Geo.sizeChanged([d.w0, d.h0], c.size))
+            _remember(_sizeKeys(c)[0], c.size, zones[rec.monitor])
         if (d.resized) {
-            // Resized by hand: it stays where it is (its app's new size was
-            // taken by _sync, as this snapshot came in).
+            // Resized by hand: it stays where it is.
             if (rec && c) _settle(st, d.addr)
             return
         }
@@ -1252,13 +1299,14 @@ QtObject {
             _sync(st)
         }
         try { cb(st) } catch (e) { console.warn("[stash]", e, e.stack) }
+        _saveFills(st)
     }
 
     // ── Persistence ───────────────────────────────────────────────
     // Settings here; records in the model's own file (they change on every
     // stash). The settings file can be edited by hand while we run.
     property bool _loaded: false
-    property int  _pendingLoads: 2
+    property int  _pendingLoads: 3
     function _loadDone() {
         if (--_pendingLoads > 0) return
         _loaded = true
@@ -1315,6 +1363,17 @@ QtObject {
                 root._applyTopBar()
                 root._relayoutSoon()
             }
+        }
+    }
+
+    // The fills of the last run: addr -> { exe, rect, at }, until _enable
+    // adopts what still fills the stage.
+    property var _savedFills: ({})
+    property StateFile _fillStore: StateFile {
+        name: "stage-fills.json"
+        onLoaded: (d) => {
+            if (d && typeof d === "object" && !Array.isArray(d)) root._savedFills = d
+            root._loadDone()
         }
     }
 

@@ -144,6 +144,7 @@ private:
     struct {
         bool active = false, stashed = false, armed = false, sized = false, max0 = false, unclipped = false;
         HWND h = nullptr;
+        HMONITOR mon0 = nullptr;      // the window's monitor at the start
         int ticks = 0, lastWrite = -100, lastY = -1;
         POINT p0{}, prev{};
         int cx0 = 0, cy0 = 0, ax = 0, ay = 0, w0 = 0, h0 = 0, maxd = 0;
