@@ -74,7 +74,7 @@ Window {
     Rectangle {
         anchors.fill: parent
         radius: Sys.transparency ? 0 : win.px(Theme.radiusSurface)
-        color: Sys.transparency ? "#01000000" : Theme.winSolid
+        color: Sys.transparency ? "#01000000" : Theme.shell.winSolid
     }
 
     Grid {
@@ -97,7 +97,7 @@ Window {
                     anchors.fill: parent
                     anchors.margins: win.px(2)
                     radius: win.px(Theme.radiusControl)
-                    color: area.pressed ? Theme.winPressed : area.containsMouse ? Theme.winHover : "transparent"
+                    color: area.pressed ? Theme.shell.winPressed : area.containsMouse ? Theme.shell.winHover : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.durFast } }
                 }
                 Image {
@@ -172,9 +172,9 @@ Window {
         Rectangle {
             anchors.fill: parent
             radius: win.px(Theme.radiusControl)
-            color: "#2c2c2c"
+            color: Theme.shell.flyoutSolid
             border.width: 1
-            border.color: Theme.winDivider
+            border.color: Theme.shell.winDivider
         }
         Text {
             id: label
@@ -184,7 +184,7 @@ Window {
             wrapMode: Text.Wrap
             font.family: Theme.fontSans
             font.pixelSize: win.px(12)
-            color: Theme.winText
+            color: Theme.shell.winText
         }
     }
 }

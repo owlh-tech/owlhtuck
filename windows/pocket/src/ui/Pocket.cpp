@@ -22,6 +22,7 @@
 #include "win/Apps.h"
 #include "win/ClipboardHistory.h"
 #include "win/Desktop.h"
+#include "win/DrawMode.h"
 #include "win/DwmThumb.h"
 #include "win/HotkeyWin.h"
 #include "win/Instance.h"
@@ -35,6 +36,7 @@
 #include "win/Thumbs.h"
 #include "win/Windows.h"
 
+#include <QAbstractNativeEventFilter>
 #include <QCursor>
 #include <QDir>
 #include <QGuiApplication>
@@ -53,6 +55,27 @@
 Q_IMPORT_QML_PLUGIN(PocketPlugin)
 
 namespace {
+
+// Windows says "ImmersiveColorSet" in a WM_SETTINGCHANGE to every top-level
+// window when the mode, the accent or transparency effects change. Pocket's
+// window is one, even while hidden.
+class ThemeWatch : public QAbstractNativeEventFilter
+{
+public:
+    explicit ThemeWatch(std::function<void()> changed) : m_changed(std::move(changed)) {}
+    bool nativeEventFilter(const QByteArray &type, void *message, qintptr *) override
+    {
+        if (type != "windows_generic_MSG") return false;
+        auto *m = static_cast<MSG *>(message);
+        if (m->message == WM_SETTINGCHANGE && m->lParam
+            && lstrcmpiW(reinterpret_cast<LPCWSTR>(m->lParam), L"ImmersiveColorSet") == 0)
+            m_changed();
+        return false;
+    }
+
+private:
+    std::function<void()> m_changed;
+};
 
 QString home()
 {
@@ -174,6 +197,13 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
 
     m_statsTimer.setInterval(3000);
     connect(&m_statsTimer, &QTimer::timeout, this, &Pocket::refreshStats);
+    // Live changes of the mode, the accent or transparency repaint an open
+    // Pocket in place; a closed one reads them again at its next open anyway.
+    m_themeDelay.setSingleShot(true);
+    m_themeDelay.setInterval(100);
+    connect(&m_themeDelay, &QTimer::timeout, this, &Pocket::themeChanged);
+    m_themeWatch = new ThemeWatch([this] { m_themeDelay.start(); });
+    qApp->installNativeEventFilter(m_themeWatch);
     m_handlerDelay.setSingleShot(true);
     m_handlerDelay.setInterval(250);
     connect(&m_handlerDelay, &QTimer::timeout, this, [this] {
@@ -213,6 +243,8 @@ Pocket::~Pocket()
     setPointerAwake(true);           // a host that drops Pocket keeps its pointer
     if (m_window) m_window->disconnect(this);
     delete m_window;
+    qApp->removeNativeEventFilter(m_themeWatch);
+    delete m_themeWatch;
 }
 
 QObject *Pocket::results() const { return m_results; }
@@ -252,17 +284,35 @@ void Pocket::setMotion(bool on)
     emit placed();
 }
 
-// Read at every open: the monitor, its scale, the accent and the
+void Pocket::forceLight(std::optional<bool> light)
+{
+    m_forcedLight = light;
+    themeChanged();
+}
+
+// Read at every open: the monitor, its scale, the mode, the accent and the
 // transparency switch can all have changed while Pocket was closed.
 void Pocket::place()
 {
     m_area = Desktop::primaryWorkArea();
     m_scale = Desktop::primaryScale();
-    m_accent = Desktop::accentColor();
+    m_light = m_forcedLight.value_or(Desktop::lightOn());
+    DrawMode::setLight(m_light);
+    m_accent = Desktop::accentColor(m_light);
     m_transparency = Desktop::transparencyOn();
     m_motion = Desktop::animationsOn();
     m_results->setAccent(m_accent);
     emit placed();
+}
+
+// Windows changed its mode, accent or transparency: everything Pocket draws
+// follows now, open or not.
+void Pocket::themeChanged()
+{
+    place();
+    pocket::Surface::refreshAll();
+    // Matches in the results are drawn in the accent.
+    if (m_open && !m_query.isEmpty()) search(m_query, true);
 }
 
 // The pointer hides while Pocket is driven by keys. Only the pointer's own

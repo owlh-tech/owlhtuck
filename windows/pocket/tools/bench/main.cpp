@@ -9,7 +9,8 @@
 #include <cstdio>
 
 // Times Pocket::search per keystroke and the frame after it, on a passive
-// (never focused) Pocket window.
+// (never focused) Pocket window. POCKET_BENCH_LIGHT=1 (or 0) draws it in
+// light (or dark) mode whatever Windows is set to.
 int main(int argc, char **argv)
 {
     qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
@@ -18,6 +19,8 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QQmlEngine engine;
     Pocket pocket(&engine);
+    if (qEnvironmentVariableIsSet("POCKET_BENCH_LIGHT"))
+        pocket.forceLight(qEnvironmentVariableIntValue("POCKET_BENCH_LIGHT") != 0);
     QTimer::singleShot(4000, &app, [&] {
         pocket.show();
         QQuickWindow *win = nullptr;

@@ -61,14 +61,15 @@ bool forward(const QString &command)
     return Instance::send(c, Instance::kAppClass) || Instance::send(c, Instance::kHostedClass);
 }
 
-// A small rounded pocket, drawn rather than shipped.
-QIcon trayIcon()
+// A small rounded pocket, drawn rather than shipped: white on a dark
+// taskbar, black on a light one (Windows mode).
+QIcon trayIcon(bool light)
 {
     QPixmap pm(32, 32);
     pm.fill(Qt::transparent);
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(Qt::white, 2.4));
+    p.setPen(QPen(light ? Qt::black : Qt::white, 2.4));
     p.setBrush(Qt::NoBrush);
     QPainterPath path;
     path.moveTo(5, 7);
@@ -130,7 +131,13 @@ int main(int argc, char **argv)
     syncAutostart();
     QObject::connect(settings, &Settings::changed, &app, syncAutostart);
 
-    QSystemTrayIcon tray(trayIcon());
+    QSystemTrayIcon tray(trayIcon(pocket.light()));
+    // Pocket reads the mode at every open and whenever Windows changes it.
+    QObject::connect(&pocket, &Pocket::placed, &tray, [&tray, &pocket, light = pocket.light()]() mutable {
+        if (pocket.light() == light) return;
+        light = pocket.light();
+        tray.setIcon(trayIcon(light));
+    });
     QMenu menu;
     QObject::connect(menu.addAction(QStringLiteral("Open Pocket")), &QAction::triggered, &pocket, &Pocket::show);
     QObject::connect(menu.addAction(QStringLiteral("Settings file")), &QAction::triggered, &app, [settings] {

@@ -1,5 +1,6 @@
 #include "PreviewHost.h"
 
+#include "DrawMode.h"
 #include "DwmThumb.h"
 
 #include <QDateTime>
@@ -20,8 +21,6 @@ namespace {
 
 // The shell extension key under which a type names its preview handler.
 constexpr const wchar_t *kPreviewHandlerKey = L"{8895b1c6-b41f-4c1c-a562-0d564250836f}";
-constexpr COLORREF kBackground = RGB(0x20, 0x20, 0x20);
-constexpr COLORREF kText = RGB(0xff, 0xff, 0xff);
 
 const wchar_t *wc(const QString &s)
 {
@@ -214,8 +213,8 @@ HRESULT PreviewWorker::open(const QString &path, QString &how)
     // Markdown handlers do; Office and PDF ones draw their own page).
     IPreviewHandlerVisuals *v = nullptr;
     if (SUCCEEDED(ph->QueryInterface(IID_PPV_ARGS(&v)))) {
-        v->SetBackgroundColor(kBackground);
-        v->SetTextColor(kText);
+        v->SetBackgroundColor(DrawMode::solid());
+        v->SetTextColor(DrawMode::text());
         v->Release();
     }
 

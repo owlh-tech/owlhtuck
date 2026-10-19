@@ -33,7 +33,6 @@ QtObject {
     property bool   enabled:     false
     property string sides:       "both"       // both | left | right
     property real   ratio:       0.16         // gutter width per side, of usable width
-    property bool   gutterTint:  false
     // ... at most this on a wide screen (logical px), as on the Mac.
     property int    gutterMax:   420
     // exe -> { fw, fh }: the size that app's stash ended up (you resized it,

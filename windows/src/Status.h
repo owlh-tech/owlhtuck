@@ -18,8 +18,8 @@ class Radios;
 class Brightness;
 
 // What the rail shows on the right and what its status panel controls:
-// power, sound, network, the radios and brightness, plus the two system
-// colours it follows (accent, transparency effects). Read from Win32 and
+// power, sound, network, the radios and brightness, plus the system look it
+// follows (accent, transparency effects, light or dark). Read from Win32 and
 // kept current by events, not polling: power and theme from broadcasts
 // (AppBars' host window), the power mode from its own notification, volume
 // and output devices from Core Audio, the radios from theirs, Wi-Fi from
@@ -54,6 +54,15 @@ class Status : public QObject
     Q_PROPERTY(QString connecting MEMBER m_connecting NOTIFY connectingChanged)  // the SSID being joined
     Q_PROPERTY(QColor accent MEMBER m_accent NOTIFY themeChanged)
     Q_PROPERTY(bool transparency MEMBER m_transparency NOTIFY themeChanged)
+    // Windows mode (taskbar, Start, shell flyouts) and App mode (apps such as
+    // Settings): the rail and its panels follow the first, the settings
+    // window the second.
+    Q_PROPERTY(bool lightSystem MEMBER m_lightSystem NOTIFY themeChanged)
+    Q_PROPERTY(bool lightApps MEMBER m_lightApps NOTIFY themeChanged)
+    // The accent shades Fluent uses on each: a light one on dark surfaces,
+    // a dark one on light surfaces.
+    Q_PROPERTY(QColor accentDarkMode MEMBER m_accentDarkMode NOTIFY themeChanged)
+    Q_PROPERTY(QColor accentLightMode MEMBER m_accentLightMode NOTIFY themeChanged)
 
 public:
     explicit Status(QObject *parent = nullptr);
@@ -117,6 +126,8 @@ private:
     QVariantList m_outputs, m_networks;
     QHash<QString, Net> m_nets;
     QColor m_accent = QColor(0x4c, 0xc2, 0xff);
+    QColor m_accentDarkMode = QColor(0x60, 0xcd, 0xff), m_accentLightMode = QColor(0x00, 0x5f, 0xb8);
+    bool m_lightSystem = false, m_lightApps = false;
 
     IMMDeviceEnumerator *m_enum = nullptr;
     IAudioEndpointVolume *m_vol = nullptr;

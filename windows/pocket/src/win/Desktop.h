@@ -10,7 +10,10 @@ namespace Desktop {
 
 QRect primaryWorkArea();     // physical px
 qreal primaryScale();        // the primary monitor's DPI / 96
-QColor accentColor();        // the dark theme's accent (Fluent's AccentLight2), #60cdff if unknown
+bool lightOn();              // Windows mode (Personalization > Colors), the taskbar's and Start's: light or dark
+// The accent as Fluent draws it in that mode: AccentLight2 in dark mode
+// (#60cdff if unknown), AccentDark1 in light mode (#005fb8 if unknown).
+QColor accentColor(bool light);
 bool transparencyOn();       // Personalization > Colors > Transparency effects
 bool animationsOn();         // Accessibility > Visual effects > Animation effects
 
