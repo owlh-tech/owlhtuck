@@ -66,6 +66,7 @@ qt_add_resources(pocket-core "emoji" PREFIX "/pocket" BASE src/core FILES src/co
 qt_add_library(pocket STATIC
     src/win/Surface.h src/win/Surface.cpp
     src/win/Desktop.h src/win/Desktop.cpp
+    src/win/DrawMode.h
     src/win/HotkeyWin.h src/win/HotkeyWin.cpp
     src/win/Autostart.h src/win/Autostart.cpp
     src/ui/Pocket.h src/ui/Pocket.cpp

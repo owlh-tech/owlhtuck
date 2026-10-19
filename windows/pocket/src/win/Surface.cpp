@@ -1,5 +1,7 @@
 #include "Surface.h"
 
+#include "DrawMode.h"
+
 #include <QGuiApplication>
 #include <QWindow>
 #include <dwmapi.h>
@@ -11,10 +13,11 @@ QList<Surface *> Surface::s_all;
 namespace {
 
 constexpr const wchar_t *kClass = L"PocketSurface";
-// Windows 11's dark solid layer (what acrylic falls back to with
-// transparency effects off), and the tint laid over the blur with them on.
-constexpr COLORREF kSolid = RGB(0x20, 0x20, 0x20);
-constexpr DWORD kTint = 0xB8202020;   // AABBGGRR
+// The solid layer (what acrylic falls back to with transparency effects
+// off) is DrawMode::solid(), dark or light with the mode Pocket draws
+// in; the tint laid over the blur with them on is the same colour at this
+// alpha.
+constexpr DWORD kTintAlpha = 0xB8000000;   // AABBGGRR
 
 // Undocumented but long stable (TranslucentTB, RetroBar): the only acrylic
 // that keeps showing on a window that is never active. The documented system
@@ -27,7 +30,7 @@ void setAccent(HWND h, bool acrylic)
 {
     static auto fn = reinterpret_cast<SetWca>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetWindowCompositionAttribute"));
     if (!fn) return;
-    AccentPolicy a{ acrylic ? 4 : 0, 2, kTint, 0 };   // 4: ACCENT_ENABLE_ACRYLICBLURBEHIND
+    AccentPolicy a{ acrylic ? 4 : 0, 2, kTintAlpha | DrawMode::solid(), 0 };   // 4: ACCENT_ENABLE_ACRYLICBLURBEHIND
     CompositionData d{ 19, &a, sizeof(a) };           // 19: WCA_ACCENT_POLICY
     fn(h, &d);
 }
@@ -61,7 +64,6 @@ Surface::Surface(QWindow *content) : QObject(content), m_content(content)
     int corner = 2;                                  // DWMWCP_ROUND
     DwmSetWindowAttribute(m_h, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
     BOOL yes = TRUE;
-    DwmSetWindowAttribute(m_h, DWMWA_USE_IMMERSIVE_DARK_MODE, &yes, sizeof(yes));
     DwmSetWindowAttribute(m_h, DWMWA_TRANSITIONS_FORCEDISABLED, &yes, sizeof(yes));
     DwmSetWindowAttribute(m_h, DWMWA_EXCLUDED_FROM_PEEK, &yes, sizeof(yes));
 
@@ -92,6 +94,8 @@ void Surface::refreshAll()
 void Surface::refresh()
 {
     m_acrylic = transparencyOn();
+    BOOL dark = !DrawMode::light();
+    DwmSetWindowAttribute(m_h, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     setAccent(m_h, m_acrylic);
     InvalidateRect(m_h, nullptr, TRUE);
 }
@@ -133,7 +137,7 @@ LRESULT CALLBACK Surface::proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
         // Under acrylic the client must be clear (black reads as alpha 0).
-        HBRUSH b = CreateSolidBrush(self && self->m_acrylic ? RGB(0, 0, 0) : kSolid);
+        HBRUSH b = CreateSolidBrush(self && self->m_acrylic ? RGB(0, 0, 0) : DrawMode::solid());
         FillRect(dc, &ps.rcPaint, b);
         DeleteObject(b);
         EndPaint(h, &ps);

@@ -58,6 +58,9 @@ Window {
 
     // Hover shows only once the pointer is in use (Pointer.qml).
     Binding { target: Pointer; property: "awake"; value: win.pocket.pointerAwake }
+    // Colours follow Windows mode and its accent (Pocket::place()).
+    Binding { target: Theme; property: "light"; value: win.pocket.light }
+    Binding { target: Theme; property: "accent"; value: win.pocket.accent }
 
     Connections {
         target: win.pocket
@@ -371,7 +374,7 @@ Window {
             font.pixelSize: win.px(14)
             color: Theme.text
             selectionColor: win.pocket.accent
-            selectedTextColor: "#000000"
+            selectedTextColor: Theme.onAccent
             selectByMouse: true
             clip: true
             focus: true
@@ -484,7 +487,7 @@ Window {
         Rectangle {
             anchors.fill: parent
             visible: win.confirming
-            color: win.pocket.transparency ? Qt.rgba(0.08, 0.08, 0.08, 0.92) : Theme.solid
+            color: win.pocket.transparency ? Theme.veil : Theme.solid
             MouseArea { anchors.fill: parent }
             Column {
                 anchors.centerIn: parent
@@ -510,7 +513,7 @@ Window {
                         width: win.px(120); height: win.px(32)
                         radius: win.px(Theme.radiusControl)
                         color: yesMouse.pressed ? Qt.darker(win.pocket.accent, 1.15) : win.pocket.accent
-                        Text { anchors.centerIn: parent; text: win.pocket.confirming.title || ""; font.family: Theme.fontText; font.pixelSize: win.px(13); color: "#000000" }
+                        Text { anchors.centerIn: parent; text: win.pocket.confirming.title || ""; font.family: Theme.fontText; font.pixelSize: win.px(13); color: Theme.onAccent }
                         MouseArea { id: yesMouse; anchors.fill: parent; onClicked: win.pocket.confirm() }
                     }
                     Rectangle {
@@ -546,7 +549,7 @@ Window {
             width: win.px(180)
             height: powerColumn.height + win.px(8)
             radius: win.px(Theme.radiusSurface)
-            color: "#2c2c2c"
+            color: Theme.menu
             border.width: Math.max(1, win.px(1))
             border.color: Theme.border
             Column {

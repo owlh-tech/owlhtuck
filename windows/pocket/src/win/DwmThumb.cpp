@@ -1,13 +1,13 @@
 #include "DwmThumb.h"
 
+#include "DrawMode.h"
+
 #include <QGuiApplication>
 #include <QTimer>
 
 namespace {
 
 constexpr const wchar_t *kOverlayClass = L"PocketPreviewOverlay";
-// Pocket's dark solid layer, what the pane is drawn on.
-constexpr COLORREF kBackground = RGB(0x20, 0x20, 0x20);
 // A job for the overlay's own thread, posted by OverlayWindow::post.
 constexpr UINT kRun = WM_APP + 0x50;
 
@@ -44,7 +44,8 @@ LRESULT CALLBACK overlayProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
-        HBRUSH b = CreateSolidBrush(kBackground);
+        // Pocket's solid layer, what the pane is drawn on.
+        HBRUSH b = CreateSolidBrush(DrawMode::solid());
         FillRect(dc, &ps.rcPaint, b);
         DeleteObject(b);
         EndPaint(h, &ps);

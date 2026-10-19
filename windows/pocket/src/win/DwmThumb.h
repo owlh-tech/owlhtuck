@@ -33,9 +33,9 @@ class OverlayWindow : public QObject, public QAbstractNativeEventFilter
     Q_OBJECT
 public:
     // The native window, created on the calling thread, which owns it and
-    // must destroy it (DestroyWindow). Painted Pocket's dark #202020 and
-    // never activated. onSize runs on the creating thread whenever the
-    // client size changes.
+    // must destroy it (DestroyWindow). Painted Pocket's solid layer
+    // (DrawMode::solid()) and never activated. onSize runs on the creating
+    // thread whenever the client size changes.
     static HWND create(HWND owner, std::function<void(QSize)> onSize = {});
     static void destroy(HWND h);
     // Runs fn on the thread that created h, from its message loop. False

@@ -9,7 +9,7 @@ Rectangle {
     property bool hovered: false
     property bool pressed: false
     property bool bottomPill: false
-    property color accent: "#60cdff"
+    property color accent: Theme.accent
 
     radius: px(Theme.radiusControl)
     color: pressed ? Theme.pressed : (selected || (hovered && Pointer.awake)) ? Theme.hover : "transparent"

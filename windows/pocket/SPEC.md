@@ -408,7 +408,10 @@ values that matter:
   the bottom.
 - **Icons:** app icons at the sizes apps draw them at (see wintuck's rail
   `iconSize`: snap to 16/20/24/32/48... so pixels land on pixels).
-- Dark only for now, like wintuck.
+- Dark and light, following Windows mode (the taskbar's and Start's
+  setting); the table gives the dark values, `qml/Theme.qml` holds both
+  (Fluent's WinUI 3 theme resources; light solid `#f9f9f9`, accent
+  AccentDark1 with white text on accent fills).
 - No emoji anywhere in Pocket's own interface. Use Segoe Fluent Icons
   glyphs. (The emoji picker shows emoji because they are its content.)
 

@@ -39,6 +39,14 @@ A second start hands its command to the running one:
 `POCKET_PASSIVE=1` makes it open without taking the focus (for screenshots
 while you keep typing elsewhere); it then closes only by command.
 
+Pocket is dark or light as Windows mode is (Settings > Personalization >
+Colors > Choose your mode: the taskbar's and Start's setting, not the
+apps'), with the accent shade Fluent uses in that mode. It reads the mode at
+every open and repaints in place when Windows changes it; the tray icon is
+white on a dark taskbar and black on a light one. `pocket-bench` takes
+`POCKET_BENCH_LIGHT=1` (or `0`) to draw light (or dark) whatever Windows is
+set to.
+
 ## Keys
 
 | Key | |
