@@ -32,6 +32,12 @@ rem looks for fonts in its own folder; Windows' are the ones the page uses.
 set QT_QPA_PLATFORM=offscreen
 set QT_QUICK_BACKEND=software
 set QT_QPA_FONTDIR=%WINDIR%\Fonts
+rem SwipeRecognizer first: plain Qt Test, Qt's DLLs from its own folder.
+set PATH=%QT_DIR%\bin;%PATH%
+"%~dp0build\swipe-tests.exe" -o "%~dp0build\swipetests.txt,txt"
+set RC=%ERRORLEVEL%
+type "%~dp0build\swipetests.txt"
+if not "%RC%"=="0" exit /b %RC%
 rem Through a file: qmltestrunner's own console output gets lost when the
 rem build runs from another tool.
 "%QT_DIR%\bin\qmltestrunner.exe" -import "%IMPORTS%" -input "%~dp0tests" -o "%~dp0build\qmltests.txt,txt"

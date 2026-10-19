@@ -76,4 +76,25 @@ TestCase {
         verify(Geo.sizeChanged([800, 600], [809, 600]))
         verify(Geo.sizeChanged([800, 600], [800, 591]))
     }
+
+    // The swipe's angle, with the jitter at its middle (rnd 0.5): the
+    // anchors, between them, and clamped past the ends; either way left.
+    function test_aim() {
+        var z = { y0: 100, y1: 1100 }
+        function deg(d) { return [100 * Math.cos(d * Math.PI / 180), -100 * Math.sin(d * Math.PI / 180)] }
+        function at(d, rnd) { var v = deg(d); return Geo.aimY(z, v[0], v[1], rnd === undefined ? 0.5 : rnd) }
+        compare(at(7), 600)
+        compare(at(29), 240)
+        compare(at(-31), 960)
+        compare(at(52), 100)
+        compare(at(80), 100)
+        compare(at(-54), 1100)
+        compare(at(-80), 1100)
+        compare(at(18), 420)
+        var v = deg(7)
+        compare(Geo.aimY(z, -v[0], v[1], 0.5), 600)
+        compare(at(7, 0), 565)
+        compare(at(7, 1), 635)
+        compare(at(80, 0), 100)
+    }
 }

@@ -257,20 +257,41 @@ QtObject {
     // primary's stage follows to the same side, front first, as if stashed
     // one after the other. A named window moves alone.
     function stashActive(side, hwnd) {
+        return _onActive(function(st, a, c, rec) { _stashFocused(st, a, c, rec, side, hwnd) }, hwnd)
+    }
+    // `cy`: where it lands; by default its own height. The app's other
+    // windows always land at theirs.
+    function _stashFocused(st, a, c, rec, side, hwnd, cy) {
+        if ((rec && rec.side === side) || !_sideOn(side)) return
+        if (cy === undefined) cy = rec ? rec.rest.y + rec.rest.h / 2 : c.at[1] + c.size[1] / 2
+        _stashScattered(st, a, side, cy)
+        if (hwnd || !stashAppWindows || !records[a] || records[a].side !== side) return
+        var z = zones[primaryId]
+        var along = Geo.appWindows(st.clients, a, function(o) {
+            return o.monitor === primaryId && !o.minimized && !o.cloaked && !records[o.addr]
+                && _eligible(o) && _onStage(o, z)
+        })
+        for (var i = 0; i < along.length; i++) {
+            var o = st.byAddr[along[i]]
+            _stashScattered(st, o.addr, side, o.at[1] + o.size[1] / 2)
+        }
+    }
+    // A 3-finger swipe, lifted (Touchpad.h): toward a side stashes the
+    // focused window there, at the height the swipe's angle aims at, its
+    // app along as with Win+Alt+H / L; toward the stage brings a stash out.
+    // dx, dy: the swipe's whole movement in mm, y down.
+    function swipeAt(dir, dx, dy) {
+        if (dir !== "left" && dir !== "right") return "unknown"
+        dx = Number(dx); dy = Number(dy)
         return _onActive(function(st, a, c, rec) {
-            if ((rec && rec.side === side) || !_sideOn(side)) return
-            _stashScattered(st, a, side, rec ? rec.rest.y + rec.rest.h / 2 : c.at[1] + c.size[1] / 2)
-            if (hwnd || !stashAppWindows || !records[a] || records[a].side !== side) return
-            var z = zones[primaryId]
-            var along = Geo.appWindows(st.clients, a, function(o) {
-                return o.monitor === primaryId && !o.minimized && !o.cloaked && !records[o.addr]
-                    && _eligible(o) && _onStage(o, z)
-            })
-            for (var i = 0; i < along.length; i++) {
-                var o = st.byAddr[along[i]]
-                _stashScattered(st, o.addr, side, o.at[1] + o.size[1] / 2)
+            if (rec) {
+                if (rec.side !== dir) _unstash(st, [a], null, true)
+                return
             }
-        }, hwnd)
+            var z = zones[c.monitor], cy
+            if (z && !isNaN(dx) && !isNaN(dy) && (dx !== 0 || dy !== 0)) cy = Geo.aimY(z, dx, dy, Math.random())
+            _stashFocused(st, a, c, rec, dir, "", cy)
+        })
     }
     function unstashActive(hwnd) {
         return _onActive(function(st, a, c, rec) { if (rec) _unstash(st, [a], null, true) }, hwnd)
@@ -1125,6 +1146,7 @@ QtObject {
         function onHotkey(n) { root.command(n, []) }
         function onCommand(n, args) { root.command(n, args) }
         function onStageWindow(h) { root.stage(h) }
+        function onTouchSwipe(dir, dx, dy) { root.swipeAt(dir, dx, dy) }
         function onSwap(h) { if (root.enabled && root.records[h]) root._query(function(st) { root._swap(st, h) }) }
         function onForeground(h) {
             if (root.enabled && !root.records[h] && root._ptr.where !== "on") root._focusT.restart()
@@ -1163,6 +1185,7 @@ QtObject {
         case "left":
         case "right":      return stashActive(name, args[0])
         case "unstash":    return unstashActive(args[0])
+        case "swipe":      return swipeAt(args[0], args[1], args[2])
         case "others":     return stashOthersOfActive(args[0])
         case "swap":       return swapActive(args[0])
         case "restoreAll": return restoreAll()

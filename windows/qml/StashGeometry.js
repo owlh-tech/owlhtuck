@@ -8,7 +8,8 @@
 // `usable` reads a Win32 monitor (Backend.snapshot), the primary is the one
 // Windows calls primary, the rail reserves its strip from the work area like
 // the taskbar (so the gutters simply run from the top of the work area on
-// every monitor), and the aimed swipes (aimY) are gone.
+// every monitor), and the aimed swipes (aimY) take 3 fingers, not 4
+// (Touchpad.h).
 //
 // Everything is in Windows' physical virtual-screen coordinates. A zone is one
 // monitor's stash layout (see zonesFor); a record is one stashed window (see
@@ -213,6 +214,26 @@ function place(rec, z, compact) {
         y = h >= z.y1 - z.y0 ? z.y0 : Math.max(z.y0, Math.min(z.y1 - h, y))
     }
     return { x: Math.round(x), y: Math.round(y), w: w, h: h }
+}
+
+// ── Aimed swipes ──────────────────────────────────────────────────
+// A 3-finger swipe's angle picks the height it lands at: look at a spot on
+// the edge, swipe toward it. Copied from tuck, whose anchors are the owner's
+// own swipes (Oct 1, 17 aimed swipes): aiming at the middle comes out ~7°
+// up, the top ~+29°, the bottom ~-31°. Linear in between, easing on toward
+// the edge past an anchor; a small random nudge keeps two equal swipes from
+// stacking. dx, dy: the swipe's movement, y down (any unit, mm here).
+var aimAnchors = [ [ 52, 0.0 ], [ 29, 0.14 ], [ 7, 0.5 ], [ -31, 0.86 ], [ -54, 1.0 ] ]
+var aimJitter = 0.035
+function aimY(z, dx, dy, rnd) {
+    var deg = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI
+    var A = aimAnchors, v = deg >= A[0][0] ? A[0][1] : A[A.length - 1][1]
+    for (var i = 0; i + 1 < A.length; i++) {
+        var hi = A[i], lo = A[i + 1]
+        if (deg <= hi[0] && deg >= lo[0]) { v = hi[1] + (lo[1] - hi[1]) * (hi[0] - deg) / (hi[0] - lo[0]); break }
+    }
+    v = Math.max(0, Math.min(1, v + (rnd * 2 - 1) * aimJitter))
+    return Math.round(z.y0 + v * (z.y1 - z.y0))
 }
 
 // ── Spines (compact screens) ──────────────────────────────────────

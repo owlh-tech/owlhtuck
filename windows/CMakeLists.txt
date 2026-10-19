@@ -18,6 +18,8 @@ qt_add_executable(tuck-win WIN32
     src/main.cpp
     src/Backend.h src/Backend.cpp
     src/Hooks.h src/Hooks.cpp
+    src/Touchpad.h src/Touchpad.cpp
+    src/SwipeRecognizer.h src/SwipeRecognizer.cpp
     src/Windows.h src/Windows.cpp
     src/AppBar.h src/AppBar.cpp
     src/Motion.h src/Motion.cpp
@@ -78,4 +80,9 @@ qt_add_resources(tuck-win "assets"
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(tuck-win PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick pocket
-    user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp)
+    user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp hid)
+
+# SwipeRecognizer's rules (tests/tst_swipe.cpp); `build.cmd test` runs it.
+find_package(Qt6 REQUIRED COMPONENTS Test)
+qt_add_executable(swipe-tests tests/tst_swipe.cpp src/SwipeRecognizer.h src/SwipeRecognizer.cpp)
+target_link_libraries(swipe-tests PRIVATE Qt6::Core Qt6::Test)

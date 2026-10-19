@@ -122,6 +122,15 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.log = [=](const QString &s) { post([=] { qWarning("[hooks] %s", qPrintable(s)); }); };
     m_hooks.start(std::move(ev));
 
+    refreshTouchpad();
+    m_touchpad.start({
+        [=](bool left, double dx, double dy) {
+            post([=] { emit touchSwipe(left ? QStringLiteral("left") : QStringLiteral("right"), dx, dy); });
+        },
+        [=] { post([=] { if (!m_touchpadSeen) { m_touchpadSeen = true; emit touchpadChanged(); } }); },
+        [=](const QString &s) { post([=] { qWarning("[touchpad] %s", qPrintable(s)); }); },
+    });
+
     buildTray();
 }
 
@@ -130,6 +139,7 @@ Backend::~Backend()
     suppressSnap(false);
     suppressTaskbar(false);
     m_hooks.stop();
+    m_touchpad.stop();
     m_bars.reset();
     m_pocket.setWanted(false, false, false);   // its windows go while the app is still whole
     qApp->removeNativeEventFilter(this);
@@ -192,6 +202,15 @@ void Backend::setTracking(const QVariantMap &t)
 }
 
 void Backend::resetPointer() { m_hooks.resetPointer(); }
+
+void Backend::refreshTouchpad()
+{
+    bool known = Touchpad::present(), free = Touchpad::threeFingerFree();
+    if (known == m_touchpadKnown && free == m_threeFree) return;
+    m_touchpadKnown = known;
+    m_threeFree = free;
+    emit touchpadChanged();
+}
 
 bool Backend::focus(const QString &hwnd) { return m_win.focus(Windows::fromHex(hwnd)); }
 

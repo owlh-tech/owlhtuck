@@ -6,6 +6,7 @@
 #include "PocketHosting.h"
 #include "Status.h"
 #include "Store.h"
+#include "Touchpad.h"
 #include "Tray.h"
 #include "Windows.h"
 
@@ -35,6 +36,11 @@ class Backend : public QObject, public QAbstractNativeEventFilter
     Q_PROPERTY(bool debug READ debug CONSTANT)
     // Start at sign-in (Autostart.h): read from and written to the registry.
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
+    // A Precision Touchpad is here, and Windows' 3-finger swipes are set to
+    // "Nothing" so tuck's take effect (Touchpad.h). Read afresh by
+    // refreshTouchpad.
+    Q_PROPERTY(bool touchpad READ touchpad NOTIFY touchpadChanged)
+    Q_PROPERTY(bool threeFingerFree READ threeFingerFree NOTIFY touchpadChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -45,6 +51,8 @@ public:
     bool debug() const { return qEnvironmentVariableIsSet("TUCK_DEBUG"); }
     bool autostart() const;
     void setAutostart(bool on);
+    bool touchpad() const { return m_touchpadSeen || m_touchpadKnown; }
+    bool threeFingerFree() const { return m_threeFree; }
     Status *status() { return &m_status; }
     Tray *tray() { return &m_notifyArea; }
 
@@ -105,6 +113,8 @@ public:
     Q_INVOKABLE void initSettingsWindow(QObject *window);
     // Shown, restored if minimized, and in front with the keyboard.
     Q_INVOKABLE void presentWindow(QObject *window);
+    // Windows' touchpad setting afresh (the settings window, on activation).
+    Q_INVOKABLE void refreshTouchpad();
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 
@@ -119,6 +129,8 @@ signals:
     void dropped(const QVariantMap &d);
     void hotkey(const QString &name);
     void swap(const QString &hwnd);
+    // A 3-finger swipe, lifted: "left" or "right", its movement in mm, y down.
+    void touchSwipe(const QString &dir, double dx, double dy);
     void windowGone(const QString &hwnd, bool destroyed);
     void foreground(const QString &hwnd);
     void minimized(const QString &hwnd);
@@ -139,6 +151,7 @@ signals:
     // the tray icon, or `tuck-win.exe settings` (StashService emits it).
     void showSettings();
     void autostartChanged();
+    void touchpadChanged();
 
 private:
     void post(std::function<void()> fn);
@@ -151,6 +164,8 @@ private:
     Store m_store;
     std::unique_ptr<AppBars> m_bars;
     Hooks m_hooks;
+    Touchpad m_touchpad;
+    bool m_touchpadSeen = false, m_touchpadKnown = false, m_threeFree = false;
     Motion m_motion{ &m_win };
     QSet<HWND> m_stashes;
     QList<HWND> m_backdrops;

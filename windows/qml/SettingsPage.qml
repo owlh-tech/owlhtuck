@@ -36,6 +36,8 @@ Item {
     // Keyboard focus brings its control into view.
     Connections {
         target: page.Window.window
+        // Back from Windows' touchpad settings: the hint follows.
+        function onActiveChanged() { if (page.backend && page.Window.window.active) page.backend.refreshTouchpad() }
         function onActiveFocusItemChanged() {
             var w = page.Window.window, it = w ? w.activeFocusItem : null, up = it
             while (up && up !== flick.contentItem) up = up.parent
@@ -269,6 +271,23 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     checked: page.service.stashAppWindows
                     onToggled: (on) => page.service.setValue("stashAppWindows", on)
+                }
+            }
+            // Windows' own setting is the switch (Touchpad.h): tuck can't
+            // take a swipe Windows also acts on.
+            SettingsCard {
+                width: parent.width
+                visible: page.backend !== null && page.backend.touchpad
+                glyph: ""
+                title: "Touchpad swipes"
+                description: page.backend && page.backend.threeFingerFree
+                    ? "Swipe with 3 fingers toward a side to stash the focused window, back to bring it out"
+                    : "Set Three-finger gestures > Swipes to Nothing in Windows' touchpad settings to use them"
+                FluentButton {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: page.backend !== null && !page.backend.threeFingerFree
+                    text: "Open touchpad settings"
+                    onClicked: page.backend.openSettings("devices-touchpad")
                 }
             }
             SettingsCard {

@@ -75,6 +75,13 @@ Win+Alt+K, the plan's obvious swap key, is Windows 11's microphone mute.
 Hotkeys are registered only while the mode is on; any that another app owns
 are named in the log.
 
+On a Precision Touchpad, swipe 3 fingers toward a side and lift to stash the
+focused window there; the swipe's angle picks the height it lands at (aim at
+the spot on the edge). Swipe a stash toward the stage to bring it out. This
+works only while Windows' Three-finger gestures > Swipes is set to "Nothing"
+(the settings window says so and links there). `tuck-win.exe swipe left -30
+-10` does the same without a touchpad (dx, dy in mm, y down).
+
 Drag a window by its title bar into a gutter to stash it. Dragging a stash
 over the stage takes it out only if you pause there (hold to commit); the
 hairline flashes when it arms. A window taken out of the stash fills the
