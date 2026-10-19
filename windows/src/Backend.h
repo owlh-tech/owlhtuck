@@ -11,6 +11,7 @@
 
 #include <QAbstractNativeEventFilter>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QTimer>
 #include <QVariant>
@@ -19,6 +20,7 @@
 
 class QSystemTrayIcon;
 class QAction;
+class QWindow;
 
 // The one object QML sees. Signals carry what happened (from Hooks and the
 // shell); Q_INVOKABLEs carry out what StashService decided. Backend itself
@@ -96,6 +98,13 @@ public:
     Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) { m_pocket.setWanted(on, motion, stashing); }
     // A page of the Settings app ("" for its home, "sound", "bluetooth", ...).
     Q_INVOKABLE void openSettings(const QString &page);
+    // The settings window (SettingsWindow.qml), before its first show: Mica
+    // behind it and its title bar dark or light by App mode, kept current
+    // when either changes. It gets `dpiScale` (its monitor's DPI / 96) and
+    // `micaOn` (false: it paints itself solid) from here.
+    Q_INVOKABLE void initSettingsWindow(QObject *window);
+    // Shown, restored if minimized, and in front with the keyboard.
+    Q_INVOKABLE void presentWindow(QObject *window);
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 
@@ -136,6 +145,7 @@ private:
     void buildTray();
     void refreshMonitors();
     void showTaskbars(bool show);
+    void applySettingsLook();
 
     Windows m_win;
     Store m_store;
@@ -153,6 +163,7 @@ private:
     bool m_taskbarHidden = false;
     Status m_status;
     Tray m_notifyArea;
+    QPointer<QWindow> m_settingsWin;
     PocketHosting m_pocket{ {
         [this](HWND h) { emit stageWindow(Windows::hex(h)); },
         [this](HWND h, bool left) {

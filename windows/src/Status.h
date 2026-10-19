@@ -63,6 +63,9 @@ class Status : public QObject
     // a dark one on light surfaces.
     Q_PROPERTY(QColor accentDarkMode MEMBER m_accentDarkMode NOTIFY themeChanged)
     Q_PROPERTY(QColor accentLightMode MEMBER m_accentLightMode NOTIFY themeChanged)
+    // Windows' "Animation effects": the settings window animates only with
+    // them on.
+    Q_PROPERTY(bool animations MEMBER m_animations NOTIFY themeChanged)
 
 public:
     explicit Status(QObject *parent = nullptr);
@@ -127,7 +130,7 @@ private:
     QHash<QString, Net> m_nets;
     QColor m_accent = QColor(0x4c, 0xc2, 0xff);
     QColor m_accentDarkMode = QColor(0x60, 0xcd, 0xff), m_accentLightMode = QColor(0x00, 0x5f, 0xb8);
-    bool m_lightSystem = false, m_lightApps = false;
+    bool m_lightSystem = false, m_lightApps = false, m_animations = true;
 
     IMMDeviceEnumerator *m_enum = nullptr;
     IAudioEndpointVolume *m_vol = nullptr;

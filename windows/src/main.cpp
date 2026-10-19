@@ -50,6 +50,12 @@ int forward(int argc, char **argv)
     QStringList parts;
     for (int i = 1; i < argc; ++i) parts << QString::fromLocal8Bit(argv[i]);
     std::wstring s = parts.join(' ').toStdWString();
+    // Started from the foreground (a terminal, a shortcut), this process may
+    // take focus; the running one may not, unless it is passed on. The
+    // settings window needs it to come to the front.
+    DWORD pid = 0;
+    GetWindowThreadProcessId(host, &pid);
+    if (pid) AllowSetForegroundWindow(pid);
     COPYDATASTRUCT cd{ 0x7475636b, DWORD(s.size() * sizeof(wchar_t)), s.data() };
     DWORD_PTR r = 0;
     SendMessageTimeoutW(host, WM_COPYDATA, 0, LPARAM(&cd), SMTO_ABORTIFHUNG, 2000, &r);

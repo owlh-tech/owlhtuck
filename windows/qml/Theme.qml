@@ -12,6 +12,12 @@ QtObject {
     readonly property Palette shell: Palette {}
     readonly property Palette app: Palette {}
 
+    // The settings window draws in physical px, as everything else does:
+    // its monitor's DPI / 96. And whether Windows' animation effects are on.
+    // SettingsWindow sets both.
+    property real appScale: 1
+    property bool appMotion: true
+
     readonly property int radiusHairline:  14
     readonly property int radiusWindow:    8      // Windows 11's own window corners
 

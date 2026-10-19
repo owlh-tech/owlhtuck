@@ -19,9 +19,22 @@ rem Keyed on the newest Qt library tuck-win needs (Network, for Pocket), so an
 rem older build folder is deployed again once.
 if not exist "%~dp0build\Qt6Network.dll" "%QT_DIR%\bin\windeployqt.exe" --qmldir "%~dp0qml" --qmldir "%~dp0pocket\qml" --no-translations "%~dp0build\tuck-win.exe" >nul
 if not "%TEST%"=="1" exit /b 0
+rem The TuckWin module for the tests that load its QML (the settings page):
+rem its files side by side under the build's qmldir, without `prefer :/`,
+rem which points into the exe's resources.
+set IMPORTS=%~dp0build\qmltest
+if exist "%IMPORTS%" rmdir /s /q "%IMPORTS%"
+mkdir "%IMPORTS%\TuckWin"
+copy /y "%~dp0qml\*" "%IMPORTS%\TuckWin\" >nul
+powershell -NoProfile -Command "(Get-Content -LiteralPath '%~dp0build\TuckWin\qmldir') -notmatch '^(prefer|typeinfo) ' -replace ' qml/', ' ' | Set-Content -LiteralPath '%IMPORTS%\TuckWin\qmldir'" || exit /b 1
+rem Offscreen: the tests never open a window on the desktop. Offscreen Qt
+rem looks for fonts in its own folder; Windows' are the ones the page uses.
+set QT_QPA_PLATFORM=offscreen
+set QT_QUICK_BACKEND=software
+set QT_QPA_FONTDIR=%WINDIR%\Fonts
 rem Through a file: qmltestrunner's own console output gets lost when the
 rem build runs from another tool.
-"%QT_DIR%\bin\qmltestrunner.exe" -input "%~dp0tests" -o "%~dp0build\qmltests.txt,txt"
+"%QT_DIR%\bin\qmltestrunner.exe" -import "%IMPORTS%" -input "%~dp0tests" -o "%~dp0build\qmltests.txt,txt"
 set RC=%ERRORLEVEL%
 type "%~dp0build\qmltests.txt"
 exit /b %RC%

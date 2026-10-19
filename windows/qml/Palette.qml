@@ -54,6 +54,39 @@ QtObject {
     readonly property color cardFill:        light ? Qt.rgba(1, 1, 1, 0.7) : Qt.rgba(1, 1, 1, 0.0512)
     readonly property color cardStroke:      light ? Qt.rgba(0, 0, 0, 0.0578) : Qt.rgba(0, 0, 0, 0.1)
 
+    // ── The settings window's controls ───────────────────────────────
+    // CardBackgroundFillColorSecondary: an expander's rows.
+    readonly property color cardFillSecondary: light ? Qt.rgba(0.965, 0.965, 0.965, 0.5) : Qt.rgba(1, 1, 1, 0.0326)
+    // ControlFillColorDisabled.
+    readonly property color controlFillDisabled: light ? Qt.rgba(0.976, 0.976, 0.976, 0.3) : Qt.rgba(1, 1, 1, 0.0419)
+    // ControlStrokeColorSecondary: the darker edge of a button (its bottom
+    // on light, its top on dark).
+    readonly property color controlStrokeSecondary: light ? Qt.rgba(0, 0, 0, 0.1622) : Qt.rgba(1, 1, 1, 0.093)
+    // ControlStrokeColorOnAccentDefault / Secondary: an accent button's edges.
+    readonly property color accentStroke:       Qt.rgba(1, 1, 1, 0.08)
+    readonly property color accentStrokeBottom: light ? Qt.rgba(0, 0, 0, 0.4) : Qt.rgba(0, 0, 0, 0.14)
+    // ControlStrongStrokeColorDefault / Disabled: a switch's outline when off.
+    readonly property color controlStrongStroke:         light ? Qt.rgba(0, 0, 0, 0.447) : Qt.rgba(1, 1, 1, 0.544)
+    readonly property color controlStrongStrokeDisabled: light ? Qt.rgba(0, 0, 0, 0.217) : Qt.rgba(1, 1, 1, 0.157)
+    // ControlStrongFillColorDisabled: a switch's knob when off and disabled.
+    readonly property color controlStrongFillDisabled: light ? Qt.rgba(0, 0, 0, 0.317) : Qt.rgba(1, 1, 1, 0.247)
+    // ControlAltFillColorSecondary / Tertiary / Quarternary: a switch that is
+    // off, at rest, under the pointer, and pressed.
+    readonly property color controlAltFill:        light ? Qt.rgba(0, 0, 0, 0.0241) : Qt.rgba(0, 0, 0, 0.1)
+    readonly property color controlAltFillHover:   light ? Qt.rgba(0, 0, 0, 0.0578) : Qt.rgba(1, 1, 1, 0.0419)
+    readonly property color controlAltFillPressed: light ? Qt.rgba(0, 0, 0, 0.0924) : Qt.rgba(1, 1, 1, 0.0698)
+    // AccentFillColorDisabled, and TextOnAccentFillColorSecondary /
+    // Disabled: an accent fill that can't be used, text on a pressed one.
+    readonly property color accentDisabled:       light ? Qt.rgba(0, 0, 0, 0.217) : Qt.rgba(1, 1, 1, 0.158)
+    readonly property color textOnAccentPressed:  light ? Qt.rgba(1, 1, 1, 0.7) : Qt.rgba(0, 0, 0, 0.5)
+    readonly property color textOnAccentDisabled: light ? "#ffffff" : Qt.rgba(1, 1, 1, 0.53)
+    // FocusStrokeColorOuter / Inner: the keyboard focus ring.
+    readonly property color focusOuter: light ? Qt.rgba(0, 0, 0, 0.894) : "#ffffff"
+    readonly property color focusInner: light ? "#ffffff" : Qt.rgba(0, 0, 0, 0.7)
+    // SurfaceStrokeColorFlyout, and the shadow under a flyout.
+    readonly property color flyoutStroke: light ? Qt.rgba(0, 0, 0, 0.0578) : Qt.rgba(0, 0, 0, 0.2)
+    readonly property color shadow:       light ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(0, 0, 0, 0.26)
+
     // ── Solid surfaces ───────────────────────────────────────────────
     // SolidBackgroundFillColorBase: a window (Settings) with no Mica.
     readonly property color baseSolid:       light ? "#f3f3f3" : "#202020"

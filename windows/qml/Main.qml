@@ -48,6 +48,19 @@ QtObject {
         service: app.stash
         anchorRect: app._rail.trayRect
     }
+    // The settings window: made the first time it is asked for (the tray's
+    // Settings, a double click on the tray icon, `tuck-win.exe settings`),
+    // then kept, hidden while closed, so there is only ever one.
+    property SettingsWindow _settings: null
+    property Component _settingsWindow: Component { SettingsWindow { service: app.stash } }
+    property Connections _showSettings: Connections {
+        target: Backend
+        function onShowSettings() {
+            if (!app._settings) app._settings = app._settingsWindow.createObject(null)
+            app._settings.present()
+        }
+    }
+
     // Apps' tray icons come to the rail while it shows (Tray.h).
     property Binding _trayOn: Binding {
         target: Tray

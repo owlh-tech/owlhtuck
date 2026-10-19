@@ -30,6 +30,7 @@ qt_add_executable(tuck-win WIN32
     src/Tray.h src/Tray.cpp
     src/PocketHosting.h src/PocketHosting.cpp
     src/Autostart.h src/Autostart.cpp
+    src/Mica.h src/Mica.cpp
     src/tuck-win.manifest
     src/tuck-win.rc
 )
@@ -52,6 +53,18 @@ qt_add_qml_module(tuck-win
         qml/Calendar.qml
         qml/StatusPanel.qml
         qml/TrayPanel.qml
+        qml/SettingsWindow.qml
+        qml/SettingsPage.qml
+        qml/SettingsCard.qml
+        qml/SettingsExpander.qml
+        qml/SettingsHeader.qml
+        qml/FluentToggle.qml
+        qml/FluentSlider.qml
+        qml/FluentComboBox.qml
+        qml/FluentButton.qml
+        qml/FluentMenu.qml
+        qml/FluentScrollBar.qml
+        qml/FocusRing.qml
         qml/StashGeometry.js
         qml/Settings.js
 )

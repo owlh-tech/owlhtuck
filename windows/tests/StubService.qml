@@ -1,0 +1,56 @@
+import QtQml
+import "../qml/Settings.js" as Settings
+
+// A stand-in for StashService, as much of it as the settings page uses:
+// the settings with their defaults, checked as the real one checks them,
+// and a log of what was asked (`calls`).
+QtObject {
+    id: svc
+    property bool enabled: true
+    property string sides: "both"
+    property real ratio: 0.16
+    property int gutterMax: 420
+    property int stageMargin: 100
+    property real defaultWidth: 0.30
+    property real defaultHeight: 0.40
+    property int minHeight: 120
+    property bool clickHold: false
+    property bool stashAppWindows: true
+    property int motionMs: 500
+    property bool hideTaskbar: false
+    property bool rail: true
+    property string startButton: "pocket"
+    property var exclude: ["steam\\.exe", "xboxgamebar\\.exe", "^game.*"]
+    property int count: 3
+    property int rememberedCount: 7
+    property real s: 1
+    property var calls: []
+    property var candidates: [{ exe: "code.exe", name: "Visual Studio Code", addr: "" },
+                              { exe: "notepad.exe", name: "Notepad", addr: "" }]
+
+    function _log(name, a, b) { calls = calls.concat([[name, a, b]]) }
+    function setEnabled(on) { _log("setEnabled", on); enabled = on }
+    function setValue(key, v) {
+        _log("setValue", key, v)
+        v = Settings.valid(key, v)
+        if (v === undefined || svc[key] === v) return false
+        svc[key] = v
+        return true
+    }
+    function setSide(side, on) {
+        _log("setSide", side, on)
+        var l = sides !== "right", r = sides !== "left"
+        if (side === "left") l = on; else r = on
+        var v = Settings.sidesFor(l, r)
+        if (v === null) return false
+        sides = v
+        return true
+    }
+    function resetDefaults() { _log("resetDefaults") }
+    function forgetSizes() { _log("forgetSizes"); rememberedCount = 0 }
+    function restoreAll() { _log("restoreAll"); count = 0 }
+    function addExclude(exe) { _log("addExclude", exe); exclude = exclude.concat([Settings.excludeFor(exe)]); return true }
+    function removeExclude(entry) { _log("removeExclude", entry); exclude = exclude.filter(function(x) { return x !== entry }); return true }
+    function excludeCandidates() { return candidates }
+    function runningApps() { return { "xboxgamebar.exe": { name: "Xbox Game Bar", addr: "" } } }
+}

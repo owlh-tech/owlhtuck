@@ -519,9 +519,12 @@ void Status::refreshTheme()
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                  L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &apps, &size);   // missing: dark
     bool la = apps != 0;
+    BOOL anim = TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &anim, 0);
     if (accent == m_accent && t == m_transparency && ls == m_lightSystem && la == m_lightApps
-        && onDark == m_accentDarkMode && onLight == m_accentLightMode)
+        && onDark == m_accentDarkMode && onLight == m_accentLightMode && bool(anim) == m_animations)
         return;
+    m_animations = anim;
     m_accent = accent;
     m_transparency = t;
     m_lightSystem = ls;

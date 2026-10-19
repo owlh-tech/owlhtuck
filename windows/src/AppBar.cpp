@@ -159,7 +159,9 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             break;
         case WM_SETTINGCHANGE:
             if (wp == SPI_SETWORKAREA && s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
-            if (lp && !lstrcmpiW(reinterpret_cast<LPCWSTR>(lp), L"ImmersiveColorSet") && s_self->m_ev.theme)
+            // Light or dark, colours, and Windows' animation effects.
+            if (((lp && !lstrcmpiW(reinterpret_cast<LPCWSTR>(lp), L"ImmersiveColorSet"))
+                 || wp == SPI_SETCLIENTAREAANIMATION) && s_self->m_ev.theme)
                 s_self->m_ev.theme();
             break;
         case WM_DWMCOLORIZATIONCOLORCHANGED:

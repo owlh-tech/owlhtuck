@@ -232,6 +232,17 @@ QtObject {
                                    function(c) { return root._appName(c) })
     }
 
+    // The programs with a window open now, exe (lowercase) -> { name, addr }
+    // of its frontmost window: the "Never stashed" list's names and icons.
+    function runningApps() {
+        var cl = Backend.snapshot().clients, out = {}
+        for (var i = 0; i < cl.length; i++) {
+            var c = cl[i], exe = ("" + (c.exe || "")).toLowerCase()
+            if (exe && !out[exe]) out[exe] = { name: _appName(c), addr: c.addr }
+        }
+        return out
+    }
+
     // Out in front because the pointer (or a click) is on it.
     function isPeeking(addr) { var p = _model.poseOf(addr); return p === "peek" || p === "held" }
     function zoneById(id) { return zones[id] || null }

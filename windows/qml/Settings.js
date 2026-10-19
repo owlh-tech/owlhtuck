@@ -142,6 +142,28 @@ function isPlainExe(pattern) {
     return /\.exe$/.test(exe) && excludeFor(exe) === ("" + pattern).toLowerCase()
 }
 
+// A program's name when nothing better is known (it has no window open):
+// its file name, capitalised, without ".exe".
+function appNameOf(exe) {
+    var n = ("" + exe).replace(/\.exe$/i, "")
+    return n.length ? n.charAt(0).toUpperCase() + n.slice(1) : ""
+}
+
+// The "Never stashed" list as the window shows it, in the order it was made:
+// [{ entry, plain, exe, name, addr }]. A plain entry is shown as its app,
+// named and drawn from a window it has open now (`apps`: exe -> { name,
+// addr }) or else by its file name; any other pattern as written.
+function excludeRows(exclude, apps) {
+    var out = []
+    for (var i = 0; i < (exclude || []).length; i++) {
+        var e = exclude[i]
+        if (!isPlainExe(e)) { out.push({ entry: e, plain: false, exe: "", name: e, addr: "" }); continue }
+        var exe = exeOf(e), a = apps ? apps[exe] : undefined
+        out.push({ entry: e, plain: true, exe: exe, name: a ? a.name : appNameOf(exe), addr: a ? a.addr : "" })
+    }
+    return out
+}
+
 // The apps the window offers to leave alone: the programs with an eligible
 // window open now, one entry each (its frontmost window), not excluded
 // already and not tuck-win, sorted by name.

@@ -127,6 +127,19 @@ TestCase {
         compare(S.exeOf("code\\.exe"), "code.exe")
     }
 
+    // The window's list: plain entries as their app (named from an open
+    // window, else the file), anything else as typed.
+    function test_exclude_rows() {
+        var rows = S.excludeRows(["steam\\.exe", "code\\.exe", "foo|bar"],
+                                 { "code.exe": { name: "Visual Studio Code", addr: "1a2b" } })
+        compare(rows.length, 3)
+        compare(rows[0], { entry: "steam\\.exe", plain: true, exe: "steam.exe", name: "Steam", addr: "" })
+        compare(rows[1], { entry: "code\\.exe", plain: true, exe: "code.exe", name: "Visual Studio Code", addr: "1a2b" })
+        compare(rows[2], { entry: "foo|bar", plain: false, exe: "", name: "foo|bar", addr: "" })
+        compare(S.excludeRows([], {}), [])
+        compare(S.appNameOf("xboxgamebar.EXE"), "Xboxgamebar")
+    }
+
     function test_candidates() {
         var clients = [
             { addr: "1", exe: "code.exe", eligible: true, app: "Visual Studio Code" },

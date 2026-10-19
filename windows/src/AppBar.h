@@ -20,7 +20,7 @@ public:
         std::function<void()> displaysChanged;
         std::function<void(const QString &)> command;
         std::function<void()> power;          // AC, charging or battery level changed
-        std::function<void()> theme;          // colours or transparency effects changed
+        std::function<void()> theme;          // colours, transparency or animation effects changed
     };
 
     enum Side { Left = 0, Right = 1, Top = 2 };

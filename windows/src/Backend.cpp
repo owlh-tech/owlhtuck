@@ -1,5 +1,6 @@
 #include "Backend.h"
 #include "Autostart.h"
+#include "Mica.h"
 #include "Surface.h"
 
 #include <QAction>
@@ -221,6 +222,10 @@ bool Backend::nativeEventFilter(const QByteArray &type, void *message, qintptr *
 {
     if (type != "windows_generic_MSG") return false;
     auto *m = static_cast<MSG *>(message);
+    // The settings window moved to a monitor with another DPI: it draws in
+    // physical px, so it scales its content itself.
+    if (m->message == WM_DPICHANGED && m_settingsWin && m->hwnd == HWND(m_settingsWin->winId()))
+        m_settingsWin->setProperty("dpiScale", HIWORD(m->wParam) / 96.0);
     if (m->message == WM_WINDOWPOSCHANGING && m_backdrops.contains(m->hwnd)) {
         auto *wp = reinterpret_cast<WINDOWPOS *>(m->lParam);
         wp->hwndInsertAfter = HWND_BOTTOM;
@@ -367,6 +372,38 @@ void Backend::openSettings(const QString &page)
     for (QChar c : page)
         if (!c.isLetterOrNumber() && c != '-') return;
     openLink(reinterpret_cast<const wchar_t *>(QString("ms-settings:" + page).utf16()));
+}
+
+void Backend::initSettingsWindow(QObject *window)
+{
+    auto *w = qobject_cast<QWindow *>(window);
+    if (!w) return;
+    m_settingsWin = w;
+    // The attributes go on before the first show, so DWM never paints the
+    // window without its backdrop.
+    if (!w->handle()) Mica::prepare(w);
+    w->create();
+    applySettingsLook();
+    w->setProperty("dpiScale", GetDpiForWindow(HWND(w->winId())) / 96.0);
+    connect(&m_status, &Status::themeChanged, this, &Backend::applySettingsLook, Qt::UniqueConnection);
+}
+
+// App mode or transparency effects changed (Status::themeChanged).
+void Backend::applySettingsLook()
+{
+    if (!m_settingsWin) return;
+    const bool mica = Mica::apply(HWND(m_settingsWin->winId()), !m_status.property("lightApps").toBool());
+    m_settingsWin->setProperty("micaOn", mica);
+}
+
+void Backend::presentWindow(QObject *window)
+{
+    auto *w = qobject_cast<QWindow *>(window);
+    if (!w) return;
+    if (w->visibility() == QWindow::Minimized) w->showNormal();
+    else w->show();
+    w->raise();
+    m_win.focus(HWND(w->winId()));
 }
 
 void Backend::openFile(const QString &name)
