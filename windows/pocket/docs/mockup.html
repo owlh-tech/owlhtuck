@@ -1,0 +1,682 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocket Mockup</title>
+<style>
+/* Layout: a framed desktop with wintuck's rail on top and pocket centered on the stage. Dark only, like wintuck. */
+:root {
+  --page: #0b0d10;
+  --desk-a: #0f2236;
+  --desk-b: #1d1430;
+  --surface: rgba(32, 32, 32, 0.82);
+  --solid: #202020;
+  --card: rgba(255, 255, 255, 0.04);
+  --text: #ffffff;
+  --text2: rgba(255, 255, 255, 0.786);
+  --text3: rgba(255, 255, 255, 0.544);
+  --hover: rgba(255, 255, 255, 0.0605);
+  --pressed: rgba(255, 255, 255, 0.0419);
+  --divider: rgba(255, 255, 255, 0.0837);
+  --border: rgba(255, 255, 255, 0.16);
+  --accent: #60cdff;
+  --accent-ink: #003e5c;
+  --good: #6ccb5f;
+  --warn: #fce100;
+  --r-surface: 8px;
+  --r-control: 4px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  color-scheme: dark;
+}
+html, body { background: var(--page); color: var(--text); font-family: var(--font); }
+body { padding-inline: 16px; padding-block: 20px 32px; }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.intro { max-width: 1180px; margin: 0 auto 14px; display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: baseline; justify-content: space-between; }
+.intro h1 { font: 600 20px/1.2 var(--font-display); margin: 0; }
+.intro p { margin: 0; color: var(--text3); font-size: 13px; max-width: 62ch; }
+.try { max-width: 1180px; margin: 0 auto 14px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.try span { color: var(--text3); font-size: 12px; margin-right: 4px; }
+.chip { font: 12px var(--mono); padding: 5px 9px; border-radius: var(--r-control); background: var(--hover); border: 1px solid var(--divider); color: var(--text2); }
+.chip:hover { background: rgba(255,255,255,.1); color: var(--text); }
+
+/* The desktop */
+.desk {
+  position: relative; max-width: 1180px; margin: 0 auto; min-height: 760px; border-radius: 10px; overflow: hidden;
+  background:
+    radial-gradient(1200px 600px at 15% 110%, rgba(96,205,255,.18), transparent 60%),
+    radial-gradient(900px 500px at 90% -10%, rgba(170,120,255,.2), transparent 60%),
+    linear-gradient(160deg, var(--desk-a), var(--desk-b));
+  border: 1px solid var(--divider);
+}
+.rail {
+  position: absolute; top: 8px; left: 8px; right: 8px; height: 40px; border-radius: var(--r-surface);
+  background: var(--solid); display: flex; align-items: center; gap: 2px; padding-inline: 4px; z-index: 3;
+}
+.rbtn { height: 32px; min-width: 36px; padding-inline: 8px; border-radius: var(--r-control); display: grid; place-items: center; }
+.rbtn:hover { background: var(--hover); }
+.rbtn.on { background: var(--hover); }
+.winlogo { display: grid; grid-template-columns: 7px 7px; gap: 1.5px; }
+.winlogo i { width: 7px; height: 7px; background: var(--accent); display: block; }
+.rail .tasks { display: flex; gap: 2px; margin-left: 8px; flex: 1; min-width: 0; overflow: hidden; }
+.rail .clock { font-size: 12px; color: var(--text); text-align: right; line-height: 1.25; padding-inline: 8px; font-variant-numeric: tabular-nums; }
+.rail .clock small { display: block; color: var(--text2); font-size: 11px; }
+
+.closedhint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text3); font-size: 13px; pointer-events: none; }
+
+/* Pocket */
+.pocket {
+  position: absolute; left: 50%; top: 96px; transform: translateX(-50%);
+  width: min(880px, calc(100% - 32px)); z-index: 4;
+  background: var(--surface); backdrop-filter: blur(40px) saturate(1.4); -webkit-backdrop-filter: blur(40px) saturate(1.4);
+  border: 1px solid var(--border); border-radius: var(--r-surface);
+  box-shadow: 0 32px 64px rgba(0,0,0,.45), 0 2px 6px rgba(0,0,0,.3);
+  display: flex; flex-direction: column; height: 560px;
+  transition: opacity 150ms ease-out, transform 150ms ease-out;
+}
+.pocket.closed { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.985); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .pocket { transition: none; } }
+
+.search { display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px; border-bottom: 1px solid var(--divider); }
+.search svg { flex: none; color: var(--text2); }
+.search input {
+  flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text);
+  font: 400 20px/1.3 var(--font-display);
+}
+.search input::placeholder { color: var(--text3); }
+.kbd { font: 11px var(--font); color: var(--text3); border: 1px solid var(--divider); border-bottom-width: 2px; border-radius: 3px; padding: 1px 5px; white-space: nowrap; }
+
+.body { flex: 1; min-height: 0; display: flex; }
+.main { flex: 1; min-width: 0; overflow-y: auto; padding: 8px; position: relative; }
+.peek { width: 42%; flex: none; border-left: 1px solid var(--divider); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.peek[hidden] { display: none !important; }
+@media (max-width: 720px) { .peek { display: none !important; } }
+
+.foot { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border-top: 1px solid var(--divider); font-size: 11px; color: var(--text3); align-items: center; }
+.foot b { font-weight: 400; color: var(--text2); }
+.foot .sp { flex: 1; }
+
+/* Sections and rows */
+.sec { padding: 6px 8px 4px; font-size: 12px; font-weight: 600; color: var(--text2); display: flex; justify-content: space-between; align-items: baseline; }
+.sec small { font-weight: 400; color: var(--text3); }
+.row {
+  position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: var(--r-control); cursor: default; min-height: 40px;
+}
+.row:hover { background: var(--hover); }
+.sel { background: var(--hover); }
+.sel::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 16px; margin-top: -8px; border-radius: 2px; background: var(--accent); }
+.row .tx { flex: 1; min-width: 0; }
+.row .t { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { font-size: 12px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .k { font-size: 11px; color: var(--text3); }
+.row mark { background: none; color: var(--accent); }
+
+.ic { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; flex: none; font: 600 11px var(--font); color: #fff; }
+.ic svg { display: block; }
+
+.tophit { display: flex; align-items: center; gap: 16px; padding: 14px 14px; border-radius: var(--r-control); position: relative; }
+.tophit.sel, .tophit:hover { background: var(--hover); }
+.tophit .big { font: 600 30px/1.1 var(--font-display); font-variant-numeric: tabular-nums; word-break: break-all; }
+.tophit .s { color: var(--text3); font-size: 12px; margin-top: 4px; }
+.tophit .ic { width: 44px; height: 44px; border-radius: 8px; font-size: 15px; }
+.tophit .t { font: 600 18px var(--font-display); }
+.tag { font-size: 11px; color: var(--text3); border: 1px solid var(--divider); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+
+/* Start page */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 2px; padding: 2px 4px 8px; }
+.tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border-radius: var(--r-control); text-align: center; }
+.tile:hover, .tile.sel { background: var(--hover); }
+.tile.sel::before { left: 50%; top: auto; bottom: 3px; width: 16px; height: 3px; margin: 0 0 0 -8px; }
+.tile .ic { width: 32px; height: 32px; }
+.tile .t { font-size: 12px; color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+.cols > div { min-width: 0; }
+
+.fetch {
+  margin: 10px 4px 4px; padding: 12px 14px; border-radius: var(--r-control); background: var(--card); border: 1px solid var(--divider);
+  display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font: 12px/1.5 var(--mono); align-items: center;
+}
+@media (min-width: 760px) { .fetch { grid-template-columns: auto 1fr auto 1fr; } }
+.fetch .h { grid-column: 1 / -1; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.fetch .h b { color: var(--accent); font-weight: 600; }
+.fetch .h span { color: var(--text3); }
+.fetch dt { color: var(--accent); }
+.fetch dd { margin: 0; color: var(--text2); display: flex; align-items: center; gap: 8px; min-width: 0; font-variant-numeric: tabular-nums; }
+.bar { flex: 1; max-width: 90px; height: 4px; border-radius: 2px; background: var(--divider); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+
+/* Start page: calmer, menu-like */
+.home .grid { padding-bottom: 12px; }
+.home .sec { padding-top: 10px; }
+.secbtn { font-size: 12px; font-weight: 400; color: var(--text2); padding: 2px 8px; border-radius: var(--r-control); background: var(--hover); }
+.secbtn:hover { background: rgba(255,255,255,.1); }
+.home .cols { gap: 16px; }
+
+/* Profile card: the start page's left column */
+.pcard { position: relative; margin: 6px 4px 4px; padding: 16px; border-radius: var(--r-surface); background: var(--card); border: 1px solid var(--divider); display: flex; flex-direction: column; gap: 14px; }
+.pcard .top { display: flex; align-items: center; gap: 14px; padding-right: 36px; }
+.avatar { width: 56px; height: 56px; border-radius: 50%; flex: none; display: grid; place-items: center; font: 600 19px var(--font-display); color: #fff;
+  background: linear-gradient(135deg, #3a7bd5, #8a5cf6); box-shadow: 0 0 0 1px var(--border); }
+.who { min-width: 0; }
+.who .n { font: 600 18px/1.2 var(--font-display); }
+.who .d { font-size: 12px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.pcard dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; font-size: 12px; align-items: center; padding-top: 12px; border-top: 1px solid var(--divider); }
+.pcard dt { color: var(--text3); }
+.pcard dd { margin: 0; color: var(--text2); display: flex; align-items: center; gap: 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.pcard dd .bar { max-width: 80px; margin-left: auto; }
+.power { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: var(--r-control); display: grid; place-items: center; color: var(--text2); }
+.power:hover { background: var(--hover); color: var(--text); }
+
+/* Browse */
+.crumb { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 4px 8px 8px; font-size: 12px; color: var(--text3); }
+.crumb b { font-weight: 400; color: var(--text2); }
+.empty { padding: 24px 12px; color: var(--text3); font-size: 13px; text-align: center; }
+
+/* Peek */
+.peek h3 { margin: 0; font: 600 15px var(--font-display); word-break: break-all; }
+.peek .meta { font-size: 12px; color: var(--text3); display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.peek .meta span:nth-child(odd) { color: var(--text3); }
+.peek .meta span:nth-child(even) { color: var(--text2); min-width: 0; overflow-wrap: anywhere; }
+.peek pre { margin: 0; font: 12px/1.5 var(--mono); color: var(--text2); background: var(--card); border: 1px solid var(--divider); border-radius: var(--r-control); padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.peek .md { font-size: 13px; line-height: 1.55; color: var(--text2); background: var(--card); border: 1px solid var(--divider); border-radius: var(--r-control); padding: 12px; }
+.peek .md h4 { margin: 0 0 6px; font: 600 16px var(--font-display); color: var(--text); }
+.peek .md p { margin: 0 0 8px; }
+.peek .img { aspect-ratio: 16 / 10; max-width: 100%; border-radius: var(--r-control); border: 1px solid var(--divider);
+  background: linear-gradient(160deg, var(--desk-a), var(--desk-b)); position: relative; overflow: hidden; }
+.peek .img::after { content: ""; position: absolute; left: 6%; right: 6%; top: 6%; height: 7%; border-radius: 3px; background: var(--solid); }
+.peek .thumb { aspect-ratio: 16 / 10; border-radius: var(--r-control); border: 1px solid var(--divider); background: #1b1b1b; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.peek .thumb i { display: block; height: 6px; border-radius: 3px; background: var(--divider); }
+.peek table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.peek td, .peek th { border: 1px solid var(--divider); padding: 4px 6px; text-align: right; color: var(--text2); }
+.peek th { color: var(--text3); font-weight: 400; text-align: left; }
+.peek .note { font-size: 11px; color: var(--text3); }
+.peek .pd { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 8px; }
+.peek .ic[data-big] { width: 56px; height: 56px; border-radius: 12px; font-size: 18px; }
+.peek .ic[data-big] svg { width: 30px; height: 30px; }
+.pempty { margin: auto; color: var(--text3); font-size: 13px; }
+.peek ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.peek li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text2); padding: 3px 0; }
+
+/* Actions sheet */
+.actions { position: absolute; inset: 8px; background: var(--solid); border: 1px solid var(--divider); border-radius: var(--r-surface); padding: 8px; z-index: 2; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+.actions .hd { display: flex; align-items: center; gap: 12px; padding: 6px 10px 10px; border-bottom: 1px solid var(--divider); margin-bottom: 6px; }
+.actions .hd .t { font-weight: 600; }
+
+.toast { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); background: var(--solid); border: 1px solid var(--border); border-radius: var(--r-control); padding: 8px 14px; font-size: 13px; color: var(--text); white-space: nowrap; max-width: calc(100% - 32px); overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity 150ms; pointer-events: none; z-index: 5; }
+.toast.on { opacity: 1; }
+
+@media (max-width: 560px) {
+  .desk { min-height: 700px; }
+  .pocket { top: 60px; height: 600px; }
+  .rail .tasks, .rail .clock small { display: none; }
+  .foot .kh { display: none; }
+}
+</style>
+
+<div class="intro">
+  <h1>Pocket mockup</h1>
+  <p>A clickable sketch of the start page and smart search. Everything here is example data. Type in the box, or try one of the queries below.</p>
+</div>
+<div class="try" id="try">
+  <span>Try</span>
+  <button class="chip" data-q="">(empty: start page)</button>
+  <button class="chip" data-q="code">code</button>
+  <button class="chip" data-q="12*1.25 + 4">12*1.25 + 4</button>
+  <button class="chip" data-q="20% of 340">20% of 340</button>
+  <button class="chip" data-q="100 usd in sek">100 usd in sek</button>
+  <button class="chip" data-q="5 km in miles">5 km in miles</button>
+  <button class="chip" data-q="~\Documents\Coding\wintuck\">~\Documents\Coding\wintuck\</button>
+  <button class="chip" data-q="C:\Users\">C:\Users\</button>
+  <button class="chip" data-q="blue">blue</button>
+  <button class="chip" data-q="lock">lock</button>
+  <button class="chip" data-q="spot">spot</button>
+</div>
+
+<div class="desk" id="desk">
+  <div class="rail">
+    <button class="rbtn on" id="startBtn" aria-label="Open pocket"><span class="winlogo"><i></i><i></i><i></i><i></i></span></button>
+    <div class="tasks" id="railTasks"></div>
+    <div class="clock">10:12<small>2026-10-14</small></div>
+  </div>
+  <div class="closedhint">Press Ctrl+Shift+Space or click the Windows logo</div>
+
+  <div class="pocket" id="pocket">
+    <div class="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21" stroke-linecap="round"/></svg>
+      <input id="q" type="text" placeholder="Search apps, files, windows, settings, or type a sum" autocomplete="off" spellcheck="false">
+      <span class="kbd">Ctrl Shift Space</span>
+    </div>
+    <div class="body">
+      <div class="main" id="main"></div>
+      <aside class="peek" id="peek" hidden></aside>
+    </div>
+    <div class="foot">
+      <span><b>↑↓</b> move</span>
+      <span><b>Enter</b> open</span>
+      <span><b>Tab</b> actions</span>
+      <span class="kh"><b>\</b> after a folder browses it</span>
+      <span class="sp"></span>
+      <span><b>Esc</b> clear, then close</span>
+    </div>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ── Icons ──────────────────────────────────────────────
+  const FOLDER = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M2.5 6.5a2 2 0 0 1 2-2h4.6l2 2h8.4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" fill="#f2c55c"/><path d="M2.5 9h19v8.5a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z" fill="#ffd978"/></svg>';
+  const fileIcon = (color, label) => `<svg width="22" height="22" viewBox="0 0 24 24"><path d="M6 2.5h8l5 5v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1z" fill="#e8e8e8"/><path d="M14 2.5v5h5" fill="#bdbdbd"/><rect x="3" y="12" width="13" height="7" rx="1.5" fill="${color}"/><text x="9.5" y="17.4" font-size="5.2" font-family="Segoe UI, sans-serif" font-weight="700" fill="#fff" text-anchor="middle">${label}</text></svg>`;
+  const glyph = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const G = {
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.8-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.8 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.8H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    bt: '<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+    moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    calc: '<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
+    swap: '<path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    display: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    sound: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+    wifi: '<path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 19.5h.01"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+    term: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+    pin: '<path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3z"/>',
+    shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    with: '<path d="M4 6h16M4 12h10M4 18h7"/><path d="m16 15 3 3-3 3"/>',
+  };
+  const gic = (k, bg) => `<span class="ic" style="background:${bg || 'rgba(255,255,255,.08)'};color:var(--text)">${glyph(G[k])}</span>`;
+  const appIc = (bg, txt) => `<span class="ic" style="background:${bg}">${txt}</span>`;
+  const extIcon = (name) => {
+    const ext = name.split('.').pop().toLowerCase();
+    const m = { md: ['#5b5fc7', 'MD'], png: ['#1f9d55', 'PNG'], xlsx: ['#107c41', 'XLS'], qml: ['#41cd52', 'QML'], txt: ['#6b6b6b', 'TXT'], cmd: ['#6b6b6b', 'CMD'], cpp: ['#00599c', 'C++'], h: ['#00599c', 'H'], pdf: ['#c43e1c', 'PDF'] };
+    const [c, l] = m[ext] || ['#6b6b6b', ext.slice(0, 3).toUpperCase()];
+    return `<span class="ic">${fileIcon(c, l)}</span>`;
+  };
+
+  // ── Example data ──────────────────────────────────────
+  const HOME = 'C:\\Users\\oliwer.weber\\';
+  const apps = [
+    { name: 'Visual Studio Code', ic: appIc('#2b7bd6', 'VS'), uses: 40, kw: 'code editor' },
+    { name: 'Windows Terminal', ic: appIc('#2d2d2d', '>_'), uses: 34, kw: 'shell console cmd powershell' },
+    { name: 'Helium', ic: appIc('#3a7bd5', 'He'), uses: 38, kw: 'browser web' },
+    { name: 'Spotify', ic: appIc('#1db954', 'Sp'), uses: 18, kw: 'music' },
+    { name: 'Outlook', ic: appIc('#0f6cbd', 'Ol'), uses: 22, kw: 'mail email calendar' },
+    { name: 'Microsoft Teams', ic: appIc('#5b5fc7', 'Te'), uses: 25, kw: 'chat meeting' },
+    { name: 'Figma', ic: appIc('#a259ff', 'Fi'), uses: 9, kw: 'design' },
+    { name: 'Notepad', ic: appIc('#3c8dbc', 'Np'), uses: 6, kw: 'text' },
+    { name: 'File Explorer', ic: appIc('#d8a12b', 'Ex'), uses: 14, kw: 'files folders' },
+    { name: 'PowerToys', ic: appIc('#444', 'PT'), uses: 3, kw: 'command palette' },
+    { name: 'Visual Studio Installer', ic: appIc('#68217a', 'VI'), uses: 1, kw: 'build tools' },
+    { name: 'Calculator', ic: appIc('#444', '='), uses: 2, kw: 'math' },
+  ].map(a => ({ ...a, kind: 'app', title: a.name, sub: 'App' }));
+  const app = n => apps.find(a => a.name === n);
+
+  const windows = [
+    { title: 'wintuck - Visual Studio Code', app: 'Visual Studio Code', uses: 30 },
+    { title: 'Pull requests · wintuck - Helium', app: 'Helium', uses: 20 },
+    { title: 'Spotify Premium', app: 'Spotify', uses: 10 },
+    { title: 'Chat | Microsoft Teams', app: 'Microsoft Teams', uses: 12 },
+    { title: 'Coding - File Explorer', app: 'File Explorer', uses: 8 },
+  ].map(w => ({ ...w, kind: 'window', ic: app(w.app).ic, sub: 'Open window · ' + w.app }));
+
+  // A tiny file system for path browsing.
+  const FS = {
+    'c:\\': ['Program Files/', 'Users/', 'Windows/'],
+    'c:\\users\\': ['oliwer.weber/', 'Public/'],
+    'c:\\users\\oliwer.weber\\': ['Desktop/', 'Documents/', 'Downloads/', 'Pictures/'],
+    'c:\\users\\oliwer.weber\\documents\\': ['Coding/', 'Notes/', 'Q3-report.xlsx'],
+    'c:\\users\\oliwer.weber\\documents\\coding\\': ['pocket/', 'tuck/', 'wintuck/'],
+    'c:\\users\\oliwer.weber\\documents\\coding\\wintuck\\': ['build/', 'docs/', 'qml/', 'src/', 'tools/', 'build.cmd', 'CMakeLists.txt', 'README.md'],
+    'c:\\users\\oliwer.weber\\documents\\coding\\wintuck\\qml\\': ['Main.qml', 'Rail.qml', 'StatusPanel.qml', 'Theme.qml', 'TrayPanel.qml'],
+    'c:\\users\\oliwer.weber\\documents\\coding\\pocket\\': ['SPEC.md'],
+    'c:\\users\\oliwer.weber\\downloads\\': ['qt-6.10.3.zip', 'invoice-2026-09.pdf', 'rail-screenshot.png'],
+    'c:\\users\\oliwer.weber\\pictures\\': ['Screenshots/', 'rail-screenshot.png'],
+    'c:\\users\\oliwer.weber\\documents\\notes\\': ['standup.md', 'ideas.md'],
+  };
+  const fsItem = (dir, entry) => {
+    const isDir = entry.endsWith('/');
+    const name = isDir ? entry.slice(0, -1) : entry;
+    const path = dir + name + (isDir ? '\\' : '');
+    return { kind: isDir ? 'folder' : 'file', title: name, path, sub: shorten(path), ic: isDir ? `<span class="ic">${FOLDER}</span>` : extIcon(name), uses: 0 };
+  };
+  function shorten(p) { return p.startsWith(HOME) ? '~\\' + p.slice(HOME.length) : p; }
+
+  const recent = [
+    ['C:\\Users\\oliwer.weber\\Documents\\Coding\\pocket\\', 'SPEC.md', '2 min ago', 9],
+    ['C:\\Users\\oliwer.weber\\Documents\\Coding\\wintuck\\qml\\', 'Rail.qml', '1 h ago', 8],
+    ['C:\\Users\\oliwer.weber\\Downloads\\', 'rail-screenshot.png', 'yesterday', 5],
+    ['C:\\Users\\oliwer.weber\\Documents\\', 'Q3-report.xlsx', 'yesterday', 4],
+    ['C:\\Users\\oliwer.weber\\Documents\\Coding\\wintuck\\', 'README.md', 'Mon', 3],
+  ].map(([d, n, when, uses]) => ({ ...fsItem(d, n), when, uses, sub: shorten(d) + ' · ' + when }));
+
+  const pins = [
+    fsItem('C:\\Users\\oliwer.weber\\Documents\\', 'Coding/'),
+    fsItem('C:\\Users\\oliwer.weber\\Documents\\Coding\\', 'wintuck/'),
+    fsItem('C:\\Users\\oliwer.weber\\', 'Downloads/'),
+    app('Visual Studio Code'), app('Windows Terminal'), app('Helium'), app('Spotify'), app('Microsoft Teams'),
+  ].map(p => ({ ...p, pinned: true, uses: (p.uses || 0) + 10 }));
+
+  const settings = [
+    { title: 'Bluetooth & devices', kw: 'bluetooth bt pair headphones', g: 'bt' },
+    { title: 'Display', kw: 'display screen monitor resolution scale', g: 'display' },
+    { title: 'Sound', kw: 'sound audio volume output', g: 'sound' },
+    { title: 'Wi-Fi', kw: 'wifi wireless network', g: 'wifi' },
+    { title: 'Night light', kw: 'night light blue warm', g: 'moon' },
+    { title: 'Power & battery', kw: 'power battery sleep energy', g: 'power' },
+  ].map(s => ({ ...s, kind: 'setting', sub: 'Settings', ic: gic(s.g), uses: 1 }));
+  const commands = [
+    { title: 'Lock', kw: 'lock screen', g: 'lock' },
+    { title: 'Sleep', kw: 'sleep suspend', g: 'moon' },
+    { title: 'Restart', kw: 'restart reboot', g: 'power' },
+    { title: 'Shut down', kw: 'shut down shutdown off', g: 'power' },
+    { title: 'Empty Recycle Bin', kw: 'empty recycle bin trash', g: 'trash' },
+  ].map(c => ({ ...c, kind: 'command', sub: 'System', ic: gic(c.g), uses: 1 }));
+
+  const searchable = [...apps, ...windows, ...pins.filter(p => p.kind === 'folder'), ...recent, ...settings, ...commands];
+
+  // ── Matching ──────────────────────────────────────────
+  function score(item, q) {
+    const t = item.title.toLowerCase();
+    let s = 0;
+    if (t.startsWith(q)) s = 100;
+    else if (t.split(/[\s\-·|.]+/).some(w => w.startsWith(q))) s = 80;
+    else if (t.includes(q)) s = 60;
+    else if ((item.kw || '').split(' ').some(w => w.startsWith(q))) s = 55;
+    else {
+      let i = 0; for (const ch of t) if (ch === q[i]) i++;
+      if (i === q.length && q.length > 1) s = 25;
+    }
+    return s ? s + (item.uses || 0) * 0.6 + (item.pinned ? 5 : 0) : 0;
+  }
+  const hl = (title, q) => {
+    const i = title.toLowerCase().indexOf(q);
+    if (!q || i < 0) return esc(title);
+    return esc(title.slice(0, i)) + '<mark>' + esc(title.slice(i, i + q.length)) + '</mark>' + esc(title.slice(i + q.length));
+  };
+  function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  // ── Calculator and conversions ───────────────────────
+  const fmt = n => {
+    if (!isFinite(n)) return null;
+    const r = Math.abs(n) >= 1e15 ? n.toExponential(6) : (+n.toFixed(10)).toLocaleString('sv-SE', { maximumFractionDigits: 6 });
+    return r;
+  };
+  function tryCalc(q) {
+    let e = q.trim().toLowerCase();
+    const pct = e.match(/^([\d.,]+)\s*%\s*of\s*([\d.,]+)$/);
+    if (pct) { const v = parseFloat(pct[1].replace(',', '.')) / 100 * parseFloat(pct[2].replace(',', '.')); return { v, expr: q }; }
+    if (!/\d/.test(e) || !/[+\-*/^x()]|sqrt|pi/.test(e) || /^[\d.,]+$/.test(e)) return null;
+    e = e.replace(/,/g, '.').replace(/(\d)\s*x\s*(\d)/g, '$1*$2').replace(/\^/g, '**').replace(/sqrt/g, 'S').replace(/pi/g, 'P');
+    if (!/^[\d+\-*/().\sSP%]+$/.test(e)) return null;
+    e = e.replace(/S/g, 'Math.sqrt').replace(/P/g, 'Math.PI').replace(/(\d+(?:\.\d+)?)%/g, '($1/100)');
+    try { const v = Function('"use strict";return (' + e + ')')(); return typeof v === 'number' && isFinite(v) ? { v, expr: q } : null; } catch { return null; }
+  }
+  const UNITS = {
+    km: ['len', 1000, 'km'], m: ['len', 1, 'm'], cm: ['len', .01, 'cm'], mm: ['len', .001, 'mm'],
+    mi: ['len', 1609.344, 'mi'], mile: ['len', 1609.344, 'mi'], miles: ['len', 1609.344, 'mi'],
+    ft: ['len', .3048, 'ft'], feet: ['len', .3048, 'ft'], in: ['len', .0254, 'in'], inch: ['len', .0254, 'in'], inches: ['len', .0254, 'in'],
+    kg: ['mass', 1, 'kg'], g: ['mass', .001, 'g'], lb: ['mass', .45359237, 'lb'], lbs: ['mass', .45359237, 'lb'], oz: ['mass', .028349523, 'oz'],
+    c: ['temp', 0, '°C'], '°c': ['temp', 0, '°C'], f: ['temp', 0, '°F'], '°f': ['temp', 0, '°F'],
+  };
+  // Sample rates per euro, for the mockup only.
+  const RATES = { eur: 1, usd: 1.09, sek: 11.42, gbp: 0.86, nok: 11.7, dkk: 7.46, jpy: 162 };
+  function tryConvert(q) {
+    const m = q.trim().toLowerCase().match(/^([\d.,]+)\s*([a-z°]+)(?:\s+(?:in|to)\s+([a-z°]+))?$/);
+    if (!m) return null;
+    const n = parseFloat(m[1].replace(',', '.'));
+    let [, , from, to] = m;
+    if (RATES[from]) {
+      to = to || (from === 'sek' ? 'eur' : 'sek');
+      if (!RATES[to]) return null;
+      const v = n / RATES[from] * RATES[to];
+      return { big: fmt(+v.toFixed(2)) + ' ' + to.toUpperCase(), sub: `${fmt(n)} ${from.toUpperCase()} · rate from ECB, cached today (sample)`, copy: v.toFixed(2) };
+    }
+    const a = UNITS[from];
+    if (!a) return null;
+    if (!to) to = { len: from === 'km' ? 'mi' : from === 'mi' || from === 'miles' || from === 'mile' ? 'km' : from === 'ft' || from === 'in' ? 'cm' : 'ft', mass: from === 'kg' ? 'lb' : 'kg', temp: a[2] === '°C' ? 'f' : 'c' }[a[0]];
+    const b = UNITS[to];
+    if (!b || a[0] !== b[0]) return null;
+    let v;
+    if (a[0] === 'temp') v = a[2] === b[2] ? n : a[2] === '°C' ? n * 9 / 5 + 32 : (n - 32) * 5 / 9;
+    else v = n * a[1] / b[1];
+    return { big: fmt(+v.toFixed(4)) + ' ' + b[2], sub: `${fmt(n)} ${a[2]}`, copy: String(+v.toFixed(4)) };
+  }
+
+  // ── State and rendering ──────────────────────────────
+  const $q = document.getElementById('q'), $main = document.getElementById('main'), $peek = document.getElementById('peek'), $pocket = document.getElementById('pocket');
+  let nav = [], sel = 0, actionsFor = null;
+
+  function rowHTML(item, i, q) {
+    const right = item.pinned ? '<span class="tag">Pinned</span>' : item.kind === 'window' ? '<span class="k">Switch to</span>' : '';
+    return `<div class="row" data-i="${i}">${item.ic}<div class="tx"><div class="t">${hl(item.title, q)}</div><div class="s">${esc(item.sub)}</div></div>${right}</div>`;
+  }
+  function push(item) { nav.push(item); return nav.length - 1; }
+
+  function renderStart() {
+    // Quiet rows: just a name and one short detail, no tags.
+    const quiet = (it, detail) => `<div class="row" data-i="${push(it)}">${it.ic}<div class="tx"><div class="t">${esc(it.title)}</div><div class="s">${esc(detail)}</div></div></div>`;
+    let h = '<div class="home"><div class="sec">Pinned <button class="secbtn" tabindex="-1">All apps ›</button></div><div class="grid">';
+    for (const p of pins) h += `<div class="tile" data-i="${push(p)}">${p.ic}<div class="t">${esc(p.title)}</div></div>`;
+    h += `</div><div class="cols"><div><div class="sec">This PC</div>
+      <div class="pcard">
+        <button class="power" id="power" aria-label="Power options">${glyph(G.power)}</button>
+        <div class="top"><span class="avatar" title="Your Windows account picture">OW</span>
+          <div class="who"><div class="n">Oliwer Weber</div><div class="d">MOD-LT-0142 · Windows 11 Pro 25H2</div></div></div>
+        <dl>
+          <dt>Uptime</dt><dd>3 d 4 h</dd>
+          <dt>Network</dt><dd>Wi-Fi · MOD-Office</dd>
+          <dt>Memory</dt><dd>14.2 of 32 GB<span class="bar"><i style="width:44%"></i></span></dd>
+          <dt>Disk C:</dt><dd>641 GB free<span class="bar"><i style="width:33%"></i></span></dd>
+          <dt>Battery</dt><dd>84%, charging<span class="bar"><i style="width:84%;background:var(--good)"></i></span></dd>
+        </dl>
+      </div></div><div><div class="sec">Recent</div>`;
+    for (const r of recent) h += quiet(r, r.when);
+    h += '</div></div></div>';
+    return h;
+  }
+
+  function renderBrowse(raw) {
+    let full = raw.replace(/\//g, '\\');
+    if (/^~(\\|$)/.test(full)) full = HOME + full.slice(2);
+    const cut = full.lastIndexOf('\\');
+    const dir = full.slice(0, cut + 1), filter = full.slice(cut + 1).toLowerCase();
+    const entries = FS[dir.toLowerCase()];
+    const parts = dir.split('\\').filter(Boolean);
+    let h = `<div class="crumb">${parts.map((p, i) => i === parts.length - 1 ? `<b>${esc(p)}</b>` : esc(p)).join(' <span>›</span> ')}${filter ? ` <span>›</span> <b>${esc(filter)}…</b>` : ''}</div>`;
+    if (!entries) return h + '<div class="empty">This folder isn\'t in the mockup. Try C:\\Users\\ or ~\\Documents\\</div>';
+    const items = entries.map(e => fsItem(dir.replace(/^c:/i, 'C:'), e)).filter(it => !filter || it.title.toLowerCase().includes(filter));
+    items.sort((a, b) => (b.title.toLowerCase().startsWith(filter) - a.title.toLowerCase().startsWith(filter)) || (a.kind === b.kind ? 0 : a.kind === 'folder' ? -1 : 1));
+    if (!items.length) return h + `<div class="empty">Nothing here matches “${esc(filter)}”</div>`;
+    for (const it of items) h += rowHTML(it, push(it), filter);
+    return h;
+  }
+
+  function renderResults(q) {
+    const ql = q.toLowerCase().trim();
+    const calc = tryCalc(q), conv = !calc && tryConvert(q);
+    const hits = searchable.map(it => [it, score(it, ql)]).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]).map(([it]) => it);
+    // the same file can come in as pin and recent; keep the first
+    const seen = new Set(); const uniq = hits.filter(it => { const k = it.path || it.title; if (seen.has(k)) return false; seen.add(k); return true; });
+    let h = '<div class="sec">Top hit</div>';
+    let top;
+    if (calc || conv) {
+      const big = calc ? fmt(calc.v) : conv.big, sub = calc ? esc(q) + ' =' : conv.sub;
+      top = { kind: calc ? 'calc' : 'convert', title: big, copy: calc ? String(+calc.v.toFixed(10)) : conv.copy };
+      h += `<div class="tophit" data-i="${push(top)}">${gic(calc ? 'calc' : 'swap', 'rgba(96,205,255,.16)')}<div class="tx"><div class="big">${esc(big)}</div><div class="s">${sub}</div></div><span class="k">Enter copies</span></div>`;
+    } else if (uniq.length) {
+      top = uniq.shift();
+      h += `<div class="tophit" data-i="${push(top)}">${top.ic}<div class="tx"><div class="t">${hl(top.title, ql)}</div><div class="s">${esc(top.sub)}</div></div>${top.kind === 'window' ? '<span class="tag">Open window</span>' : top.pinned ? '<span class="tag">Pinned</span>' : ''}</div>`;
+    }
+    const groups = [['Apps', ['app']], ['Windows', ['window']], ['Folders and files', ['folder', 'file']], ['Settings and system', ['setting', 'command']]];
+    for (const [name, kinds] of groups) {
+      const g = uniq.filter(it => kinds.includes(it.kind)).slice(0, 4);
+      if (!g.length) continue;
+      h += `<div class="sec">${name}</div>`;
+      for (const it of g) h += rowHTML(it, push(it), ql);
+    }
+    const web = { kind: 'web', title: `Search the web for “${q}”`, sub: 'Helium · default search engine', ic: gic('globe') };
+    h += '<div class="sec">Web</div>' + `<div class="row" data-i="${push(web)}">${web.ic}<div class="tx"><div class="t">${esc(web.title)}</div><div class="s">${web.sub}</div></div></div>`;
+    return h;
+  }
+
+  function render() {
+    const q = $q.value;
+    nav = []; sel = 0; actionsFor = null;
+    const isPath = /^([a-zA-Z]:[\\/]|~([\\/]|$))/.test(q);
+    $pocket.classList.toggle('home', !q.trim());
+    $main.innerHTML = !q.trim() ? renderStart() : isPath ? renderBrowse(q) : renderResults(q);
+    $main.scrollTop = 0;
+    select(0);
+  }
+
+  function select(i) {
+    if (!nav.length) { renderPeek(null); return; }
+    sel = Math.max(0, Math.min(nav.length - 1, i));
+    $main.querySelectorAll('.sel').forEach(e => e.classList.remove('sel'));
+    const el = $main.querySelector(`[data-i="${sel}"]`);
+    if (el) { el.classList.add('sel'); el.scrollIntoView({ block: 'nearest' }); }
+    renderPeek(nav[sel]);
+  }
+
+  // ── Peek ──────────────────────────────────────────────
+  const PREVIEW = {
+    'README.md': '<div class="md"><h4>tuck-win</h4><p>Stash Mode from tuck on Windows 11, as a standalone experiment.</p><p>The stage is the middle of the primary monitor; two gutters on its sides hold stashed windows. A stash stays live, peeks fully into view when the pointer rests on it, and tucks back when the pointer goes to the stage.</p></div>',
+    'SPEC.md': '<div class="md"><h4>Pocket</h4><p>A powerful menu for Windows: one search box that understands what you type, a start page you can use without typing, and a preview pane built in.</p></div>',
+    'CMakeLists.txt': '<pre>cmake_minimum_required(VERSION 3.21)\nproject(tuck-win LANGUAGES CXX)\n\nfind_package(Qt6 6.5 REQUIRED\n  COMPONENTS Quick Gui)\n\nqt_add_executable(tuck-win\n  src/main.cpp src/Backend.cpp ...)</pre>',
+    'Rail.qml': '<pre>// The rail: tuck\'s top rail, as a Windows\n// cousin. Same shape, Windows 11\'s materials.\nWindow {\n    id: win\n    required property var service\n    signal clockClicked(real right, real bottom)\n    ...</pre>',
+    'build.cmd': '<pre>@echo off\ncall vcvars64.bat\ncmake -G Ninja -B build -DCMAKE_BUILD_TYPE=%1\nninja -C build</pre>',
+    'Q3-report.xlsx': '<table><tr><th></th><th>Jul</th><th>Aug</th><th>Sep</th></tr><tr><th>Revenue</th><td>412</td><td>398</td><td>455</td></tr><tr><th>Cost</th><td>301</td><td>288</td><td>310</td></tr><tr><th>Margin</th><td>111</td><td>110</td><td>145</td></tr></table><div class="note">Shown with Excel\'s own Windows preview handler, hosted inside pocket.</div>',
+  };
+  // The pane is always there while searching, so the layout never moves as
+  // the selection changes; items without a preview show their details.
+  const big = ic => ic.replace('class="ic"', 'class="ic" data-big');
+  function details(icon, title, rows, note) {
+    return `<div class="pd">${big(icon)}<h3>${esc(title)}</h3></div>
+      <div class="meta">${rows.map(([k, v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join('')}</div>${note ? `<div class="note">${note}</div>` : ''}`;
+  }
+  function renderPeek(it) {
+    $peek.hidden = !$q.value.trim();
+    if ($peek.hidden) return;
+    if (!it) { $peek.innerHTML = '<div class="pempty">Nothing selected</div>'; return; }
+    if (it.kind === 'app') { $peek.innerHTML = details(it.ic, it.title, [['Kind', 'App'], ['Opened', `${it.uses} times this month`], ['Last', 'today']], 'Tab for run as administrator, file location and pin.'); return; }
+    if (it.kind === 'setting') { $peek.innerHTML = details(it.ic, it.title, [['Kind', 'Windows Settings page'], ['Opens', 'ms-settings:' + it.title.toLowerCase().replace(/[^a-z]+/g, '')]]); return; }
+    if (it.kind === 'command') { $peek.innerHTML = details(it.ic, it.title, [['Kind', 'System command']], it.title === 'Lock' ? 'Runs at once.' : 'Asks before it runs.'); return; }
+    if (it.kind === 'calc' || it.kind === 'convert') { $peek.innerHTML = details(gic(it.kind === 'calc' ? 'calc' : 'swap', 'rgba(96,205,255,.16)'), it.title, [['Kind', it.kind === 'calc' ? 'Calculation' : 'Conversion'], ['Copies', it.copy]], 'Enter copies the plain number.'); return; }
+    if (it.kind === 'web') { $peek.innerHTML = details(it.ic, it.title, [['Browser', 'Helium'], ['Engine', 'default search engine']]); return; }
+    if (it.kind === 'window') {
+      $peek.innerHTML = `<div class="thumb"><i style="width:40%"></i><i style="width:85%"></i><i style="width:70%"></i><i style="width:78%"></i><i style="width:50%"></i></div>
+        <h3>${esc(it.title)}</h3><div class="meta"><span>App</span><span>${esc(it.app)}</span><span>Where</span><span>On the stage</span></div>
+        <div class="note">A live thumbnail of the window (DWM), updating while you look.</div>`;
+      return;
+    }
+    if (it.kind === 'folder') {
+      const kids = FS[it.path.toLowerCase()] || [];
+      $peek.innerHTML = `<h3>${esc(it.title)}</h3><div class="meta"><span>Path</span><span>${esc(shorten(it.path))}</span><span>Items</span><span>${kids.length || 'not in mockup'}</span></div>
+        <ul>${kids.map(k => { const f = fsItem(it.path, k); return `<li>${f.ic}${esc(f.title)}</li>`; }).join('')}</ul>
+        <div class="note">\\ or Tab goes into it.</div>`;
+      return;
+    }
+    const body = PREVIEW[it.title] || (/\.(png|jpg)$/i.test(it.title) ? '<div class="img"></div>' : `<pre>${esc(it.title)}\n\nNo preview in the mockup.</pre>`);
+    $peek.innerHTML = `${body}<h3>${esc(it.title)}</h3><div class="meta"><span>Where</span><span>${esc(shorten(it.path.slice(0, it.path.lastIndexOf('\\') + 1)))}</span>${it.when ? `<span>Opened</span><span>${it.when}</span>` : ''}${/png$/.test(it.title) ? '<span>Size</span><span>1920 × 1080</span>' : ''}</div>`;
+  }
+
+  // ── Actions ───────────────────────────────────────────
+  function actionsOf(it) {
+    const a = { app: [['open', 'Open'], ['shield', 'Run as administrator'], ['folder', 'Open file location'], ['pin', it.pinned ? 'Unpin' : 'Pin']],
+      window: [['open', 'Switch to'], ['close', 'Close window'], ['swap', 'Stash left (wintuck)'], ['swap', 'Stash right (wintuck)']],
+      folder: [['open', 'Open in Explorer'], ['term', 'Open in Terminal'], ['open', 'Open in VS Code'], ['copy', 'Copy path'], ['pin', it.pinned ? 'Unpin' : 'Pin']],
+      file: [['open', 'Open'], ['with', 'Open with…'], ['folder', 'Show in folder'], ['copy', 'Copy path'], ['pin', 'Pin']],
+      setting: [['open', 'Open']], command: [['open', 'Run']],
+      calc: [['copy', 'Copy result'], ['copy', 'Copy expression']], convert: [['copy', 'Copy result']], web: [['globe', 'Search']] };
+    return a[it.kind] || [['open', 'Open']];
+  }
+  function showActions() {
+    const it = nav[sel]; if (!it) return;
+    actionsFor = it;
+    const list = actionsOf(it);
+    const div = document.createElement('div');
+    div.className = 'actions';
+    div.innerHTML = `<div class="hd">${it.ic || gic('calc')}<div class="t">${esc(it.title)}</div></div>` + list.map(([g, l], i) => `<div class="row${i ? '' : ' sel'}" data-a="${i}">${gic(g)}<div class="tx"><div class="t">${esc(l)}</div></div></div>`).join('');
+    $main.appendChild(div);
+    div.addEventListener('click', e => { const r = e.target.closest('[data-a]'); if (r) runAction(list[+r.dataset.a][1]); });
+  }
+  function hideActions() { const a = $main.querySelector('.actions'); if (a) a.remove(); actionsFor = null; }
+  function moveAction(d) {
+    const rows = [...$main.querySelectorAll('.actions [data-a]')];
+    let i = rows.findIndex(r => r.classList.contains('sel'));
+    rows[i].classList.remove('sel'); i = Math.max(0, Math.min(rows.length - 1, i + d)); rows[i].classList.add('sel');
+  }
+  function runAction(label) { toast(`${label}: ${actionsFor.title}`); hideActions(); }
+
+  // ── Opening things (mock) ────────────────────────────
+  let tt;
+  function toast(msg) { const t = document.getElementById('toast'); t.textContent = 'Mockup · ' + msg; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1600); }
+  function activate(it) {
+    if (!it) return;
+    if (it.kind === 'folder' && /^([a-zA-Z]:|~)/.test($q.value)) { $q.value = shorten(it.path); render(); return; }
+    const verb = { calc: 'Copied', convert: 'Copied', window: 'Switched to', command: 'Ran', web: 'Searched' }[it.kind] || 'Opened';
+    toast(`${verb} ${it.copy || it.title}`);
+  }
+
+  // ── Input ─────────────────────────────────────────────
+  $q.addEventListener('input', render);
+  $q.addEventListener('keydown', e => {
+    if (actionsFor) {
+      if (e.key === 'ArrowDown') { moveAction(1); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { moveAction(-1); e.preventDefault(); }
+      else if (e.key === 'Enter') { const r = $main.querySelector('.actions .sel'); runAction(actionsOf(actionsFor)[+r.dataset.a][1]); e.preventDefault(); }
+      else if (e.key === 'Escape' || e.key === 'Tab' || e.key === 'ArrowLeft') { hideActions(); e.preventDefault(); }
+      return;
+    }
+    const tile = !$q.value.trim() && nav[sel] && $main.querySelector(`[data-i="${sel}"]`)?.classList.contains('tile');
+    if (e.key === 'ArrowDown') { select(tile ? Math.min(sel + cols(), pins.length) : sel + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { select(tile ? Math.max(0, sel - cols()) : sel - 1); e.preventDefault(); }
+    else if (tile && e.key === 'ArrowRight' && $q.value === '') { select(sel + 1); e.preventDefault(); }
+    else if (tile && e.key === 'ArrowLeft' && $q.value === '') { select(sel - 1); e.preventDefault(); }
+    else if (e.key === 'Enter') { activate(nav[sel]); e.preventDefault(); }
+    else if (e.key === 'Tab') {
+      const it = nav[sel];
+      if (it && it.kind === 'folder' && /^([a-zA-Z]:|~)/.test($q.value)) { $q.value = shorten(it.path); render(); }
+      else showActions();
+      e.preventDefault();
+    }
+    else if (e.key === 'Escape') { if ($q.value) { $q.value = ''; render(); } else setOpen(false); e.preventDefault(); }
+    else if (e.key === 'Backspace' && /[\\/]$/.test($q.value) && $q.selectionStart === $q.value.length && !/^([a-zA-Z]:|~)[\\/]$/.test($q.value)) {
+      const v = $q.value.slice(0, -1); $q.value = v.slice(0, v.search(/[\\/][^\\/]*$/) + 1); render(); e.preventDefault();
+    }
+    else if (e.key === '\\' && nav[sel] && nav[sel].kind === 'folder' && $q.value.trim() && !/^([a-zA-Z]:|~)/.test($q.value)) {
+      $q.value = shorten(nav[sel].path); render(); e.preventDefault();
+    }
+  });
+  function cols() { const g = $main.querySelector('.grid'); return g ? getComputedStyle(g).gridTemplateColumns.split(' ').length : 1; }
+  $main.addEventListener('mousemove', e => { if (actionsFor) return; const r = e.target.closest('[data-i]'); if (r && +r.dataset.i !== sel) select(+r.dataset.i); });
+  $main.addEventListener('click', e => {
+    if (e.target.closest('#power')) { toast('Power menu: Lock, Sleep, Restart, Shut down'); $q.focus(); return; }
+    if (actionsFor) return; const r = e.target.closest('[data-i]'); if (r) { select(+r.dataset.i); activate(nav[sel]); $q.focus(); } });
+
+  function setOpen(open) {
+    $pocket.classList.toggle('closed', !open);
+    document.getElementById('startBtn').classList.toggle('on', open);
+    if (open) { $q.focus(); $q.select(); }
+  }
+  document.getElementById('startBtn').addEventListener('click', () => setOpen($pocket.classList.contains('closed')));
+  document.getElementById('desk').addEventListener('mousedown', e => { if (!e.target.closest('.pocket, .rail')) setOpen(false); });
+  document.addEventListener('keydown', e => { if (e.ctrlKey && e.shiftKey && e.code === 'Space') { setOpen($pocket.classList.contains('closed')); e.preventDefault(); } });
+  document.getElementById('try').addEventListener('click', e => { const c = e.target.closest('[data-q]'); if (!c) return; setOpen(true); $q.value = c.dataset.q; render(); $q.focus(); });
+
+  document.getElementById('railTasks').innerHTML = windows.map(w => `<span class="rbtn">${w.ic.replace('class="ic"', 'class="ic" style="width:20px;height:20px;font-size:8px;border-radius:4px;background:' + w.ic.match(/background:([^"]+)/)[1] + '"')}</span>`).join('');
+
+  render();
+  $q.focus();
+})();
+</script>

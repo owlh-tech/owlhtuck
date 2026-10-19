@@ -1,0 +1,634 @@
+#include "Hooks.h"
+#include "Windows.h"
+
+#include <algorithm>
+#include <cstdlib>
+
+namespace {
+
+Hooks *s_self = nullptr;
+
+enum : UINT {
+    MsgReset = WM_APP + 1,
+    MsgPress,
+    MsgRelease,
+    MsgTracking,
+    MsgOnTop,
+};
+
+// Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here.
+struct Hotkey { int id; UINT vk; const char *name; };
+const Hotkey kHotkeys[] = {
+    { 1, 'H', "left" },
+    { 2, 'L', "right" },
+    { 3, VK_RETURN, "unstash" },
+    { 4, VK_SPACE, "others" },
+    { 5, 'U', "restoreAll" },
+    { 6, 'J', "swap" },
+};
+
+constexpr int PT_MS = 50, PT_TICKS = 3;
+constexpr int DRAG_MS = 16;
+constexpr int TOP_MS = 30;
+constexpr int HOLD_MS = 450, HOLD_SLOP = 12, DISARM = 48, TRAVEL = 80;
+
+bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
+
+} // namespace
+
+Hooks::~Hooks() { stop(); }
+
+void Hooks::start(Events ev)
+{
+    m_ev = std::move(ev);
+    m_debug = qEnvironmentVariableIsSet("TUCK_DEBUG");
+    s_self = this;
+    std::atomic<bool> ready{ false };
+    m_thread = std::thread([this, &ready] {
+        MSG msg;
+        PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);   // create the queue
+        m_tid = GetCurrentThreadId();
+        ready = true;
+        run();
+    });
+    while (!ready) std::this_thread::yield();
+}
+
+void Hooks::stop()
+{
+    if (!m_thread.joinable()) return;
+    PostThreadMessageW(m_tid, WM_QUIT, 0, 0);
+    m_thread.join();
+    s_self = nullptr;
+}
+
+void Hooks::setTracking(const Tracking &t)
+{
+    {
+        std::lock_guard<std::mutex> g(m_mx);
+        m_t = t;
+    }
+    m_enabled = t.enabled;
+    PostThreadMessageW(m_tid, MsgTracking, 0, 0);
+}
+
+void Hooks::resetPointer() { PostThreadMessageW(m_tid, MsgReset, 0, 0); }
+
+void Hooks::run()
+{
+    m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
+    if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
+    HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
+    const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    HWINEVENTHOOK hooks[] = {
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, winEventProc, 0, 0, flags),
+        SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, winEventProc, 0, 0, flags),
+        SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, winEventProc, 0, 0, flags),
+        SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, nullptr, winEventProc, 0, 0, flags),
+        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, winEventProc, 0, 0, flags),
+    };
+
+    // The ticks run on waitable timers the loop waits on next to its
+    // messages, objects first. WM_TIMER would be starved: Windows makes one
+    // only when the queue is empty, and a busy app on screen keeps it full
+    // of WinEvents.
+    auto timer = [] {
+        HANDLE t = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        return t ? t : CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+    };
+    m_ptTimer = timer();
+    m_dragTimer = timer();
+    m_topTimer = timer();
+    HANDLE timers[3] = { m_ptTimer, m_dragTimer, m_topTimer };
+    MSG msg;
+    for (bool quit = false; !quit;) {
+        DWORD r = MsgWaitForMultipleObjectsEx(3, timers, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (r == WAIT_OBJECT_0) { if (m_ptOn) pointerTick(); continue; }
+        if (r == WAIT_OBJECT_0 + 1) { if (m_dragOn) dragTick(); continue; }
+        if (r == WAIT_OBJECT_0 + 2) { rehookMouse(); continue; }
+        // A bounded batch, then the timers get a look in again.
+        for (int n = 0; n < 64 && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE); ++n) {
+            if (msg.message == WM_QUIT) { quit = true; break; }
+            onMessage(msg);
+        }
+    }
+    stopTimer(m_ptTimer, m_ptOn);
+    stopTimer(m_dragTimer, m_dragOn);
+    CloseHandle(m_ptTimer);
+    CloseHandle(m_dragTimer);
+    CloseHandle(m_topTimer);
+
+    m_enabled = false;
+    syncHotkeys();
+    for (auto h : hooks) if (h) UnhookWinEvent(h);
+    if (keys) UnhookWindowsHookEx(keys);
+    if (m_mouse) UnhookWindowsHookEx(m_mouse);
+}
+
+void Hooks::onMessage(MSG &msg)
+{
+    switch (msg.message) {
+    case WM_HOTKEY:
+        for (auto &k : kHotkeys)
+            if (int(msg.wParam) == k.id && m_ev.hotkey) m_ev.hotkey(QString::fromLatin1(k.name));
+        break;
+    case MsgReset:
+        m_sent = {};
+        if (m_enabled && !D.active) startTimer(m_ptTimer, m_ptOn, PT_MS);
+        break;
+    case MsgPress:
+        onPress({ LONG(msg.wParam), LONG(msg.lParam) });
+        break;
+    case MsgRelease:
+        onRelease();
+        break;
+    case MsgOnTop:
+        if (m_topTimer) {
+            LARGE_INTEGER due;
+            due.QuadPart = -LONGLONG(TOP_MS) * 10000;
+            SetWaitableTimer(m_topTimer, &due, 0, nullptr, nullptr, FALSE);
+        }
+        break;
+    case MsgTracking:
+        syncHotkeys();
+        if (!m_enabled) {
+            stopTimer(m_ptTimer, m_ptOn);
+            m_cand = m_sent = {}; m_n = 0;
+            m_pStash = m_pDown = false;
+        }
+        break;
+    default:
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+}
+
+void Hooks::startTimer(HANDLE t, bool &on, int ms)
+{
+    if (on || !t) return;
+    LARGE_INTEGER due;
+    due.QuadPart = -LONGLONG(ms) * 10000;   // relative, 100 ns units
+    on = SetWaitableTimer(t, &due, ms, nullptr, nullptr, FALSE);
+}
+
+void Hooks::stopTimer(HANDLE t, bool &on)
+{
+    if (!on) return;
+    CancelWaitableTimer(t);
+    on = false;
+}
+
+void Hooks::syncHotkeys()
+{
+    bool want = m_enabled;
+    if (want == m_hotkeys) return;
+    m_hotkeys = want;
+    for (auto &k : kHotkeys) {
+        if (!want) { UnregisterHotKey(nullptr, k.id); continue; }
+        if (!RegisterHotKey(nullptr, k.id, MOD_WIN | MOD_ALT | MOD_NOREPEAT, k.vk) && m_ev.log)
+            m_ev.log(QStringLiteral("hotkey Win+Alt+%1 (%2) is taken by another app")
+                         .arg(k.vk == VK_RETURN ? QStringLiteral("Return") : k.vk == VK_SPACE ? QStringLiteral("Space")
+                                                                                              : QString(QChar(k.vk)))
+                         .arg(QString::fromLatin1(k.name)));
+    }
+}
+
+// ── The low-level mouse hook: keep it tiny ─────────────────────────────
+
+LRESULT CALLBACK Hooks::mouseProc(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION && s_self && s_self->m_enabled) {
+        auto *m = reinterpret_cast<MSLLHOOKSTRUCT *>(lp);
+        switch (wp) {
+        case WM_MOUSEMOVE: s_self->onMove(); break;
+        case WM_LBUTTONDOWN: if (s_self->onDown(m->pt)) return 1; break;
+        case WM_LBUTTONUP: if (s_self->onUp()) return 1; break;
+        }
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+// Alt+drag tools (AltSnap) install their own mouse hook the moment Alt goes
+// down, which puts it ahead of ours and eats the Win+Alt+click before we see
+// it. The newest low-level hook runs first, so when Win+Alt comes down we
+// hook again, a beat later so we land after theirs.
+LRESULT CALLBACK Hooks::keyProc(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HC_ACTION && s_self && s_self->m_enabled && (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN)) {
+        DWORD vk = reinterpret_cast<KBDLLHOOKSTRUCT *>(lp)->vkCode;
+        bool win = vk == VK_LWIN || vk == VK_RWIN, alt = vk == VK_LMENU || vk == VK_RMENU;
+        if ((win && down(VK_MENU)) || (alt && (down(VK_LWIN) || down(VK_RWIN))))
+            PostThreadMessageW(s_self->m_tid, MsgOnTop, 0, 0);
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+void Hooks::rehookMouse()
+{
+    HHOOK h = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
+    if (!h) return;
+    if (m_mouse) UnhookWindowsHookEx(m_mouse);
+    m_mouse = h;
+}
+
+void Hooks::onMove()
+{
+    if (!D.active) startTimer(m_ptTimer, m_ptOn, PT_MS);
+}
+
+// Win+Alt+click on a stash is a swap: swallowed here, so the app never sees
+// it. Everything else is only noted and looked at after the hook returns.
+// The button state itself is kept right here (the hook runs on this thread):
+// the app's move loop can start, and its MOVESIZESTART reach us, before a
+// posted press would have been read.
+bool Hooks::onDown(POINT p)
+{
+    if ((down(VK_LWIN) || down(VK_RWIN)) && down(VK_MENU)) {
+        if (HWND s = stashAt(p)) {
+            m_swallowUp = true;
+            Windows::sendUnassignedKey();   // or the Win release opens Start
+            if (m_ev.swap) m_ev.swap(s);
+            return true;
+        }
+    }
+    m_downAt = p;
+    m_btn = true;
+    PostThreadMessageW(m_tid, MsgPress, WPARAM(p.x), LPARAM(p.y));
+    return false;
+}
+
+bool Hooks::onUp()
+{
+    if (m_swallowUp.exchange(false)) return true;
+    m_btn = false;
+    PostThreadMessageW(m_tid, MsgRelease, 0, 0);
+    return false;
+}
+
+// ── Click watch ────────────────────────────────────────────────────────
+// A press in a stash says you are working there; only reported when it
+// matters: a press on a stash, or the first press elsewhere after one.
+
+void Hooks::onPress(POINT p)
+{
+    if (m_ev.anyPress) m_ev.anyPress(p.x, p.y);
+    if (HWND s = stashAt(p)) {
+        m_pStash = m_pDown = true;
+        if (m_ev.pressed) m_ev.pressed(s);
+    } else if (m_pStash) {
+        m_pStash = false;
+        if (m_ev.pressed) m_ev.pressed(nullptr);
+    }
+}
+
+void Hooks::onRelease()
+{
+    if (!m_pDown) return;
+    m_pDown = false;
+    if (m_ev.released) m_ev.released();
+}
+
+// ── Pointer tracker ────────────────────────────────────────────────────
+// What the pointer rests on: a stash, or off every stash the stage (between
+// the hairlines) or somewhere else ("edge"). A state must hold for PT_TICKS
+// samples before it is sent, and only changes are sent. The timer runs only
+// while something is pending: a move starts it, a settled state stops it.
+
+void Hooks::pointerTick()
+{
+    if (!m_enabled || D.active) { m_cand = {}; m_n = 0; stopTimer(m_ptTimer, m_ptOn); return; }
+    POINT p;
+    if (!GetCursorPos(&p)) return;
+    HWND h = WindowFromPoint(p);
+    HWND root = h ? GetAncestor(h, GA_ROOT) : nullptr;
+    // Over our own windows (the tray menu) or a popup menu: says nothing
+    // about the stash, so the state stands.
+    wchar_t cls[64] = {};
+    if (root) GetClassNameW(root, cls, 64);
+    bool skip = root && (Windows::ownProcess(root) || wcscmp(cls, L"#32768") == 0 || wcscmp(cls, L"tooltips_class32") == 0);
+    if (!skip) {
+        HWND s = stashAt(root);
+        Rest now{ s, s ? Where::On : onStage(p) ? Where::Stage : Where::Edge };
+        if (now == m_cand) ++m_n;
+        else { m_cand = now; m_n = 1; }
+        if (m_n < PT_TICKS) return;
+        if (now != m_sent) {
+            m_sent = now;
+            static const QString names[] = { {}, QStringLiteral("on"), QStringLiteral("stage"), QStringLiteral("edge") };
+            if (m_ev.pointer) m_ev.pointer(s, names[int(now.where)]);
+        }
+    }
+    stopTimer(m_ptTimer, m_ptOn);
+}
+
+// ── Drag tracker ───────────────────────────────────────────────────────
+// A title-bar drag runs Windows' own move loop, bracketed by MOVESIZESTART
+// and MOVESIZEEND. In between a timer samples the cursor and streams the
+// hovered zone; on release the drop goes to StashService, which decides.
+// MOVESIZE also brackets resizes, told apart at the start by what the
+// window says is where it was grabbed (its own hit test: apps that draw
+// their own frame have resize bands of their own depth), reported as
+// `resized`, never as a drop. Without an answer, an edge band (the invisible
+// resize frame, or just inside the visible edge) stands in. Alt+drag tools
+// (AltSnap) take the press before our hook sees it and resize with the right
+// button from anywhere in the window, so a move loop that starts with no
+// press of ours and the right button down is a resize. The size can't
+// decide it: Windows Snap (if edge snapping is on) resizes a moved window
+// just before the move ends.
+// The window's rect at the start comes along, since by the time it is dropped
+// the window is wherever the hand (or Snap) left it.
+// During a move Windows clips the cursor to the work area, which our AppBars
+// keep off the gutters: the window would stop at the stage's edge, and a
+// stash grabbed in its gutter would have the cursor yanked onto the stage.
+// So a move lets go of the clip (unclip); the move loop follows the cursor
+// out, and puts the clip back itself when it ends. Resizes keep it.
+// The clip can already have pulled the cursor (and the window with it) onto
+// the stage by the time we hear of the move, so the drag is measured from
+// where the button went down, and the cursor goes back there.
+
+void Hooks::dragBegin(HWND h)
+{
+    if (!m_enabled) return;
+    POINT p;
+    RECT r;
+    if (!GetCursorPos(&p) || !Windows::visibleRect(h, r)) return;
+    if (m_btn) p = m_downAt;   // a mouse drag: its grab point (a keyboard move has none)
+    D = {};
+    D.active = true;
+    D.h = h;
+    D.p0 = D.prev = D.hold = p;
+    D.ax = r.left; D.ay = r.top;
+    D.w0 = r.right - r.left; D.h0 = r.bottom - r.top;
+    D.cx0 = r.left + D.w0 / 2; D.cy0 = r.top + D.h0 / 2;
+    D.stashed = isStash(h);
+    D.max0 = IsZoomed(h);
+    DWORD_PTR hit = 0;
+    if (D.max0) D.sized = false;
+    else if (!m_btn && down(VK_RBUTTON)) D.sized = true;
+    else if (m_btn && SendMessageTimeoutW(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y), SMTO_ABORTIFHUNG, 50, &hit))
+        D.sized = (LONG(hit) >= HTLEFT && LONG(hit) <= HTBOTTOMRIGHT) || LONG(hit) == HTSIZE;
+    else {
+        int band = px(6);
+        D.sized = p.x < r.left + band || p.x >= r.right - band || p.y >= r.bottom - band || p.y < r.top + px(3);
+    }
+    D.ht = GetTickCount64();
+    if (!D.sized) unclip();
+    debug(QStringLiteral("drag begin %1 stashed=%2 sized=%3 hit=%4").arg(Windows::hex(h)).arg(D.stashed).arg(D.sized).arg(LONG(hit)));
+    stopTimer(m_ptTimer, m_ptOn);
+    startTimer(m_dragTimer, m_dragOn, DRAG_MS);
+    if (m_ev.dragBegin) m_ev.dragBegin(h);
+}
+
+// HOLD TO COMMIT (see stash.lua): a stash dragged over the stage leaves the
+// stash only after a pause there, once the drag has travelled far enough.
+bool Hooks::holdTick(POINT p, Area z)
+{
+    if (!D.stashed) return false;
+    bool was = D.armed;
+    ULONGLONG now = GetTickCount64();
+    if (z != Area::Focus) {
+        D.armed = false; D.hold = p; D.ht = now;
+    } else if (D.armed) {
+        if (std::abs(p.x - D.hold.x) + std::abs(p.y - D.hold.y) > px(DISARM)) { D.armed = false; D.hold = p; D.ht = now; }
+    } else if (std::abs(p.x - D.hold.x) > px(HOLD_SLOP) || std::abs(p.y - D.hold.y) > px(HOLD_SLOP)) {
+        D.hold = p; D.ht = now;
+    } else if (now - D.ht >= HOLD_MS && D.maxd >= px(TRAVEL)) {
+        D.armed = true;
+    }
+    return D.armed != was;
+}
+
+void Hooks::dragTick()
+{
+    if (!D.active) return;
+    POINT p;
+    if (!GetCursorPos(&p)) return;
+    ++D.ticks;
+    D.maxd = std::max(D.maxd, int(std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y)));
+    // A resize lands nowhere: no hairline flash, no arming.
+    if (D.sized) { D.prev = p; return; }
+    unclip();
+    auto [cx, cy] = dragCentre(p);
+    bool byCenter;
+    {
+        std::lock_guard<std::mutex> g(m_mx);
+        byCenter = m_t.byCenter && !D.stashed;
+    }
+    // The cursor in a gutter says that gutter. Otherwise a wide screen goes by
+    // the window's centre, so a narrow gutter needn't be hit with the cursor
+    // (a wide window can't get its centre over the hairline before the cursor
+    // reaches the screen's edge, hence the cursor first).
+    Area z = zoneAt(p.x, p.y);
+    auto side = [](Area a) { return a == Area::Left || a == Area::Right; };
+    if (byCenter && !side(z)) z = zoneAt(cx, cy);
+    bool armChanged = holdTick(p, z);
+    bool inGutter = side(z) || (D.stashed && z == Area::Focus);
+    bool moved = std::abs(p.y - D.lastY) > px(6) || (byCenter && p.x != D.prev.x);
+    if (D.zone != z || armChanged || (inGutter && moved && D.ticks - D.lastWrite >= 2)) {
+        D.zone = z; D.lastY = p.y; D.lastWrite = D.ticks;
+        if (m_ev.dragHover) m_ev.dragHover(QString::fromLatin1(name(z)), p.x, p.y, D.h, cx, cy, D.armed);
+    }
+    D.prev = p;
+}
+
+// Where the dragged window's centre is: where it started plus the cursor's
+// travel, kept on the monitor the cursor is on. With the clip released the
+// cursor can run on past the point where Windows stops the window at the
+// screen's edge, and a centre off the monitor would land in no zone.
+std::pair<int, int> Hooks::dragCentre(POINT p)
+{
+    int cx = D.cx0 + (p.x - D.p0.x), cy = D.cy0 + (p.y - D.p0.y);
+    std::lock_guard<std::mutex> g(m_mx);
+    for (auto &z : m_t.zones) {
+        if (p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1)
+            return { std::clamp(cx, z.x0, z.x1 - 1), std::clamp(cy, z.y0, z.y1 - 1) };
+    }
+    return { cx, cy };
+}
+
+// The move loop sets its clip as it starts, which can be just after
+// MOVESIZESTART reaches us, so every drag tick checks it again.
+bool Hooks::releaseClip(RECT &c)
+{
+    RECT vs{ GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN) };
+    vs.right = vs.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    vs.bottom = vs.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (!GetClipCursor(&c) || EqualRect(&c, &vs)) return false;
+    ClipCursor(nullptr);
+    return true;
+}
+
+// The first time it lets go, a cursor the clip pulled off the grab point
+// goes back to it, and the move loop brings the window back under it.
+void Hooks::unclip()
+{
+    RECT c;
+    if (!releaseClip(c) || D.unclipped) return;
+    D.unclipped = true;
+    if (!PtInRect(&c, D.p0)) SetCursorPos(D.p0.x, D.p0.y);
+}
+
+void Hooks::dragEnd(HWND h)
+{
+    debug(QStringLiteral("drag end %1 (active=%2 for %3)").arg(Windows::hex(h)).arg(D.active).arg(Windows::hex(D.h)));
+    if (!D.active || h != D.h) return;
+    D.active = false;
+    stopTimer(m_dragTimer, m_dragOn);
+    if (m_ev.dragIdle) m_ev.dragIdle();
+    POINT p = D.prev;
+    GetCursorPos(&p);
+    int moved = std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y);
+    auto [cx, cy] = dragCentre(p);
+    if (D.stashed && D.armed) { cx = p.x; cy = p.y; }
+    D.maxd = std::max(D.maxd, moved);
+    if (m_ev.dropped)
+        m_ev.dropped({ h, p.x, p.y, moved, cx, cy, D.maxd, D.ax, D.ay, D.w0, D.h0, D.armed, D.sized, D.max0 });
+    m_sent = {};
+    if (m_enabled) startTimer(m_ptTimer, m_ptOn, PT_MS);
+}
+
+// ── Window lifecycle ───────────────────────────────────────────────────
+
+void CALLBACK Hooks::winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD)
+{
+    if (!s_self || !h || obj != OBJID_WINDOW || child != CHILDID_SELF) return;
+    s_self->onWinEvent(ev, h);
+}
+
+void Hooks::onWinEvent(DWORD ev, HWND h)
+{
+    // What the rail's window list cares about. A destroyed window can't be
+    // asked whether it was top-level; Backend throttles the rest.
+    switch (ev) {
+    case EVENT_OBJECT_DESTROY:
+        if (m_ev.windows) m_ev.windows();
+        break;
+    case EVENT_OBJECT_SHOW: case EVENT_OBJECT_HIDE: case EVENT_OBJECT_CLOAKED: case EVENT_OBJECT_UNCLOAKED:
+    case EVENT_SYSTEM_FOREGROUND: case EVENT_SYSTEM_MINIMIZESTART: case EVENT_SYSTEM_MINIMIZEEND:
+        if (m_ev.windows && GetAncestor(h, GA_ROOT) == h) m_ev.windows();
+        break;
+    }
+
+    switch (ev) {
+    case EVENT_OBJECT_LOCATIONCHANGE: {
+        if (h == GetForegroundWindow()) checkFullscreen();
+        // A top-level window going maximized, reported once: a stash leaves
+        // the stash, and on the stage it fills instead (StashService's Fill).
+        if (!m_enabled) { m_zoomed.clear(); break; }
+        if (GetAncestor(h, GA_ROOT) != h) break;
+        if (!IsZoomed(h)) { m_zoomed.erase(h); break; }
+        if (m_zoomed.insert(h).second && m_ev.maximized) m_ev.maximized(h);
+        break;
+    }
+    case EVENT_OBJECT_NAMECHANGE:
+        if (isStash(h) && m_ev.title) {
+            wchar_t t[512];
+            int n = GetWindowTextW(h, t, 512);
+            m_ev.title(h, QString::fromWCharArray(t, n));
+        }
+        break;
+    case EVENT_SYSTEM_FOREGROUND:
+        if (m_ev.foreground) m_ev.foreground(h);
+        checkFullscreen();
+        break;
+    case EVENT_SYSTEM_MOVESIZESTART: dragBegin(h); break;
+    case EVENT_SYSTEM_MOVESIZEEND: dragEnd(h); break;
+    case EVENT_SYSTEM_MINIMIZESTART:
+        if (isStash(h) && m_ev.minimized) m_ev.minimized(h);
+        break;
+    case EVENT_OBJECT_UNCLOAKED:
+    case EVENT_OBJECT_SHOW: {
+        wchar_t cls[32];
+        if (!GetClassNameW(h, cls, 32)) break;
+        if (!wcscmp(cls, L"ControlCenterWindow")) { if (m_ev.flyoutShown) m_ev.flyoutShown(h); }
+        else if (ev == EVENT_OBJECT_SHOW && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd")))
+            { if (m_ev.taskbarShown) m_ev.taskbarShown(); }
+        break;
+    }
+    case EVENT_OBJECT_DESTROY:
+    case EVENT_OBJECT_HIDE:
+        if (ev == EVENT_OBJECT_DESTROY) m_zoomed.erase(h);
+        if (isStash(h)) {
+            if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
+        }
+        break;
+    }
+}
+
+// A foreground window that covers its whole monitor (and isn't maximized,
+// which also overhangs it) is fullscreen. Reported on change only.
+void Hooks::checkFullscreen()
+{
+    HWND fg = GetForegroundWindow();
+    QString mon;
+    RECT wr;
+    if (fg && !IsZoomed(fg) && !IsIconic(fg) && !Windows::isShellWindow(fg) && GetWindowRect(fg, &wr)) {
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi)
+            && wr.left <= mi.rcMonitor.left && wr.top <= mi.rcMonitor.top
+            && wr.right >= mi.rcMonitor.right && wr.bottom >= mi.rcMonitor.bottom)
+            mon = QString::fromWCharArray(mi.szDevice);
+    }
+    if (mon == m_fsMon) return;
+    m_fsMon = mon;
+    if (m_ev.fullscreen) m_ev.fullscreen(mon);
+}
+
+// ── Lookups ────────────────────────────────────────────────────────────
+
+bool Hooks::isStash(HWND h)
+{
+    std::lock_guard<std::mutex> g(m_mx);
+    return m_t.stashes.count(h) > 0;
+}
+
+// The stash under a point: the window there, or the stash owning it (a
+// dialog of a stash counts as the stash). Anything else hides what is under it.
+HWND Hooks::stashAt(POINT p)
+{
+    HWND h = WindowFromPoint(p);
+    return stashAt(h ? GetAncestor(h, GA_ROOT) : nullptr);
+}
+
+HWND Hooks::stashAt(HWND root)
+{
+    for (HWND r = root; r; r = GetWindow(r, GW_OWNER))
+        if (isStash(r)) return r;
+    return nullptr;
+}
+
+const char *Hooks::name(Area a)
+{
+    switch (a) {
+    case Area::Left: return "left";
+    case Area::Right: return "right";
+    case Area::Focus: return "focus";
+    default: return "none";
+    }
+}
+
+Hooks::Area Hooks::zoneAt(int x, int y)
+{
+    std::lock_guard<std::mutex> g(m_mx);
+    for (auto &z : m_t.zones) {
+        if (x >= z.x0 && x < z.x1 && y >= z.y0 && y < z.y1) {
+            if (z.left && x < z.fl) return Area::Left;
+            if (z.right && x > z.fr) return Area::Right;
+            return Area::Focus;
+        }
+    }
+    return Area::None;
+}
+
+bool Hooks::onStage(POINT p)
+{
+    std::lock_guard<std::mutex> g(m_mx);
+    for (auto &z : m_t.zones) {
+        if (p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1) {
+            if ((z.left && p.x < z.fl) || (z.right && p.x > z.fr)) return false;
+            return p.y >= z.uy;
+        }
+    }
+    return false;
+}

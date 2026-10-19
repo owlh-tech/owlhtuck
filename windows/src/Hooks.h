@@ -1,0 +1,155 @@
+#pragma once
+
+#include <QString>
+#include <atomic>
+#include <functional>
+#include <mutex>
+#include <thread>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+#include <windows.h>
+
+// The input half: everything that REPORTS what happened. It never moves a
+// window and never decides what a stash does; StashService does that.
+//
+// One dedicated thread owns the low-level mouse hook, the WinEvent hooks and
+// the hotkeys (all three need a message loop on the thread that installed
+// them). The mouse hook callback stays tiny: Windows silently unhooks a
+// low-level hook that takes too long (LowLevelHooksTimeout). Real work runs
+// from the thread's own timers and posted messages, and every report goes to
+// the Qt thread through the callbacks in Events (queued by Backend).
+//
+// Ported from tuck's hypr/stash.lua: the pointer tracker (a state must hold
+// for 3 samples 50 ms apart before it is reported), the click watch, and the
+// drag tracker with hold to commit (HOLD_MS 450, HOLD_SLOP 12, DISARM 48,
+// TRAVEL 80; pixel constants scaled by the primary's DPI).
+class Hooks
+{
+public:
+    struct Zone { int x0, x1, y0, y1, uy, fl, fr; bool left, right; };
+    struct Tracking {
+        bool enabled = false;
+        bool byCenter = true;          // wide screens judge an arriving window by its centre
+        double scale = 1.0;            // primary DPI / 96
+        std::vector<Zone> zones;
+        std::unordered_set<HWND> stashes;
+    };
+    struct Drop {
+        HWND hwnd; int x, y, moved, cx, cy, maxd, ax, ay, w0, h0; bool armed, resized, maximized0;
+    };
+    struct Events {
+        std::function<void(HWND, const QString &)> pointer;      // hwnd or null; on | stage | edge
+        std::function<void(HWND)> pressed;                        // a stash, or null: a press elsewhere
+        std::function<void()> released;
+        std::function<void(const QString &, int, int, HWND, int, int, bool)> dragHover;
+        std::function<void(HWND)> dragBegin;
+        std::function<void()> dragIdle;
+        std::function<void(const Drop &)> dropped;
+        std::function<void(const QString &)> hotkey;
+        std::function<void(HWND)> swap;                           // Win+Alt+click on a stash
+        std::function<void(HWND, bool)> gone;                     // destroyed, or hidden
+        std::function<void(HWND)> foreground, minimized, maximized;
+        std::function<void(HWND, const QString &)> title;
+        std::function<void()> windows;                            // a top-level window came, went or changed state
+        std::function<void(const QString &)> fullscreen;          // monitor with a fullscreen foreground, or ""
+        std::function<void()> taskbarShown;                       // Explorer showed a taskbar
+        std::function<void(HWND)> flyoutShown;                    // Quick Settings appeared
+        std::function<void(int, int)> anyPress;                   // every left press (closes popovers)
+        std::function<void(const QString &)> log;
+    };
+
+    ~Hooks();
+    void start(Events ev);
+    void stop();
+    void setTracking(const Tracking &t);
+    // What is under the pointer changed without it moving: report afresh.
+    void resetPointer();
+
+private:
+    static LRESULT CALLBACK mouseProc(int code, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK keyProc(int code, WPARAM wp, LPARAM lp);
+    static void CALLBACK winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD);
+
+    void run();
+    void onMessage(MSG &msg);
+    void startTimer(HANDLE t, bool &on, int ms);
+    void stopTimer(HANDLE t, bool &on);
+    bool onDown(POINT p);
+    bool onUp();
+    void onMove();
+    void onPress(POINT p);
+    void onRelease();
+    void onWinEvent(DWORD ev, HWND h);
+    void pointerTick();
+    void dragBegin(HWND h);
+    void dragTick();
+    void dragEnd(HWND h);
+    bool releaseClip(RECT &was);
+    void unclip();
+    std::pair<int, int> dragCentre(POINT p);
+    void checkFullscreen();
+    void syncHotkeys();
+    void rehookMouse();
+
+    // Where a point is among the zones: a gutter, the stage between them
+    // ("focus"), or outside every zone. Unset only starts a drag.
+    enum class Area { Unset, None, Left, Right, Focus };
+    static const char *name(Area a);
+    bool holdTick(POINT p, Area a);
+
+    HWND stashAt(POINT p);
+    HWND stashAt(HWND root);          // root, or the first of its owners that is a stash
+    bool isStash(HWND h);
+    Area zoneAt(int x, int y);
+    bool onStage(POINT p);
+    int px(int v) const { return int(v * m_t.scale + 0.5); }
+    void debug(const QString &s) { if (m_debug && m_ev.log) m_ev.log(s); }
+    bool m_debug = false;
+
+    Events m_ev;
+    std::thread m_thread;
+    std::atomic<DWORD> m_tid{ 0 };
+    std::atomic<bool> m_enabled{ false };
+    std::mutex m_mx;
+    Tracking m_t;                     // guarded by m_mx
+    bool m_hotkeys = false;
+    HHOOK m_mouse = nullptr;
+    HANDLE m_topTimer = nullptr;      // one-shot: put the mouse hook back on top
+
+    // Pointer tracker (hook thread only). What the pointer rests on: a stash
+    // (on), or off every stash the stage or the edge; None is no state yet.
+    enum class Where { None, On, Stage, Edge };
+    struct Rest {
+        HWND h = nullptr;
+        Where where = Where::None;
+        bool operator==(const Rest &) const = default;
+    };
+    HANDLE m_ptTimer = nullptr;
+    bool m_ptOn = false;
+    Rest m_cand, m_sent;
+    int m_n = 0;
+
+    // Click watch.
+    bool m_pStash = false, m_pDown = false;
+    POINT m_downAt{};                 // where the left button last went down
+    bool m_btn = false;               // ... and it is still down (both set in the hook itself)
+    std::atomic<bool> m_swallowUp{ false };
+
+    // Drag tracker.
+    struct {
+        bool active = false, stashed = false, armed = false, sized = false, max0 = false, unclipped = false;
+        HWND h = nullptr;
+        int ticks = 0, lastWrite = -100, lastY = -1;
+        POINT p0{}, prev{};
+        int cx0 = 0, cy0 = 0, ax = 0, ay = 0, w0 = 0, h0 = 0, maxd = 0;
+        POINT hold{};
+        ULONGLONG ht = 0;
+        Area zone = Area::Unset;
+    } D;
+    HANDLE m_dragTimer = nullptr;
+    bool m_dragOn = false;
+
+    std::unordered_set<HWND> m_zoomed;
+    QString m_fsMon;
+};
