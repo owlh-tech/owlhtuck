@@ -19,7 +19,6 @@ Window {
     // transparency effects off).
     property real dpiScale: 1
     property bool micaOn: false
-    property bool _made: false
 
     title: "OwlhTuck settings"
     flags: Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
@@ -50,7 +49,9 @@ Window {
                 x = work.x + Math.round((work.w - width) / 2)
                 y = work.y + bar + Math.round((work.h - bar - height) / 2)
             }
-            if (!_made) { Backend.initSettingsWindow(win); _made = true }
+            // Every time it opens: closing it destroys its native window, and
+            // the new one needs Mica and the title bar's mode again.
+            Backend.initSettingsWindow(win)
             page.refreshApps()
         }
         Backend.presentWindow(win)
