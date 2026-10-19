@@ -11,6 +11,7 @@ Monorepo: en implementation per plattform, en gemensam spec.
 ## Gemensamt
 
 - Inga em-dashes i text.
+- Använd aldrig superpowers-skills (`superpowers:*`), inte ens för brainstorming, specar eller planer.
 - Ändringar i en plattform rör inte de andra. Ändras beteende som specen beskriver: uppdatera
   specen eller plattformens avvikelsefil, inte båda tyst.
 - Kör bygg och test i den plattformsmapp du ändrat i.

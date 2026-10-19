@@ -2,6 +2,7 @@
 
 Alla kommandon körs i `macos/`.
 
+- Använd aldrig superpowers-skills (`superpowers:*`), inte ens för brainstorming, specar eller planer.
 - `StashCore` får inte importera AppKit. All geometri och alla poser är rena funktioner med test.
 - Bara `StashController` anropar `setFrame` på stashade fönster. Övriga delar rapporterar.
 - Inga timers som "vänta och kolla". Behövs en fördröjning saknas ett tillstånd eller en händelse.
