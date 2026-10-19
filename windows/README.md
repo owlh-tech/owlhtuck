@@ -28,18 +28,43 @@ tuck-win (its library only). On its own it builds with `pocketuild.cmd`
 
 `build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
 `vcvars64`, CMake and Ninja from the Build Tools, and `windeployqt` the first
-time. The result is `build\tuck-win.exe`.
+time. The result is `build\tuck-win.exe`. `build.cmd Release test` also runs
+the QML tests in `tests/` (settings, geometry, the settings window), offscreen.
+`tools/make-icons.py` makes the exe's icon and the tray owl from the Mac
+app's icon.
 
 ## Run
 
 `build\tuck-win.exe` starts one instance (a second start hands its arguments
-to the first). It lives in the tray: **Stash mode** (on/off), **Restore all**,
-**Open settings file**, **Quit**. Quit keeps stashes where they are; the next
-start picks them up again.
+to the first). It lives in the tray as the owl: **Settings** (also a double
+click on the owl), **Stash mode** (on/off), **Restore all**, **Open settings
+file**, **Quit**. Quit keeps stashes where they are; the next start picks them
+up again.
+
+### Settings
+
+The settings window looks like Windows 11's Settings app (Mica behind it,
+settings cards) and holds what `settings.json` does, grouped as on the Mac
+version: stash mode and Restore all; the gutters (sides, width on large and
+small screens, the cap on large screens); stashes (default size, minimum
+height, remembered sizes); behaviour (start at sign-in, keep a stash out after
+a click, Win+Alt+H / L taking the app's windows, animation time); the rail;
+and apps that are never stashed (Add app lists the apps with a window open).
+Changes apply at once, and edits to `settings.json` show in the window while
+it is open. Reset to defaults resets the gutters, stashes and behaviour, not
+stash mode, the rail, the app list or remembered sizes. Start at sign-in is
+the `OwlhTuck` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+
+### Light and dark
+
+Everything tuck-win draws follows Windows. The rail, its panels, the
+hairline, the spines, the tray owl and Pocket follow the Windows mode (as the
+taskbar and Start do); the settings window follows the app mode (as Settings
+does). A change applies at once.
 
 | Keys | |
 | --- | --- |
-| Win+Alt+H / L | stash the focused window left / right |
+| Win+Alt+H / L | stash the focused window left / right (with `stashAppWindows`, its app's other windows on the stage go too) |
 | Win+Alt+Return | unstash the focused window (it fills the stage) |
 | Win+Alt+Space | stash every other window on the stage |
 | Win+Alt+U | restore all |
@@ -64,9 +89,10 @@ click, Win+Up) fills it; maximizing it again puts it back to its size
 before. Switching the mode on turns maximized windows into fills, and
 switching it off turns fills back into maximized windows.
 
-The first size an app gets in the stash is its size from then on, for all of
-its windows; resizing a stash by its edge (or an app insisting on its own
-minimum) updates it. `forgetSizes` clears them.
+A new app's stash is `defaultWidth` by `defaultHeight` of the usable area
+(30 by 40 %, as on the Mac). Resizing a stash by its edge by more than 8 px
+(or an app insisting on its own minimum) makes that its app's size from then
+on, for all of its windows. `forgetSizes` clears them.
 
 ### The rail
 
@@ -106,7 +132,7 @@ acrylic with them on. `rail: false` in the settings turns it off;
 With `startButton: "pocket"`, tuck-win runs [Pocket](pocket) in its own
 process and the rail's Start button opens and closes it. Pocket keeps its
 own settings (`%APPDATA%\pocket\settings.json`, its hotkey among them) and
-follows tuck-win's `motion`. It is made only while the setting is
+moves instantly when tuck-win's `motionMs` is 0. It is made only while the setting is
 `"pocket"`, so its hotkey is taken only then, and it goes again (hotkey and
 all) when the setting changes. If a standalone `pocket.exe` is already
 running, tuck-win makes none and the button opens that one instead; two
@@ -120,18 +146,24 @@ focused), and **Stash left / right** stash it.
 `others`, `swap` (all take an optional window handle in hex, otherwise the
 focused window), `restoreAll`, `rescue` (restore everything in the saved
 records, even with the mode off), `toggle`, `enable 0|1`,
-`set <key> <value>`, `forgetSizes`, `status` (writes `status.json`).
+`set <key> <value>`, `forgetSizes`, `settings` (opens the settings window),
+`status` (writes `status.json`).
 
 ### State
 
 `%LOCALAPPDATA%\tuck-win\`:
 
 - `settings.json`: `enabled`, `sides` (both | left | right), `ratio`
-  (0.10 to 0.30 of the usable width per side, wide screens), `stageMargin`
-  (compact screens), `minHeight`, `clickHold`, `motion`, `rail`,
-  `startButton` (palette | start | pocket), `hideTaskbar`,
-  `exclude` (process names as regular expressions), `sizes` (remembered
-  sizes). Edits are picked up while it runs.
+  (0.10 to 0.30 of the usable width per side, wide screens), `gutterMax`
+  (160 to 800 px, wide screens), `stageMargin` (compact screens),
+  `defaultWidth` (0.15 to 0.50) and `defaultHeight` (0.20 to 0.90),
+  `minHeight`, `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
+  windows jump), `rail`, `startButton` (palette | start | pocket),
+  `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
+  own shell is always left alone on top of these), `sizeShares` (remembered
+  sizes, as shares of the usable area). Edits are picked up while it runs.
+  A file from before (`motion`, `gutterTint`, `sizes` in gutter units) is
+  converted on the first start.
 - `stash-records.json`: the stashes, keyed by window handle. Handles survive
   an app restart, not a reboot; a record only comes back for the same program.
 - `tuck-win.log`: warnings. Start with `TUCK_DEBUG=1` to also log pointer,
@@ -152,8 +184,13 @@ mouse hook, WinEvents and hotkeys on their own thread: pointer dwell, click
 watch, drag tracker with hold to commit), `Windows` enumerates and moves,
 `AppBar` reserves the gutters, `Motion` animates, `Store` writes state files,
 `Backend` is the one object QML sees, `PocketHosting` makes and drops
-Pocket behind the Start button. `qml/` is the other half, ported from tuck:
-`StashGeometry.js` (copied), `StashModel.qml` (the pose machine,
+Pocket behind the Start button, and `Autostart` and `Mica` serve the settings
+window. `qml/` is the other half, ported from tuck:
+`StashGeometry.js` (copied), `Settings.js` (the settings: ranges, defaults,
+reading older files), `StashModel.qml` (the pose machine,
 unchanged), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
-hairline and spines).
+hairline and spines), the rail and its panels, and the settings window
+(`SettingsWindow`, `SettingsPage` and its `Fluent*` controls). Colours come
+from `Palette.qml` through `Theme`: one palette for the shell (Windows mode),
+one for the settings window (app mode).
