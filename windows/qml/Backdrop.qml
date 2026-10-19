@@ -8,7 +8,6 @@ import QtQuick.Window
 //   · the hairline around the stage, on the primary: its sides step inward
 //     by the gutter widths, and it brightens for a moment when a drag
 //     crosses into or out of a gutter (tuck's bar/Hairline.qml)
-//   · the optional gutter tint
 //   · the spines on compact screens: a deeply tucked window shows only a
 //     strip at the screen edge, and its spine is the app's name and title
 //     running down just past that strip (tuck's bar/StashSpines.qml)
@@ -45,23 +44,6 @@ Window {
     readonly property var hair: zone ? service.hairline(zone) : null
     readonly property int stageTop: hair ? hair.y - oy : 0
     readonly property int stageBottom: hair ? hair.y + hair.h - oy : 0
-
-    Repeater {
-        model: [ { left: true }, { left: false } ]
-        delegate: Rectangle {
-            required property var modelData
-            readonly property int g: modelData.left ? win.service.hairLeft : win.service.hairRight
-            visible: opacity > 0
-            opacity: win.primary && win.service.gutterTint && g > 0 ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
-            y: win.stageTop
-            height: win.stageBottom - win.stageTop
-            width: Math.max(0, g - win.service.inset)
-            x: !win.zone ? 0 : modelData.left ? win.zone.fl - g - win.ox : win.zone.fr + win.service.inset - win.ox
-            radius: win.px(Theme.radiusHairline)
-            color: Theme.gutterTint
-        }
-    }
 
     Rectangle {
         visible: win.primary && win.zone !== null

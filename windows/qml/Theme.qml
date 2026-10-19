@@ -8,7 +8,6 @@ QtObject {
     // Lines and fills (the top rail's dark glass palette).
     readonly property color border:        Qt.rgba(1, 1, 1, 0.16)
     readonly property color borderStrong:  Qt.rgba(1, 1, 1, 0.42)
-    readonly property color gutterTint:    Qt.rgba(1, 1, 1, 0.035)
     readonly property color plate:         Qt.rgba(0.11, 0.11, 0.12, 0.72 * 0.85)
     readonly property color textPrimary:   Qt.rgba(1, 1, 1, 0.92)
     readonly property color textTertiary:  Qt.rgba(1, 1, 1, 0.52)

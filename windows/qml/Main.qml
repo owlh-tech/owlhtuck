@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// tuck-win's root: the service, one backdrop per monitor (hairline, gutter
-// tint, spines), and the rail with its calendar, status panel and tray.
+// tuck-win's root: the service, one backdrop per monitor (hairline and
+// spines), and the rail with its calendar, status panel and tray.
 QtObject {
     id: app
 
