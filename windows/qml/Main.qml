@@ -1,12 +1,23 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 
-// tuck-win's root: the service, one backdrop per monitor (hairline, gutter
-// tint, spines), and the rail with its calendar, status panel and tray.
+// tuck-win's root: the service, one backdrop per monitor (hairline and
+// spines), and the rail with its calendar, status panel and tray.
 QtObject {
     id: app
 
     property StashService stash: StashService {}
+
+    // The palettes' modes and accents: the shell follows Windows mode (as
+    // the taskbar does), the settings window App mode (as Settings does).
+    property list<Binding> _palettes: [
+        Binding { target: Theme.shell; property: "light"; value: Sys.lightSystem },
+        Binding { target: Theme.app; property: "light"; value: Sys.lightApps },
+        Binding { target: Theme.shell; property: "accentDarkMode"; value: Sys.accentDarkMode },
+        Binding { target: Theme.shell; property: "accentLightMode"; value: Sys.accentLightMode },
+        Binding { target: Theme.app; property: "accentDarkMode"; value: Sys.accentDarkMode },
+        Binding { target: Theme.app; property: "accentLightMode"; value: Sys.accentLightMode }
+    ]
 
     property Instantiator _backdrops: Instantiator {
         model: Backend.monitors

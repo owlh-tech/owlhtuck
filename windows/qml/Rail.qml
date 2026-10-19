@@ -59,11 +59,11 @@ Window {
 
     // Not quite clear, so the whole strip takes the pointer (a layered
     // window lets clicks through where it is fully transparent). Solid when
-    // the surface is, for crisp text (Theme.winSolid).
+    // the surface is, for crisp text (Theme.shell.winSolid).
     Rectangle {
         anchors.fill: parent
         radius: Sys.transparency ? 0 : win.px(Theme.radiusSurface)
-        color: Sys.transparency ? "#01000000" : Theme.winSolid
+        color: Sys.transparency ? "#01000000" : Theme.shell.winSolid
     }
 
     // ── Left: Start ────────────────────────────────────────────────
@@ -81,7 +81,7 @@ Window {
                 Rectangle {
                     width: win.px(7); height: win.px(7)
                     radius: win.px(1)
-                    color: Qt.lighter(Sys.accent, 1.35)
+                    color: Theme.shell.accent
                 }
             }
         }
@@ -178,7 +178,7 @@ Window {
                     font.family: Theme.fontDisplay
                     font.pixelSize: win.px(14)
                     font.weight: Font.DemiBold
-                    color: Theme.winTextSecond
+                    color: Theme.shell.winTextSecond
                 }
                 // Windows 11's running mark: a short grey dash, a longer
                 // accent one under the window in front.
@@ -186,7 +186,7 @@ Window {
                     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: win.px(1) }
                     height: win.px(3); radius: height / 2
                     width: task.active ? win.px(16) : win.px(6)
-                    color: task.active ? Qt.lighter(Sys.accent, 1.35) : Theme.winTextThird
+                    color: task.active ? Theme.shell.accent : Theme.shell.winTextThird
                     Behavior on width { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
                 }
             }
@@ -229,7 +229,7 @@ Window {
                         font.family: Theme.fontSans
                         font.pixelSize: win.px(12)
                         font.features: { "tnum": 1 }
-                        color: Theme.winTextSecond
+                        color: Theme.shell.winTextSecond
                         Timer { id: volumeFlash; interval: 1200 }
                     }
                 }
@@ -243,7 +243,7 @@ Window {
                         font.family: Theme.fontSans
                         font.pixelSize: win.px(12)
                         font.features: { "tnum": 1 }
-                        color: Theme.winTextSecond
+                        color: Theme.shell.winTextSecond
                     }
                 }
             }
@@ -260,7 +260,7 @@ Window {
                 text: ""
                 font.family: Theme.fontIcons
                 font.pixelSize: win.px(12)
-                color: Theme.winText
+                color: Theme.shell.winText
                 rotation: win.trayOpen ? 180 : 0
                 Behavior on rotation { NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
             }
@@ -279,7 +279,7 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(12)
-                    color: Theme.winTextSecond
+                    color: Theme.shell.winTextSecond
                 }
                 Text {
                     id: timeText
@@ -288,7 +288,7 @@ Window {
                     font.pixelSize: win.px(12)
                     font.weight: Font.DemiBold
                     font.features: { "tnum": 1 }
-                    color: Theme.winText
+                    color: Theme.shell.winText
                 }
             }
             Timer {
@@ -325,7 +325,7 @@ Window {
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         font.family: Theme.fontIcons
         font.pixelSize: win.px(16)
-        color: Theme.winText
+        color: Theme.shell.winText
     }
 
     // A Fluent "subtle" button: no fill at rest, a faint one on hover, a
@@ -340,7 +340,7 @@ Window {
         Rectangle {
             anchors.fill: parent
             radius: win.px(Theme.radiusControl)
-            color: area.pressed ? Theme.winPressed : area.containsMouse ? Theme.winHover : "transparent"
+            color: area.pressed ? Theme.shell.winPressed : area.containsMouse ? Theme.shell.winHover : "transparent"
             Behavior on color { ColorAnimation { duration: Theme.durFast } }
         }
         MouseArea {

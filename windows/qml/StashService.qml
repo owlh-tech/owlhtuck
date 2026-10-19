@@ -32,7 +32,6 @@ QtObject {
     property bool   enabled:     false
     property string sides:       "both"       // both | left | right
     property real   ratio:       0.16         // gutter width per side, of usable width
-    property bool   gutterTint:  false
     // exe -> { rw, rh }: the size you gave that app in the stash, as
     // multiples of the gutter unit so it scales with the stash width.
     property var    sizeMemory:  ({})
@@ -67,7 +66,6 @@ QtObject {
         ratio:       [0.10, 0.30],
         minHeight:   [80, 240],
         stageMargin: [50, 150],
-        gutterTint:  "bool",
         clickHold:   "bool",
         motion:      "bool",
         hideTaskbar: "bool",

@@ -128,8 +128,8 @@ records, even with the mode off), `toggle`, `enable 0|1`,
 
 - `settings.json`: `enabled`, `sides` (both | left | right), `ratio`
   (0.10 to 0.30 of the usable width per side, wide screens), `stageMargin`
-  (compact screens), `minHeight`, `clickHold`, `motion`, `gutterTint`,
-  `rail`, `startButton` (palette | start | pocket), `hideTaskbar`,
+  (compact screens), `minHeight`, `clickHold`, `motion`, `rail`,
+  `startButton` (palette | start | pocket), `hideTaskbar`,
   `exclude` (process names as regular expressions), `sizes` (remembered
   sizes). Edits are picked up while it runs.
 - `stash-records.json`: the stashes, keyed by window handle. Handles survive
@@ -156,4 +156,4 @@ Pocket behind the Start button. `qml/` is the other half, ported from tuck:
 `StashGeometry.js` (copied), `StashModel.qml` (the pose machine,
 unchanged), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
-hairline, gutter tint and spines).
+hairline and spines).

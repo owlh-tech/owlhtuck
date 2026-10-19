@@ -12,8 +12,9 @@ class QWindow;
 // window just beneath it in the z-order, with Windows 11's rounded corners
 // and shadow. With transparency effects on, the backdrop is acrylic; with
 // them off it is the solid colour Windows itself falls back to, so the
-// surface looks native either way. It follows the content window: its geometry, its visibility,
-// and its place in the z-order (always directly behind it).
+// surface looks native either way. Both follow Windows mode (light or dark).
+// It follows the content window: its geometry, its visibility, and its
+// place in the z-order (always directly behind it).
 class Surface : public QObject, public QAbstractNativeEventFilter
 {
 public:
@@ -23,6 +24,7 @@ public:
     // Transparency effects or colours changed: every surface repaints.
     static void refreshAll();
     static bool transparencyOn();
+    static bool lightOn();   // Windows mode is light
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 
@@ -35,5 +37,6 @@ private:
     HWND m_c = nullptr;
     HWND m_h = nullptr;
     bool m_acrylic = false;
+    bool m_light = false;
     static QList<Surface *> s_all;
 };

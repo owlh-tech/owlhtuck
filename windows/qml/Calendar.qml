@@ -30,7 +30,6 @@ Window {
         for (var i = 0; i < ms.length; i++) if (ms[i].primary) return ms[i].work
         return null
     }
-    readonly property color accentLight: Qt.lighter(Sys.accent, 1.35)
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
@@ -80,11 +79,11 @@ Window {
     }
 
     // Takes the pointer everywhere, and is solid when the surface is, for
-    // crisp text (Theme.winSolid).
+    // crisp text (Theme.shell.winSolid).
     Rectangle {
         anchors.fill: parent
         radius: Sys.transparency ? 0 : win.px(Theme.radiusSurface)
-        color: Sys.transparency ? "#01000000" : Theme.winSolid
+        color: Sys.transparency ? "#01000000" : Theme.shell.winSolid
     }
 
     Column {
@@ -98,10 +97,10 @@ Window {
             font.family: Theme.fontDisplay
             font.pixelSize: win.px(15)
             font.weight: Font.DemiBold
-            color: Theme.winText
+            color: Theme.shell.winText
         }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.winDivider }
+        Rectangle { width: parent.width; height: 1; color: Theme.shell.winDivider }
 
         Item {
             width: parent.width
@@ -112,7 +111,7 @@ Window {
                 font.family: Theme.fontSans
                 font.pixelSize: win.px(14)
                 font.weight: Font.DemiBold
-                color: Theme.winText
+                color: Theme.shell.winText
             }
             Row {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -140,7 +139,7 @@ Window {
                         text: modelData
                         font.family: Theme.fontSans
                         font.pixelSize: win.px(11)
-                        color: Theme.winTextThird
+                        color: Theme.shell.winTextThird
                     }
                 }
             }
@@ -149,7 +148,7 @@ Window {
             Item {
                 id: wkRule
                 width: 1; height: grid.height
-                Rectangle { y: win.px(28); width: 1; height: parent.height - y; color: Theme.winDivider }
+                Rectangle { y: win.px(28); width: 1; height: parent.height - y; color: Theme.shell.winDivider }
             }
 
             Grid {
@@ -168,7 +167,7 @@ Window {
                         text: win.days[index].toLocaleDateString(Qt.locale(), "ddd").slice(0, 2)
                         font.family: Theme.fontSans
                         font.pixelSize: win.px(12)
-                        color: Theme.winTextSecond
+                        color: Theme.shell.winTextSecond
                     }
                 }
                 Repeater {
@@ -182,7 +181,7 @@ Window {
                             anchors.centerIn: parent
                             width: win.px(34); height: width
                             radius: width / 2
-                            color: isToday ? win.accentLight : "transparent"
+                            color: isToday ? Theme.shell.accent : "transparent"
                         }
                         Text {
                             anchors.centerIn: parent
@@ -190,7 +189,7 @@ Window {
                             font.family: Theme.fontSans
                             font.pixelSize: win.px(13)
                             font.weight: isToday ? Font.DemiBold : Font.Normal
-                            color: isToday ? "#000000" : inMonth ? Theme.winText : Theme.winTextThird
+                            color: isToday ? Theme.shell.textOnAccent : inMonth ? Theme.shell.winText : Theme.shell.winTextThird
                         }
                     }
                 }
@@ -206,14 +205,14 @@ Window {
         Rectangle {
             anchors.fill: parent
             radius: win.px(Theme.radiusControl)
-            color: ma.pressed ? Theme.winPressed : ma.containsMouse ? Theme.winHover : "transparent"
+            color: ma.pressed ? Theme.shell.winPressed : ma.containsMouse ? Theme.shell.winHover : "transparent"
         }
         Text {
             anchors.centerIn: parent
             text: arrow.glyph
             font.family: Theme.fontIcons
             font.pixelSize: win.px(12)
-            color: Theme.winTextSecond
+            color: Theme.shell.winTextSecond
         }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: arrow.clicked() }
     }

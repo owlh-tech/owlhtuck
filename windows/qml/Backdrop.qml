@@ -8,7 +8,6 @@ import QtQuick.Window
 //   · the hairline around the stage, on the primary: its sides step inward
 //     by the gutter widths, and it brightens for a moment when a drag
 //     crosses into or out of a gutter (tuck's bar/Hairline.qml)
-//   · the optional gutter tint
 //   · the spines on compact screens: a deeply tucked window shows only a
 //     strip at the screen edge, and its spine is the app's name and title
 //     running down just past that strip (tuck's bar/StashSpines.qml)
@@ -46,23 +45,6 @@ Window {
     readonly property int stageTop: hair ? hair.y - oy : 0
     readonly property int stageBottom: hair ? hair.y + hair.h - oy : 0
 
-    Repeater {
-        model: [ { left: true }, { left: false } ]
-        delegate: Rectangle {
-            required property var modelData
-            readonly property int g: modelData.left ? win.service.hairLeft : win.service.hairRight
-            visible: opacity > 0
-            opacity: win.primary && win.service.gutterTint && g > 0 ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
-            y: win.stageTop
-            height: win.stageBottom - win.stageTop
-            width: Math.max(0, g - win.service.inset)
-            x: !win.zone ? 0 : modelData.left ? win.zone.fl - g - win.ox : win.zone.fr + win.service.inset - win.ox
-            radius: win.px(Theme.radiusHairline)
-            color: Theme.gutterTint
-        }
-    }
-
     Rectangle {
         visible: win.primary && win.zone !== null
         x: win.zone ? win.zone.fl - win.ox : 0
@@ -72,7 +54,7 @@ Window {
         Behavior on x     { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
         Behavior on width { NumberAnimation { duration: Theme.durLong; easing.type: Easing.InOutCubic } }
         color: "transparent"
-        border.color: win.flash ? Theme.borderStrong : Theme.border
+        border.color: win.flash ? Theme.shell.borderStrong : Theme.shell.border
         Behavior on border.color { ColorAnimation { duration: win.flash ? Theme.durFast : Theme.durSlow } }
         border.width: 1
         radius: win.px(Theme.radiusHairline)
@@ -164,7 +146,7 @@ Window {
             width: parent.width
             height: Math.min(parent.height, sp.textLen)
             radius: width / 2
-            color: Theme.plate
+            color: Theme.shell.plate
         }
 
         Item {
@@ -186,7 +168,7 @@ Window {
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(Theme.sizeCaption)
                     font.weight: Theme.weightMedium
-                    color: Theme.textPrimary
+                    color: Theme.shell.textPrimary
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd))
                 }
@@ -197,7 +179,7 @@ Window {
                     text: sp.title
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(Theme.sizeCaption)
-                    color: Theme.textTertiary
+                    color: Theme.shell.textTertiary
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd - nameText.width - row.spacing))
                 }
