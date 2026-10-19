@@ -95,6 +95,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
                        { "maximized0", o.maximized0 } };
         post([=] { emit dropped(m); });
     };
+    ev.shaken = [=](HWND h) { post([=] { emit shaken(H(h)); }); };
     ev.hotkey = [=](const QString &n) { post([=] { emit hotkey(n); }); };
     ev.swap = [=](HWND h) { post([=] { emit swap(H(h)); }); };
     ev.gone = [=](HWND h, bool destroyed) { post([=] { emit windowGone(H(h), destroyed); }); };
@@ -187,6 +188,7 @@ void Backend::setTracking(const QVariantMap &t)
     Hooks::Tracking k;
     k.enabled = t.value("enabled").toBool();
     k.byCenter = t.value("byCenter", true).toBool();
+    k.shake = t.value("shake", true).toBool();
     k.scale = t.value("scale", 1.0).toDouble();
     for (const QVariant &v : t.value("zones").toList()) {
         QVariantMap z = v.toMap();

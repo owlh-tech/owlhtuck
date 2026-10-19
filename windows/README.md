@@ -88,6 +88,12 @@ hairline flashes when it arms. A window taken out of the stash fills the
 stage; restore all and switching the mode off put windows back where they
 were.
 
+Shake a window from the stage side to side while dragging it (by its title
+bar, or anywhere with AltSnap) to stash every other window, as Win+Alt+Space
+does: each goes to the gutter nearest its centre; one in the middle goes
+where fewer are stashed, and to the left when that is even. Setting `shake`
+turns it off.
+
 Filling is not maximizing: Windows 11 squares a maximized window's corners,
 so while the mode is on a window that fills the stage is a normal window
 sized to just inside the hairline (a few pixels clear of it), and keeps its

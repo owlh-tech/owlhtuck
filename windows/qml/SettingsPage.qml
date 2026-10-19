@@ -273,6 +273,17 @@ Item {
                     onToggled: (on) => page.service.setValue("stashAppWindows", on)
                 }
             }
+            SettingsCard {
+                width: parent.width
+                glyph: ""
+                title: "Shake a window to stash the others"
+                description: "Grab it by its title bar, or anywhere with AltSnap, and shake it side to side"
+                FluentToggle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.service.shake
+                    onToggled: (on) => page.service.setValue("shake", on)
+                }
+            }
             // Windows' own setting is the switch (Touchpad.h): tuck can't
             // take a swipe Windows also acts on.
             SettingsCard {

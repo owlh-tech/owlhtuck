@@ -17,6 +17,7 @@ var SPEC = {
     minHeight:       [80, 240],        // logical px
     clickHold:       "bool",
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
+    shake:           "bool",           // a window shaken while dragged stashes the others
     motionMs:        [0, 500],         // 0: windows jump
     hideTaskbar:     "bool",
     rail:            "bool",
@@ -27,7 +28,7 @@ var SPEC = {
 var DEFAULTS = {
     sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120,
-    clickHold: false, stashAppWindows: true, motionMs: 500,
+    clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "palette"
 }
 
@@ -35,7 +36,7 @@ var DEFAULTS = {
 // sections, as the Mac's reset covers the same group. Not the mode, the
 // rail's settings, the exclude list or remembered sizes.
 var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight",
-             "clickHold", "stashAppWindows", "motionMs"]
+             "clickHold", "stashAppWindows", "shake", "motionMs"]
 
 // Fractions are kept as given; motionMs goes in steps of 10; other numbers
 // are whole.

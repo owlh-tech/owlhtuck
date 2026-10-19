@@ -127,6 +127,8 @@ signals:
     void dragIdle();
     // { addr, x, y, moved, cx, cy, maxd, ax, ay, w0, h0, armed, resized, maximized0 }
     void dropped(const QVariantMap &d);
+    // A stage window shaken while dragged.
+    void shaken(const QString &hwnd);
     void hotkey(const QString &name);
     void swap(const QString &hwnd);
     // A 3-finger swipe, lifted: "left" or "right", its movement in mm, y down.

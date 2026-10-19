@@ -20,6 +20,7 @@ qt_add_executable(tuck-win WIN32
     src/Hooks.h src/Hooks.cpp
     src/Touchpad.h src/Touchpad.cpp
     src/SwipeRecognizer.h src/SwipeRecognizer.cpp
+    src/ShakeDetector.h src/ShakeDetector.cpp
     src/Windows.h src/Windows.cpp
     src/AppBar.h src/AppBar.cpp
     src/Motion.h src/Motion.cpp
@@ -82,7 +83,10 @@ target_link_libraries(tuck-win PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick pocket
     user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp hid)
 
-# SwipeRecognizer's rules (tests/tst_swipe.cpp); `build.cmd test` runs it.
+# The input rules: SwipeRecognizer (tests/tst_swipe.cpp) and ShakeDetector
+# (tests/tst_shake.cpp); `build.cmd test` runs them.
 find_package(Qt6 REQUIRED COMPONENTS Test)
 qt_add_executable(swipe-tests tests/tst_swipe.cpp src/SwipeRecognizer.h src/SwipeRecognizer.cpp)
 target_link_libraries(swipe-tests PRIVATE Qt6::Core Qt6::Test)
+qt_add_executable(shake-tests tests/tst_shake.cpp src/ShakeDetector.h src/ShakeDetector.cpp)
+target_link_libraries(shake-tests PRIVATE Qt6::Core Qt6::Test)

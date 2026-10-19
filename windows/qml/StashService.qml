@@ -52,6 +52,9 @@ QtObject {
     // Win+Alt+H / L takes the focused window's app along: its other windows
     // on the primary's stage go to the same side.
     property bool   stashAppWindows: true
+    // A window from the stage shaken while dragged (by its title bar, or
+    // anywhere with AltSnap) stashes every other one, as Win+Alt+Space.
+    property bool   shake:       true
     // Windows travel to their places on one long ease-out of this many ms
     // (0: they jump).
     property int    motionMs:    500
@@ -176,6 +179,7 @@ QtObject {
         var relayout = false
         for (var k in ch) if (_relayoutKeys.indexOf(k) >= 0) relayout = true
         if (ch.clickHold === false) released()
+        if (ch.shake !== undefined) _pushTracking()
         if (ch.hideTaskbar !== undefined) Backend.suppressTaskbar(ch.hideTaskbar)
         if (ch.rail !== undefined || ch.railPosition !== undefined) { _applyTopBar(); relayout = true }
         if (relayout) _relayoutSoon()
@@ -298,6 +302,13 @@ QtObject {
     }
     function stashOthersOfActive(hwnd) {
         return _onActive(function(st, a) { _stashOthers(st, a) }, hwnd)
+    }
+    // A window from the stage shaken while dragged (Hooks' drag tracker): the
+    // others go, as with Win+Alt+Space.
+    function shaken(hwnd) {
+        if (!enabled || !shake) return "off"
+        _query(function(st) { if (st.byAddr[hwnd] && !records[hwnd]) _stashOthers(st, hwnd) })
+        return "ok"
     }
     // The focused stash trades places with the stage; failing that, the
     // stash under the pointer.
@@ -618,7 +629,7 @@ QtObject {
             zs.push({ x0: z.mx, x1: z.mx + z.mw, y0: z.my, y1: z.my + z.mh, uy: z.uy,
                       fl: z.fl, fr: z.fr, left: leftOn, right: rightOn })
         }
-        Backend.setTracking({ enabled: enabled, byCenter: !compact, scale: s, zones: zs,
+        Backend.setTracking({ enabled: enabled, byCenter: !compact, shake: shake, scale: s, zones: zs,
                               stashes: enabled ? Object.keys(records) : [] })
     }
     property Connections _recordsWatch: Connections {
@@ -761,8 +772,10 @@ QtObject {
         _stashAt(st, a, side, cx, cy, mon)
     }
 
-    // Every other window on the stage of that monitor goes to the side
-    // nearest its centre, at its own height.
+    // Every other window on the stage of that monitor goes to the gutter
+    // nearest its centre, at its own height. A window as near one as the
+    // other (within `_tieSlop`, so a filled one is) goes where fewer are
+    // stashed, counting as they go, and to the left when that is even too.
     function _stashOthers(st, keep) {
         var held = st.byAddr[keep]
         if (!held) return
@@ -773,12 +786,19 @@ QtObject {
                 && !records[c.addr] && _eligible(c) && _onStage(c, z)
         })
         list.sort(function(p, q) { return (p.at[1] - q.at[1]) || (p.at[0] - q.at[0]) })
+        var n = { left: 0, right: 0 }
+        for (var k in records) if (records[k].monitor === mon) n[records[k].side]++
+        var mid = (z.fl + z.fr) / 2
         for (var i = 0; i < list.length; i++) {
-            var c = list[i]
-            var side = leftOn && rightOn ? (c.at[0] + c.size[0] / 2 < z.mx + z.mw / 2 ? "left" : "right") : (leftOn ? "left" : "right")
+            var c = list[i], off = c.at[0] + c.size[0] / 2 - mid
+            var side = !(leftOn && rightOn) ? (leftOn ? "left" : "right")
+                     : off < -px(_tieSlop) ? "left" : off > px(_tieSlop) ? "right"
+                     : n.right < n.left ? "right" : "left"
+            n[side]++
             _stashScattered(st, c.addr, side, c.at[1] + c.size[1] / 2)
         }
     }
+    readonly property int _tieSlop: 16   // logical px
 
     // drop: { x, y } when it was dragged out: it lands on the stage of the
     // monitor it was dropped on. `fill`: one window taken out (hotkey, drag,
@@ -1143,6 +1163,7 @@ QtObject {
         function onDragHover(zone, x, y, h, cx, cy, armed) { root._onHover(zone, x, y, h, cx, cy, armed) }
         function onDragIdle() { root._onIdle() }
         function onDropped(d) { root.dropped(d) }
+        function onShaken(h) { root.shaken(h) }
         function onHotkey(n) { root.command(n, []) }
         function onCommand(n, args) { root.command(n, args) }
         function onStageWindow(h) { root.stage(h) }

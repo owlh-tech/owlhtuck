@@ -372,6 +372,7 @@ void Hooks::dragBegin(HWND h)
         D.sized = p.x < r.left + band || p.x >= r.right - band || p.y >= r.bottom - band || p.y < r.top + px(3);
     }
     D.ht = GetTickCount64();
+    m_shake.begin(p.x, p.y);
     if (!D.sized) unclip();
     debug(QStringLiteral("drag begin %1 stashed=%2 sized=%3 hit=%4").arg(Windows::hex(h)).arg(D.stashed).arg(D.sized).arg(LONG(hit)));
     stopTimer(m_ptTimer, m_ptOn);
@@ -409,11 +410,16 @@ void Hooks::dragTick()
     if (D.sized) { D.prev = p; return; }
     unclip();
     auto [cx, cy] = dragCentre(p);
-    bool byCenter;
+    bool byCenter, shake;
     {
         std::lock_guard<std::mutex> g(m_mx);
         byCenter = m_t.byCenter && !D.stashed;
+        shake = m_t.shake && !D.stashed;
     }
+    // A window from the stage shaken: the others go to the stash. Title-bar
+    // drags and AltSnap's (it announces its moves as a move loop) alike.
+    if (shake && m_shake.feed(p.x, p.y, (long long)GetTickCount64(), px(ShakeDetector::MinLeg)) && m_ev.shaken)
+        m_ev.shaken(D.h);
     // The cursor in a gutter says that gutter. Otherwise a wide screen goes by
     // the window's centre, so a narrow gutter needn't be hit with the cursor
     // (a wide window can't get its centre over the hairline before the cursor

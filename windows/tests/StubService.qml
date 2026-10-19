@@ -16,6 +16,7 @@ QtObject {
     property int minHeight: 120
     property bool clickHold: false
     property bool stashAppWindows: true
+    property bool shake: true
     property int motionMs: 500
     property bool hideTaskbar: false
     property bool rail: true

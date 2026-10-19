@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ShakeDetector.h"
+
 #include <QString>
 #include <atomic>
 #include <functional>
@@ -31,6 +33,7 @@ public:
     struct Tracking {
         bool enabled = false;
         bool byCenter = true;          // wide screens judge an arriving window by its centre
+        bool shake = true;             // a stage window shaken while dragged stashes the others
         double scale = 1.0;            // primary DPI / 96
         std::vector<Zone> zones;
         std::unordered_set<HWND> stashes;
@@ -46,6 +49,7 @@ public:
         std::function<void(HWND)> dragBegin;
         std::function<void()> dragIdle;
         std::function<void(const Drop &)> dropped;
+        std::function<void(HWND)> shaken;                         // shaken while dragged (ShakeDetector.h)
         std::function<void(const QString &)> hotkey;
         std::function<void(HWND)> swap;                           // Win+Alt+click on a stash
         std::function<void(HWND, bool)> gone;                     // destroyed, or hidden
@@ -149,6 +153,7 @@ private:
     } D;
     HANDLE m_dragTimer = nullptr;
     bool m_dragOn = false;
+    ShakeDetector m_shake;
 
     std::unordered_set<HWND> m_zoomed;
     QString m_fsMon;

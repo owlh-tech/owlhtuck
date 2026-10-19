@@ -55,7 +55,8 @@ TestCase {
                  "Width", "Large screen", "At most (large screen)", "Small screen",
                  "Default size", "Width", "Height", "Minimum height", "Remembered sizes",
                  "Start at sign-in", "Keep a stash out after a click",
-                 "Win+Alt+H / L takes all the app's windows", "Animation time",
+                 "Win+Alt+H / L takes all the app's windows", "Shake a window to stash the others",
+                 "Animation time",
                  "Rail", "Position", "Start button opens", "Hide the taskbar",
                  "Apps left alone", "Steam", "Xbox Game Bar", "^game.*"])
         var head = _cards()[0]
