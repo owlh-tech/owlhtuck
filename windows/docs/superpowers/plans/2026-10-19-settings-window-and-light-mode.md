@@ -218,5 +218,5 @@
 - Modify: `windows/README.md` (settings list with new keys, `gutterTint` and `motion` gone, `sizes` now `sizeShares`; the settings window and how it opens; `settings` command; light mode; Start at sign-in), `docs/WINDOWS.md` (rows: default size replaces the spec's presets, as on Mac; size memory only on a resize or an app's own size; gutter cap 160 to 420 px default; Win+Alt+H/L takes the app's other windows; animation time 0 to 500 ms; start at sign-in; light mode), `windows/pocket/README.md` (light mode)
 
 - [ ] **Step 1:** Write them.
-- [ ] **Step 2:** `rg -n "—" windows docs/WINDOWS.md` returns nothing new.
+- [ ] **Step 2:** `rg -n "\x{2014}" windows docs/WINDOWS.md` returns nothing new.
 - [ ] **Step 3:** Commit `Docs: settings window, light mode and the Mac behaviours on Windows`.
