@@ -30,6 +30,12 @@ var DEFAULTS = {
     hideTaskbar: false, rail: true, startButton: "palette"
 }
 
+// What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour
+// sections, as the Mac's reset covers the same group. Not the mode, the
+// rail's settings, the exclude list or remembered sizes.
+var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight",
+             "clickHold", "stashAppWindows", "motionMs"]
+
 // Fractions are kept as given; motionMs goes in steps of 10; other numbers
 // are whole.
 var FRACTIONS = { ratio: true, defaultWidth: true, defaultHeight: true }

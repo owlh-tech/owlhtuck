@@ -34,17 +34,28 @@ QtObject {
     property string sides:       "both"       // both | left | right
     property real   ratio:       0.16         // gutter width per side, of usable width
     property bool   gutterTint:  false
-    // exe -> { rw, rh }: the size you gave that app in the stash, as
-    // multiples of the gutter unit so it scales with the stash width.
+    // ... at most this on a wide screen (logical px), as on the Mac.
+    property int    gutterMax:   420
+    // exe -> { fw, fh }: the size that app's stash ended up (you resized it,
+    // or the app insisted on its own), as shares of the usable width and
+    // height. Saved as `sizeShares`.
     property var    sizeMemory:  ({})
+    readonly property int rememberedCount: Object.keys(sizeMemory).length
+    // A new app's stash, as shares of the usable width and height.
+    property real   defaultWidth:  0.30
+    property real   defaultHeight: 0.40
     // A click inside a stash keeps it out after the pointer leaves, until you
     // click somewhere else. Off: it is held only while the button is down.
     property bool   clickHold:   false
     property int    minHeight:   120          // logical px (scaled by DPI)
     // Compact screens: how much of each side the stash keeps (logical px).
     property int    stageMargin: 100
-    // Windows travel to their places on one long ease-out (off: they jump).
-    property bool   motion:      true
+    // Win+Alt+H / L takes the focused window's app along: its other windows
+    // on the primary's stage go to the same side.
+    property bool   stashAppWindows: true
+    // Windows travel to their places on one long ease-out of this many ms
+    // (0: they jump).
+    property int    motionMs:    500
     // The taskbar is hidden outright while the mode is on (a top bar such as
     // PowerToys' carries what it held). Off: Windows' own setting stands.
     property bool   hideTaskbar: false
@@ -57,40 +68,17 @@ QtObject {
     // already runs is used instead). Only with "pocket" is Pocket made, so
     // its hotkey is taken only then.
     property string startButton: "palette"
-    // Process names (regular expressions, case-insensitive) never stashed.
-    property var    exclude:     ["searchhost\\.exe", "startmenuexperiencehost\\.exe", "shellexperiencehost\\.exe",
-                                  "textinputhost\\.exe", "lockapp\\.exe"]
-
-    // The plain settings, as `set <key> <value>` and settings.json take
-    // them: a range for numbers, the choices for strings, or "bool".
-    readonly property var _settings: ({
-        sides:       ["both", "left", "right"],
-        ratio:       [0.10, 0.30],
-        minHeight:   [80, 240],
-        stageMargin: [50, 150],
-        gutterTint:  "bool",
-        clickHold:   "bool",
-        motion:      "bool",
-        hideTaskbar: "bool",
-        rail:        "bool",
-        startButton: ["palette", "start", "pocket"]
-    })
-    // A value for `key` from outside, or undefined if it isn't one.
-    function _valid(key, v) {
-        var spec = _settings[key]
-        if (spec === undefined || v === undefined || v === null) return undefined
-        if (spec === "bool") return v === true || v === 1 || v === "1" || v === "true"
-        if (typeof spec[0] === "string") return spec.indexOf(v) >= 0 ? v : undefined
-        v = Number(v)
-        if (isNaN(v)) return undefined
-        v = Math.max(spec[0], Math.min(spec[1], v))
-        return key === "ratio" ? v : Math.round(v)
-    }
+    // Process names (regular expressions, case-insensitive) never stashed,
+    // as the user listed them. Windows' own shell (Settings.BUILTIN_EXCLUDE)
+    // is left alone on top of these.
+    property var    exclude:     []
+    // What each plain setting may hold, and its default: Settings.js.
 
     // ── Constants, in logical px; px() scales by the primary's DPI ──
     property real s: 1                         // primary DPI / 96
     function px(v) { return Math.round(v * s) }
     readonly property int minFocusWidth:   px(900)   // below this, stash one side only
+    readonly property int gutterMin:       px(160)   // a wide screen's gutter is never narrower
     readonly property int clickSlop:       px(6)
     // A primary this wide or narrower (usable) is compact: deep tucks with
     // spines instead of a fifth of the screen per side.
@@ -142,10 +130,14 @@ QtObject {
     onEnabledChanged: { _tray(); _hostPocket() }
     onCountChanged: _tray()
     // Pocket lives while the Start button is its (PocketHosting.h), and
-    // follows the motion switch.
+    // moves while windows do (motionMs above 0).
     onStartButtonChanged: _hostPocket()
-    onMotionChanged: _hostPocket()
-    function _hostPocket() { Backend.hostPocket(startButton === "pocket", motion, enabled) }
+    onMotionMsChanged: if ((motionMs > 0) !== _pocketMotion) _hostPocket()
+    property bool _pocketMotion: true
+    function _hostPocket() {
+        _pocketMotion = motionMs > 0
+        Backend.hostPocket(startButton === "pocket", _pocketMotion, enabled)
+    }
     function _tray() { Backend.setTrayState(enabled, count) }
     function _dbg() {
         if (Backend.debug) console.log("[stash] " + Array.prototype.slice.call(arguments).join(" "))
@@ -159,16 +151,86 @@ QtObject {
         _query(on ? _enable : _disable)
     }
 
+    // A plain setting (Settings.SPEC) from `set`, or the settings window:
+    // checked, stored, saved and applied. False if it was refused or is
+    // what it was already.
     function setValue(key, v) {
-        v = _valid(key, v)
-        if (v === undefined || root[key] === v) return
-        root[key] = v
+        var one = {}
+        one[key] = v
+        return _setValues(one)
+    }
+    // Several at once, with one save and one relayout.
+    function _setValues(values) {
+        var ch = {}, any = false
+        for (var key in values) {
+            var v = Settings.valid(key, values[key])
+            if (v === undefined || root[key] === v) continue
+            root[key] = v
+            ch[key] = v
+            any = true
+        }
+        if (!any) return false
         _save()
-        if (!enabled) return
-        if (key === "ratio" || key === "sides" || key === "minHeight" || key === "stageMargin") _relayoutSoon()
-        else if (key === "clickHold" && !v) released()
-        else if (key === "hideTaskbar") Backend.suppressTaskbar(v)
-        else if (key === "rail") { _applyTopBar(); _relayoutSoon() }
+        if (!enabled) return true
+        var relayout = false
+        for (var k in ch) if (_relayoutKeys.indexOf(k) >= 0) relayout = true
+        if (ch.clickHold === false) released()
+        if (ch.hideTaskbar !== undefined) Backend.suppressTaskbar(ch.hideTaskbar)
+        if (ch.rail !== undefined) { _applyTopBar(); relayout = true }
+        if (relayout) _relayoutSoon()
+        return true
+    }
+    readonly property var _relayoutKeys: ["ratio", "gutterMax", "sides", "minHeight", "stageMargin"]
+
+    // The settings window's two gutter toggles. Both off is refused (false),
+    // as on the Mac, and the toggle springs back.
+    function setSide(side, on) {
+        var l = sides !== "right", r = sides !== "left"
+        if (side === "left") l = !!on
+        else if (side === "right") r = !!on
+        else return false
+        var v = Settings.sidesFor(l, r)
+        if (v === null) return false
+        setValue("sides", v)
+        return true
+    }
+
+    // The Gutters, Stashes and Behaviour settings back to their defaults
+    // (Settings.RESET). The mode, the rail's settings, the exclude list,
+    // remembered sizes and start at sign-in stay as they are.
+    function resetDefaults() {
+        var d = {}
+        for (var i = 0; i < Settings.RESET.length; i++) d[Settings.RESET[i]] = Settings.DEFAULTS[Settings.RESET[i]]
+        _setValues(d)
+        return "ok"
+    }
+
+    // The settings window's "Never stashed" list. Adding an app puts its
+    // stashes back.
+    function addExclude(exe) {
+        if (!exe) return false
+        var e = Settings.excludeFor(exe)
+        if (exclude.some(function(x) { return x.toLowerCase() === e })) return false
+        exclude = exclude.concat([e])
+        _save()
+        if (enabled) _query(function(st) {
+            var out = Object.keys(records).filter(function(k) { return root.excluded(records[k].exe || "") })
+            if (out.length) _unstash(st, out, null)
+        })
+        return true
+    }
+    function removeExclude(entry) {
+        if (exclude.indexOf(entry) < 0) return false
+        exclude = exclude.filter(function(x) { return x !== entry })
+        _save()
+        return true
+    }
+    // What "Add app" offers: [{ exe, name, addr }], one per program with an
+    // eligible window open now, not excluded already, sorted by name.
+    function excludeCandidates() {
+        var raw = Backend.snapshot()
+        return Settings.candidates(raw.clients, function(exe) { return root.excluded(exe) },
+                                   function(c) { return root._appName(c) })
     }
 
     // Out in front because the pointer (or a click) is on it.
@@ -177,10 +239,25 @@ QtObject {
 
     // Keyboard entry points. All act on the foreground window, or on `hwnd`
     // when one is named (`tuck-win.exe left 1a2b3c`).
+    //
+    // Win+Alt+H / L (no `hwnd`) with `stashAppWindows` takes the app along:
+    // once the focused window is in, each of its app's other windows on the
+    // primary's stage follows to the same side, front first, as if stashed
+    // one after the other. A named window moves alone.
     function stashActive(side, hwnd) {
         return _onActive(function(st, a, c, rec) {
             if ((rec && rec.side === side) || !_sideOn(side)) return
             _stashScattered(st, a, side, rec ? rec.rest.y + rec.rest.h / 2 : c.at[1] + c.size[1] / 2)
+            if (hwnd || !stashAppWindows || !records[a] || records[a].side !== side) return
+            var z = zones[primaryId]
+            var along = Geo.appWindows(st.clients, a, function(o) {
+                return o.monitor === primaryId && !o.minimized && !o.cloaked && !records[o.addr]
+                    && _eligible(o) && _onStage(o, z)
+            })
+            for (var i = 0; i < along.length; i++) {
+                var o = st.byAddr[along[i]]
+                _stashScattered(st, o.addr, side, o.at[1] + o.size[1] / 2)
+            }
         }, hwnd)
     }
     function unstashActive(hwnd) {
@@ -247,15 +324,16 @@ QtObject {
         })
         return "ok"
     }
-    function forgetSizes() { sizeMemory = ({}); _save(); return "ok" }
+    function forgetSizes() { sizeMemory = ({}); _legacySizes = null; _save(); return "ok" }
 
-    // An app's size in the stash, per program, as multiples of the gutter
-    // unit so it scales with the stash width.
+    // An app's size in the stash, per program, as shares of its zone's
+    // usable width and height. Only a size the stash ended up with on its
+    // own (see _sync) is kept; the default is never written down.
     function _remember(exe, size, z) {
-        if (!exe || !z || !(z.unit > 0)) return
-        var m = { rw: +(size[0] / z.unit).toFixed(4), rh: +(size[1] / z.unit).toFixed(4) }
+        if (!exe || !z || !(z.uw > 0) || !(z.uh > 0)) return
+        var m = { fw: +(size[0] / z.uw).toFixed(4), fh: +(size[1] / z.uh).toFixed(4) }
         var o = sizeMemory[exe]
-        if (o && Math.abs(o.rw - m.rw) * z.unit <= 2 && Math.abs(o.rh - m.rh) * z.unit <= 2) return
+        if (o && Math.abs(o.fw - m.fw) * z.uw <= 2 && Math.abs(o.fh - m.fh) * z.uh <= 2) return
         var mem = Object.assign({}, sizeMemory)
         mem[exe] = m
         sizeMemory = mem
@@ -365,7 +443,7 @@ QtObject {
             // Lowered at once, a stash on its way back would slide under the
             // stage windows for the whole trip: with motion it waits until
             // the move is over.
-            if (motion) _lowerT.restart()
+            if (motionMs > 0) _lowerT.restart()
             else ops = ops.concat(_lowerOps())
         }
         _send(ops)
@@ -379,14 +457,15 @@ QtObject {
 
     function _send(ops) {
         if (!ops.length) return
-        if (motion) Backend.animate(ops, Theme.stashMs)
+        if (motionMs > 0) Backend.animate(ops, motionMs)
         else Backend.apply(ops)
     }
 
     // Bring the model up to date with a fresh snapshot: windows that are
-    // gone, and sizes. A size we didn't give it (an app that enforces its own
-    // minimum, a resize while we were down) is taken as is, and becomes what
-    // its app gets in the stash from now on.
+    // gone, and sizes. A size we didn't give it is taken as is; if it is more
+    // than a rounding away (an app that enforces its own minimum, a resize
+    // while we were down), it becomes what its app gets in the stash from
+    // now on.
     function _sync(st) {
         for (var f in _fills) if (!st.byAddr[f]) delete _fills[f]
         var gone = []
@@ -396,9 +475,10 @@ QtObject {
             if (c.fullscreen || c.minimized || c.maximized || c.cloaked || (dragging && a === dragAddr)) continue
             var dw = c.size[0] - r.rest.w, dh = c.size[1] - r.rest.h
             if (Math.abs(dw) <= 1 && Math.abs(dh) <= 1) continue
+            var given = [r.rest.w, r.rest.h]
             if (r.side === "right") r.rest.x -= dw      // keeps its outer edge
             r.rest.w = c.size[0]; r.rest.h = c.size[1]
-            if (c.resizable) _remember(c.exe, c.size, zones[r.monitor])
+            if (c.resizable && Geo.sizeChanged(given, c.size)) _remember(c.exe, c.size, zones[r.monitor])
         }
         if (!gone.length) return
         // A window that only hid (an app minimizing to its tray icon) goes
@@ -470,7 +550,8 @@ QtObject {
         var g = edgeGap
         var r = Geo.zonesFor(st.monitors, {
             compactMaxWidth: compactMaxWidth, stageMargin: px(stageMargin),
-            ratio: ratio, sides: sides, minFocusWidth: minFocusWidth, inset: inset,
+            ratio: ratio, gutterMin: gutterMin, gutterMax: px(gutterMax),
+            sides: sides, minFocusWidth: minFocusWidth, inset: inset,
             spinePad: spinePad, spineW: spineW, castGap: castGap, gaps: { t: g, r: g, b: g, l: g }
         })
         if (!r) return
@@ -576,7 +657,7 @@ QtObject {
         return !excluded(c.exe)
     }
     // The rail asks for every window on every change: compiled once per edit.
-    readonly property var _excludeRe: exclude.map(function(x) {
+    readonly property var _excludeRe: Settings.BUILTIN_EXCLUDE.concat(exclude).map(function(x) {
         try { return new RegExp("^(" + x + ")$", "i") } catch (e) { return null }
     }).filter(function(re) { return re !== null })
     function excluded(exe) {
@@ -584,8 +665,8 @@ QtObject {
         return false
     }
 
-    // A window arriving in a gutter: the size you last gave its app there,
-    // else a roomy landscape preset; its centre at cx (kept between the
+    // A window arriving in a gutter: the size its app last ended up with
+    // there, else the default size; its centre at cx (kept between the
     // hairline and the screen edge), its own height at cy. `mon`: the zone it
     // goes to (a drop names it; otherwise the window's own monitor). `pre`:
     // how it was before (a drop knows: where the drag started).
@@ -601,9 +682,7 @@ QtObject {
             delete _fills[a]
         }
         var rec = prev || { addr: a, exe: c.exe, pre: pre || { maximized: !!c.maximized, rect: _rectOf(c) } }
-        var size = _arrivalSize(z, a, c, rec.pre.rect)
-        // The first size an app gets in the stash is its size from then on.
-        if (c.resizable) _remember(c.exe, size, z)
+        var size = _arrivalSize(z, c)
         rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe; rec.unit = z.unit
         rec.rest = { x: Geo.restX(z, compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
                      w: size[0], h: size[1] }
@@ -615,17 +694,14 @@ QtObject {
         _tidySoon(a)
     }
 
-    // The size `a` gets arriving in a gutter of z: its own if it can't be
-    // resized, else what its app last had there, or a preset picked from
-    // `pre` (its rect before).
-    function _arrivalSize(z, a, c, pre) {
+    // The size window `c` gets arriving in a gutter of z: its own if it
+    // can't be resized, else what its app last ended up with there, or the
+    // default size.
+    function _arrivalSize(z, c) {
         if (!c.resizable) return [c.size[0], c.size[1]]
-        return Geo.arrivalSize(z, compact, c.exe, {}, { defaultWidth: Settings.DEFAULTS.defaultWidth,
-                               defaultHeight: Settings.DEFAULTS.defaultHeight, minHeight: px(minHeight) })
+        return Geo.arrivalSize(z, compact, c.exe, sizeMemory,
+                               { defaultWidth: defaultWidth, defaultHeight: defaultHeight, minHeight: px(minHeight) })
     }
-    // A window's rect before it arrives: a fill's is the one it had before
-    // it filled the stage (as _stashAt will take it).
-    function _preRect(a, c) { return _filled(c) ? _fills[a].rect : _rectOf(c) }
 
     // A keyboard arrival lands loosely in the gutter and steps aside only
     // when it would sit almost exactly on another stash.
@@ -635,7 +711,7 @@ QtObject {
         var prev = records[a], mon = prev ? prev.monitor : c.monitor
         var z = zones[mon]
         if (!z) return
-        var w = _arrivalSize(z, a, c, prev ? prev.pre.rect : _preRect(a, c))[0]
+        var w = _arrivalSize(z, c)[0]
         var cx = Geo.scatterCx(z, side, a, w)
         var near = px(48), step = px(72)
         for (var n = 0; n < 8; n++) {
@@ -933,7 +1009,7 @@ QtObject {
         }))
     }
     property Timer _lowerT: Timer {
-        interval: Theme.stashMs
+        interval: Math.max(1, root.motionMs)
         onTriggered: if (root.enabled) Backend.apply(root._lowerOps())
     }
 
@@ -1108,6 +1184,7 @@ QtObject {
         var by = {}
         for (var i = 0; i < raw.clients.length; i++) by[raw.clients[i].addr] = raw.clients[i]
         var st = { clients: raw.clients, byAddr: by, monitors: raw.monitors, active: raw.active }
+        if (_legacySizes && _loaded) _convertLegacy(st)
         if (enabled) {
             // Zones follow the work area, which can move without an event
             // reaching us first (a taskbar resized, an app's AppBar).
@@ -1130,14 +1207,35 @@ QtObject {
         _boot()
     }
 
+    // An older file comes in through Settings.migrate. Its remembered sizes
+    // (gutter units) wait in _legacySizes for a snapshot to convert them
+    // with (_convertLegacy); then the file is written again in today's form.
+    property var  _legacySizes: null
+    property bool _migrated: false
     function _readSettings(d) {
         if (!d) return
-        for (var k in _settings) {
-            var v = _valid(k, d[k])
+        var m = Settings.migrate(d), n = m.settings
+        for (var k in Settings.SPEC) {
+            var v = Settings.valid(k, n[k])
             if (v !== undefined && root[k] !== v) root[k] = v
         }
-        if (Array.isArray(d.exclude)) exclude = d.exclude.filter(function(s) { return typeof s === "string" })
-        if (d.sizes && typeof d.sizes === "object") sizeMemory = d.sizes
+        if (Array.isArray(n.exclude)) exclude = n.exclude
+        if (n.sizeShares !== undefined) sizeMemory = Settings.shares(n.sizeShares)
+        if (m.legacySizes) _legacySizes = m.legacySizes
+        if (m.legacySizes || JSON.stringify(n) !== JSON.stringify(d)) _migrated = true
+    }
+    // The old sizes were multiples of the primary's ratio x usable width
+    // (the gutter before the cap, and the unit on a compact screen alike);
+    // as shares of its usable area they mean the same size. Shares already
+    // remembered win.
+    function _convertLegacy(st) {
+        var p = _primaryOf(st.monitors)
+        if (!p) return
+        var u = Geo.usable(p)
+        var conv = Settings.convertSizes(_legacySizes, Math.round(ratio * u.uw), u.uw, u.uh)
+        _legacySizes = null
+        sizeMemory = Object.assign({}, conv, sizeMemory)
+        _save()
     }
 
     property StateFile _store: StateFile {
@@ -1167,6 +1265,7 @@ QtObject {
     // while we were down), put them back.
     function _boot() {
         _tray()
+        if (_migrated) { _migrated = false; _save() }
         _query(function(st) {
             if (enabled) { _enable(st); return }
             Backend.suppressSnap(false)          // a crash left Snap off
@@ -1179,9 +1278,10 @@ QtObject {
     function _save() {
         if (!_loaded) return
         var d = { enabled: enabled }
-        for (var k in _settings) d[k] = root[k]
+        for (var k in Settings.SPEC) d[k] = root[k]
         d.exclude = exclude
-        d.sizes = sizeMemory
+        d.sizeShares = sizeMemory
+        if (_legacySizes) d.sizes = _legacySizes      // not converted yet: kept as they were
         _store.save(d)
     }
 }

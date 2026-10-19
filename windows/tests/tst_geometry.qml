@@ -58,6 +58,18 @@ TestCase {
         compare(Geo.arrivalSize(narrow, true, "a.exe", {}, defs)[0], 692)
     }
 
+    function test_app_windows() {
+        var clients = [ { addr: "1", exe: "C:\\x\\explorer.exe" }, { addr: "2", exe: "C:\\x\\explorer.exe" },
+                        { addr: "3", exe: "C:\\y\\code.exe" }, { addr: "4", exe: "C:\\x\\explorer.exe" } ]
+        compare(Geo.appWindows(clients, "1", function(c) { return c.addr !== "4" }), ["2"])
+        // Front first, as the snapshot has them; the focused one need not lead.
+        compare(Geo.appWindows(clients, "4", function() { return true }), ["1", "2"])
+        // A focused window that is gone, or has no exe, takes nothing along.
+        compare(Geo.appWindows(clients, "9", function() { return true }), [])
+        compare(Geo.appWindows([ { addr: "1", exe: "" }, { addr: "2", exe: "" } ], "1",
+                               function() { return true }), [])
+    }
+
     function test_size_changed() {
         verify(!Geo.sizeChanged([800, 600], [808, 600]))
         verify(!Geo.sizeChanged([800, 600], [792, 592]))

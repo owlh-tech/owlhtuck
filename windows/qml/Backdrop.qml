@@ -124,7 +124,7 @@ Window {
         readonly property bool onLeft: side === "left"
         readonly property bool formed: { win.service.revision; return !win.service.isPeeking(addr) }
         readonly property var bez: Theme.stashCurve
-        readonly property int dur: Theme.stashMs
+        readonly property int dur: win.service.motionMs
 
         x: (onLeft ? edge + win.service.castGap : edge - win.service.castGap - win.service.spineW) - win.ox
         y: sy - win.oy

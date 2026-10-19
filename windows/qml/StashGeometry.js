@@ -169,6 +169,21 @@ function sizeChanged(given, actual) {
     return Math.abs(actual[0] - given[0]) > 8 || Math.abs(actual[1] - given[1]) > 8
 }
 
+// Win+Alt+H / L with `stashAppWindows`: the other windows of the focused
+// one's app (the same exe) that `isCandidate` lets go along, in the
+// snapshot's order (front first).
+function appWindows(clients, focus, isCandidate) {
+    var exe = ""
+    for (var i = 0; i < clients.length; i++) if (clients[i].addr === focus) exe = clients[i].exe
+    if (!exe) return []
+    var out = []
+    for (var k = 0; k < clients.length; k++) {
+        var c = clients[k]
+        if (c.addr !== focus && c.exe === exe && isCandidate(c)) out.push(c.addr)
+    }
+    return out
+}
+
 // Does a window resting at x reach over the hairline into the focus zone?
 function overStage(z, side, x, w) { return side === "left" ? x + w > z.fl : x < z.fr }
 
