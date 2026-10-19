@@ -23,7 +23,7 @@ python -m aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O C:\Qt
 ```
 
 [Pocket](pocket), a Windows 11 menu, lives in `pocket/` and is built with
-tuck-win (its library only). On its own it builds with `pocketuild.cmd`
+tuck-win (its library only). On its own it builds with `pocket\build.cmd`
 (add `test` to run its tests), which also makes the standalone `pocket.exe`.
 
 `build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
