@@ -38,7 +38,7 @@ Rectangle {
                 font.family: Theme.fontDisplay
                 font.pixelSize: card.px(19)
                 font.weight: Font.DemiBold
-                color: "#000000"
+                color: Theme.onAccent
             }
         }
         Canvas {

@@ -8,6 +8,7 @@
 #include <QRect>
 #include <QTimer>
 #include <QVariantMap>
+#include <optional>
 #include <windows.h>
 
 class Apps;
@@ -20,6 +21,7 @@ namespace Instance { class CommandWindow; }
 class ItemModel;
 class Pins;
 class PreviewHost;
+class QAbstractNativeEventFilter;
 class QQmlEngine;
 class QQuickWindow;
 class RatesFeed;
@@ -49,6 +51,9 @@ class Pocket : public QObject
     Q_PROPERTY(bool open READ isOpen NOTIFY openChanged)
     Q_PROPERTY(qreal scale READ scale NOTIFY placed)
     Q_PROPERTY(QRect area READ area NOTIFY placed)               // the primary work area, physical px
+    // Windows mode (the taskbar's and Start's), and the accent shade Fluent
+    // uses in it: Pocket's colours follow both.
+    Q_PROPERTY(bool light READ light NOTIFY placed)
     Q_PROPERTY(QColor accent READ accent NOTIFY placed)
     Q_PROPERTY(bool transparency READ transparency NOTIFY placed)
     Q_PROPERTY(bool motion READ motion NOTIFY placed)
@@ -97,6 +102,9 @@ public:
     void setHotkey(const QString &spec);
     // A host's own switch for motion, on top of Windows' animation setting.
     void setMotion(bool on);
+    // Draws in this mode rather than Windows' (pocket-bench's
+    // POCKET_BENCH_LIGHT); nullopt follows Windows again.
+    void forceLight(std::optional<bool> light);
 
     Settings *settings() const { return m_settings; }
     static QString settingsDir();   // %APPDATA%\pocket
@@ -131,6 +139,7 @@ public:
     bool isOpen() const { return m_open; }
     qreal scale() const { return m_scale; }
     QRect area() const { return m_area; }
+    bool light() const { return m_light; }
     QColor accent() const { return m_accent; }
     bool transparency() const { return m_transparency; }
     bool motion() const { return m_motion && m_hostMotion; }
@@ -169,6 +178,7 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void setPointerAwake(bool awake);
     void place();
+    void themeChanged();
     void rebuildStart();
     void seedPins();
     void refreshWindows();
@@ -212,6 +222,8 @@ private:
     PreviewHost *m_handler = nullptr;
     QTimer m_statsTimer;
     QTimer m_handlerDelay;          // a preview handler loads only once the selection rests
+    QTimer m_themeDelay;            // one repaint for a burst of theme messages
+    QAbstractNativeEventFilter *m_themeWatch = nullptr;
     QString m_handlerPath;
 
     QString m_query;
@@ -234,6 +246,8 @@ private:
     Item m_confirmItem;
     qreal m_scale = 1.0;
     QRect m_area;
+    bool m_light = false;
+    std::optional<bool> m_forcedLight;
     QColor m_accent;
     bool m_transparency = true;
     bool m_motion = true;

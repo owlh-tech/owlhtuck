@@ -37,17 +37,26 @@ qreal primaryScale()
     return dx / 96.0;
 }
 
-QColor accentColor()
+bool lightOn()
+{
+    DWORD v = 0, size = sizeof(v);   // missing: dark, as Windows itself has it
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &v, &size);
+    return v != 0;
+}
+
+QColor accentColor(bool light)
 {
     // Eight shades, light to dark, as ABGR DWORDs: Light3, Light2, Light1,
     // the accent, Dark1, Dark2, Dark3, and one unused. Dark-theme Fluent
-    // draws its accent text and pills in Light2.
+    // draws its accent text and pills in Light2, light-theme Fluent in Dark1.
     BYTE pal[32];
     DWORD size = sizeof(pal);
+    const int at = light ? 16 : 4;
     if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
-                     L"AccentPalette", RRF_RT_REG_BINARY, nullptr, pal, &size) != ERROR_SUCCESS || size < 8)
-        return QColor(0x60, 0xcd, 0xff);
-    return QColor(pal[4], pal[5], pal[6]);
+                     L"AccentPalette", RRF_RT_REG_BINARY, nullptr, pal, &size) != ERROR_SUCCESS || size < DWORD(at + 4))
+        return light ? QColor(0x00, 0x5f, 0xb8) : QColor(0x60, 0xcd, 0xff);
+    return QColor(pal[at], pal[at + 1], pal[at + 2]);
 }
 
 bool transparencyOn()
