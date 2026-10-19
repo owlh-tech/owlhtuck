@@ -1,9 +1,10 @@
 # tuck-win
 
-Stash Mode from [tuck](../tuck) on Windows 11, as a standalone experiment.
-The plan is `docs/plan.md` (a copy of tuck's `docs/windows-stash.md`, with
-progress ticked). tuck itself is only a reference; nothing here goes back
-into it.
+Stash Mode from tuck on Windows 11, the Windows part of OwlhTuck. The shared
+spec is [../docs/SPEC.md](../docs/SPEC.md); where this differs from it, and
+why, is [../docs/WINDOWS.md](../docs/WINDOWS.md). The original port plan is
+`docs/plan.md` (a copy of tuck's `docs/windows-stash.md`, with progress
+ticked).
 
 The stage is the middle of the primary monitor; two gutters on its sides
 (reserved as AppBars, so maximized windows keep to the stage) hold stashed
@@ -102,7 +103,7 @@ acrylic with them on. `rail: false` in the settings turns it off;
 
 ### Pocket
 
-With `startButton: "pocket"`, tuck-win runs [Pocket](../pocket) in its own
+With `startButton: "pocket"`, tuck-win runs [Pocket](pocket) in its own
 process and the rail's Start button opens and closes it. Pocket keeps its
 own settings (`%APPDATA%\pocket\settings.json`, its hotkey among them) and
 follows tuck-win's `motion`. It is made only while the setting is
