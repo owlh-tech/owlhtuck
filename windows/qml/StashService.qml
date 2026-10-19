@@ -472,12 +472,14 @@ QtObject {
     // tucked goes behind the stage (see _lowerOps). `restack`: put the stash
     // back in its depth order even if no pose changed.
     function _emit(st, ops, changed, restack) {
-        var lower = !!restack
+        var lower = !!restack, back = []
         for (var a in records) {
             var rec = records[a], c = st.byAddr[a]
             var z = c ? zones[rec.monitor] : null
             if (!z || c.cloaked || c.fullscreen || (dragging && a === dragAddr)) continue   // in the hand: not ours
             var p = Geo.place(rec, z, compact)
+            if (changed && changed[a] !== undefined && _isOut(changed[a]) && !_isOut(rec.pose))
+                back.push({ addr: a, from: { x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] }, to: p })
             var op = { hwnd: a }, any = false
             if (c.minimized || c.maximized) { op.show = true; any = true }
             if (any || Math.abs(c.size[0] - p.w) > 1 || Math.abs(c.size[1] - p.h) > 1
@@ -496,11 +498,37 @@ QtObject {
         if (lower) {
             // Lowered at once, a stash on its way back would slide under the
             // stage windows for the whole trip: with motion it waits until
-            // the move is over.
-            if (motionMs > 0) _lowerT.restart()
+            // the move is over, and meanwhile takes its place among the
+            // stashes as it leaves (_inLineOps).
+            if (motionMs > 0) { _lowerT.restart(); ops = _inLineOps(st, back).concat(ops) }
             else ops = ops.concat(_lowerOps())
         }
         _send(ops)
+    }
+    // A stash on its way back from a peek goes behind the stashes in front
+    // of it (the depth order, _frontOrder) as it leaves, not once it has
+    // landed: those whose place its trip crosses come up over it. They hang
+    // in their gutter clear of the stage, so up there they cover nothing on
+    // it, and they go back down with it once the move is over (_lowerT).
+    // back: [{ addr, from, to }], its rect now and where it is going.
+    function _inLineOps(st, back) {
+        if (!back.length) return []
+        var order = _frontOrder(Object.keys(records)), up = {}
+        function crosses(r, s) { return r.x < s.x + s.w && s.x < r.x + r.w && r.y < s.y + s.h && s.y < r.y + r.h }
+        for (var i = 0; i < back.length; i++) {
+            var b = back[i], rec = records[b.addr], z = zones[rec.monitor]
+            up[b.addr] = true
+            for (var j = 0; j < order.length && order[j] !== b.addr; j++) {
+                var k = order[j], o = records[k]
+                if (!st.byAddr[k] || o.side !== rec.side || o.monitor !== rec.monitor || _isOut(o.pose)
+                        || _underFullscreen(k) || (dragging && k === dragAddr)) continue
+                var q = Geo.place(o, z, compact)
+                if (Geo.overStage(z, o.side, q.x, q.w) || !(crosses(q, b.from) || crosses(q, b.to))) continue
+                up[k] = true
+            }
+        }
+        // Each to the top in turn, back first, so the front one ends on top.
+        return order.filter(function(k) { return up[k] }).reverse().map(function(k) { return { hwnd: k, z: "top" } })
     }
     function _movesAny(ev) {
         for (var a in records) if (_model.transition(a, ev) !== records[a].pose) return true
