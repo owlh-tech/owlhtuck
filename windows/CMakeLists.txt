@@ -30,6 +30,7 @@ qt_add_executable(tuck-win WIN32
     src/Tray.h src/Tray.cpp
     src/PocketHosting.h src/PocketHosting.cpp
     src/tuck-win.manifest
+    src/tuck-win.rc
 )
 
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -50,6 +51,12 @@ qt_add_qml_module(tuck-win
         qml/StatusPanel.qml
         qml/TrayPanel.qml
         qml/StashGeometry.js
+)
+
+# The tray owl, white on transparent; recoloured at run time (Backend.cpp).
+qt_add_resources(tuck-win "assets"
+    PREFIX "/"
+    FILES assets/tray-owl.png
 )
 
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

@@ -1,0 +1,2 @@
+// The exe icon: Explorer, the taskbar, Alt+Tab and window title bars.
+IDI_ICON1 ICON "../assets/owlhtuck.ico"

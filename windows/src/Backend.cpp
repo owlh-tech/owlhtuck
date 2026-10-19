@@ -16,22 +16,29 @@
 
 namespace {
 
-// Tray icon: a stage between two gutter bars, drawn so there is no asset.
-QIcon trayIcon(bool on)
+// Tray icon: the Mac app's owl, white on a dark taskbar and black on a light
+// one, as the shell's own icons are. Off draws it faded.
+QIcon trayIcon(bool on, bool lightTaskbar)
 {
-    QPixmap pm(32, 32);
-    pm.fill(Qt::transparent);
-    QPainter p(&pm);
-    p.setRenderHint(QPainter::Antialiasing);
-    QColor ink = on ? QColor(255, 255, 255) : QColor(255, 255, 255, 140);
-    p.setPen(Qt::NoPen);
-    p.setBrush(ink);
-    p.drawRoundedRect(QRectF(2, 7, 5, 18), 2, 2);
-    p.drawRoundedRect(QRectF(25, 7, 5, 18), 2, 2);
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(ink, 2));
-    p.drawRoundedRect(QRectF(10, 5, 12, 22), 3, 3);
-    return QIcon(pm);
+    QImage owl(QStringLiteral(":/assets/tray-owl.png"));
+    owl = owl.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QPainter p(&owl);
+    p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    p.fillRect(owl.rect(), lightTaskbar ? Qt::black : Qt::white);
+    p.end();
+    // Each size scaled from the 64 px source, so 125 to 200 % stay crisp.
+    QIcon icon;
+    for (int s : { 16, 20, 24, 32, 40, 48, 64 }) {
+        QPixmap pm(s, s);
+        pm.fill(Qt::transparent);
+        QPainter q(&pm);
+        q.setRenderHint(QPainter::SmoothPixmapTransform);
+        q.setOpacity(on ? 1.0 : 140 / 255.0);
+        q.drawImage(QRect(0, 0, s, s), owl.scaled(s, s, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        q.end();
+        icon.addPixmap(pm);
+    }
+    return icon;
 }
 
 } // namespace
@@ -365,14 +372,14 @@ void Backend::setTrayState(bool enabled, int count)
 {
     if (!m_tray) return;
     m_enableAct->setChecked(enabled);
-    m_tray->setIcon(trayIcon(enabled));
-    m_tray->setToolTip(enabled ? QStringLiteral("tuck-win: %1 stashed").arg(count) : QStringLiteral("tuck-win: off"));
+    m_tray->setIcon(trayIcon(enabled, false));
+    m_tray->setToolTip(enabled ? QStringLiteral("OwlhTuck: %1 stashed").arg(count) : QStringLiteral("OwlhTuck: off"));
 }
 
 void Backend::buildTray()
 {
     if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
-    m_tray = new QSystemTrayIcon(trayIcon(false), this);
+    m_tray = new QSystemTrayIcon(trayIcon(false, false), this);
     auto *menu = new QMenu();
     m_enableAct = menu->addAction(QStringLiteral("Stash mode"));
     m_enableAct->setCheckable(true);
@@ -386,6 +393,6 @@ void Backend::buildTray()
     menu->addSeparator();
     connect(menu->addAction(QStringLiteral("Quit")), &QAction::triggered, qApp, &QCoreApplication::quit);
     m_tray->setContextMenu(menu);
-    m_tray->setToolTip(QStringLiteral("tuck-win"));
+    m_tray->setToolTip(QStringLiteral("OwlhTuck"));
     m_tray->show();
 }
