@@ -18,7 +18,8 @@
 //   tuck-win.exe              start (one instance per session)
 //   tuck-win.exe <command>    send a command to the running instance:
 //                             left | right | unstash | others | restoreAll |
-//                             swap | toggle | enable 0|1 | rescue | status
+//                             swap | toggle | enable 0|1 | rescue | status |
+//                             set <key> <value> | forgetSizes | settings
 
 namespace {
 

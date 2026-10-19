@@ -1,4 +1,5 @@
 #include "Backend.h"
+#include "Autostart.h"
 #include "Surface.h"
 
 #include <QAction>
@@ -369,11 +370,29 @@ void Backend::setTrayState(bool enabled, int count)
     m_tray->setToolTip(enabled ? QStringLiteral("tuck-win: %1 stashed").arg(count) : QStringLiteral("tuck-win: off"));
 }
 
+bool Backend::autostart() const { return Autostart::enabled(); }
+
+// Written even when it reads the same: off also clears a value a moved
+// build left behind. The toggle then reads the registry back.
+void Backend::setAutostart(bool on)
+{
+    Autostart::setEnabled(on);
+    emit autostartChanged();
+}
+
 void Backend::buildTray()
 {
     if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
     m_tray = new QSystemTrayIcon(trayIcon(false), this);
+    // A double click opens the settings, as the first menu item does.
+    connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
+        if (r == QSystemTrayIcon::DoubleClick) emit showSettings();
+    });
     auto *menu = new QMenu();
+    QAction *settings = menu->addAction(QStringLiteral("Settings"));
+    connect(settings, &QAction::triggered, this, [this] { emit showSettings(); });
+    menu->setDefaultAction(settings);   // bold: what a double click does
+    menu->addSeparator();
     m_enableAct = menu->addAction(QStringLiteral("Stash mode"));
     m_enableAct->setCheckable(true);
     connect(m_enableAct, &QAction::triggered, this, [this](bool on) {

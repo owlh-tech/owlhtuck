@@ -29,6 +29,7 @@ qt_add_executable(tuck-win WIN32
     src/AppIcons.h src/AppIcons.cpp
     src/Tray.h src/Tray.cpp
     src/PocketHosting.h src/PocketHosting.cpp
+    src/Autostart.h src/Autostart.cpp
     src/tuck-win.manifest
 )
 

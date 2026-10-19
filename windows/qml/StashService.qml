@@ -1159,6 +1159,7 @@ QtObject {
         case "set":        setValue(args[0], args[1]); return "ok"
         case "forgetSizes": return forgetSizes()
         case "status":     Backend.writeJson("status.json", status()); return "ok"
+        case "settings":   Backend.showSettings(); return "ok"
         }
         console.warn("[stash] unknown command", name)
         return "unknown"

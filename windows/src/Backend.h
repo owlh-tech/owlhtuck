@@ -31,6 +31,8 @@ class Backend : public QObject, public QAbstractNativeEventFilter
     Q_PROPERTY(QString stateDir READ stateDir CONSTANT)
     // TUCK_DEBUG set: the hooks and the service log what they see.
     Q_PROPERTY(bool debug READ debug CONSTANT)
+    // Start at sign-in (Autostart.h): read from and written to the registry.
+    Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -39,6 +41,8 @@ public:
     QVariantList monitors() const { return m_monitors; }
     QString stateDir() const { return m_store.dir(); }
     bool debug() const { return qEnvironmentVariableIsSet("TUCK_DEBUG"); }
+    bool autostart() const;
+    void setAutostart(bool on);
     Status *status() { return &m_status; }
     Tray *tray() { return &m_notifyArea; }
 
@@ -122,6 +126,10 @@ signals:
     void anyPress(int x, int y);
     // Pocket's "Switch to" on a window: StashService puts it on the stage.
     void stageWindow(const QString &hwnd);
+    // Open the settings window: the tray's Settings item, a double click on
+    // the tray icon, or `tuck-win.exe settings` (StashService emits it).
+    void showSettings();
+    void autostartChanged();
 
 private:
     void post(std::function<void()> fn);
