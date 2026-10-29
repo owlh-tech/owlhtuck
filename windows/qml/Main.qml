@@ -2,7 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 // tuck-win's root: the service, one backdrop per monitor (hairline and
-// spines), and the rail with its calendar, status panel and tray.
+// spines), the ghost of an armed stash on the stage, and the rail with its
+// calendar, status panel and tray.
 QtObject {
     id: app
 
@@ -27,6 +28,8 @@ QtObject {
             mon: modelData
         }
     }
+
+    property Ghost _ghost: Ghost { service: app.stash }
 
     property Rail _rail: Rail {
         service: app.stash

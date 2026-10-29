@@ -122,6 +122,8 @@ QtObject {
     property string dragAddr: ""
     property bool   dragArmed: false  // held still over the stage
     property int    crossings: 0      // bumped when a drop would change sides; the hairline flashes
+    property var    ghost: null       // { x, y, w, h }: where an armed stash lands on the stage, or null
+    property var    _ghostClient: null // the dragged stash as of arming (none is taken while dragging)
 
     // Where the pointer is: { addr, where: on|stage|edge }.
     property var _ptr: ({ addr: "", where: "" })
@@ -597,7 +599,7 @@ QtObject {
         hairLeft = 0; hairRight = 0
         _applyGutters()
         _applyTopBar()
-        dragging = false
+        dragging = false; ghost = null
         spines = []
         _pushTracking()
         Backend.suppressSnap(false)
@@ -1191,7 +1193,7 @@ QtObject {
     // ── Drag stream ───────────────────────────────────────────────
     function _onIdle() {
         var was = dragging
-        dragging = false; dragZone = ""; dragArmed = false
+        dragging = false; dragZone = ""; dragArmed = false; ghost = null
         if (was && enabled) Backend.resetPointer()
     }
 
@@ -1205,13 +1207,27 @@ QtObject {
         var stashy = function(z) { return z === "left" || z === "right" }
         var rec = records[dragAddr]
         // A stash dragged over the stage goes back unless it is held there,
-        // so for it the hairline pulses once on ARMING.
+        // so for it the hairline pulses once on ARMING, and once armed the
+        // ghost shows where on the stage it will land.
         if (rec && zone === "focus") {
-            if (dragArmed && !wasArmed) crossings++
+            if (dragArmed && !wasArmed) {
+                crossings++
+                _ghostClient = Backend.snapshot().clients.find(function(c) { return c.addr === dragAddr }) || null
+            }
+            ghost = dragArmed ? _outGhost(rec, x, y) : null
             return
         }
+        ghost = null
         if (!rec && prev !== "" && prev !== zone && stashy(prev) !== stashy(zone) && zone !== "none" && prev !== "none")
             crossings++
+    }
+
+    // Where an armed stash goes if let go at x, y (see _unstash: it fills).
+    function _outGhost(rec, x, y) {
+        var w = _wayBack(rec, _ghostClient, { x: x, y: y }, true)
+        if (!w.z) return null
+        var r = w.fill ? _fillRect() : w.max ? _stage(w.z) : w.r
+        return r ? { x: r.x, y: r.y, w: r.w, h: r.h } : null
     }
 
     // ── Backend events ────────────────────────────────────────────

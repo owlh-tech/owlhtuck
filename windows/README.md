@@ -84,7 +84,8 @@ works only while Windows' Three-finger gestures > Swipes is set to "Nothing"
 
 Drag a window by its title bar into a gutter to stash it. Dragging a stash
 over the stage takes it out only if you pause there (hold to commit); the
-hairline flashes when it arms. A window taken out of the stash fills the
+hairline flashes when it arms, and an outline fades in where it will land.
+A window taken out of the stash fills the
 stage; restore all and switching the mode off put windows back where they
 were.
 
@@ -206,7 +207,7 @@ window. `qml/` is the other half, ported from tuck:
 reading older files), `StashModel.qml` (the pose machine,
 unchanged), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
-hairline and spines), the rail and its panels, and the settings window
+hairline and spines; `Ghost`: where an armed stash lands), the rail and its panels, and the settings window
 (`SettingsWindow`, `SettingsPage` and its `Fluent*` controls). Colours come
 from `Palette.qml` through `Theme`: one palette for the shell (Windows mode),
 one for the settings window (app mode).

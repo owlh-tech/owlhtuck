@@ -52,6 +52,7 @@ qt_add_qml_module(tuck-win
         qml/Theme.qml
         qml/Palette.qml
         qml/Backdrop.qml
+        qml/Ghost.qml
         qml/Rail.qml
         qml/Calendar.qml
         qml/StatusPanel.qml

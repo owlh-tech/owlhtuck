@@ -102,6 +102,7 @@ QtObject {
     // the desktop with no surface under them.
     readonly property color border:          _ink(0.16)
     readonly property color borderStrong:    _ink(0.42)
+    readonly property color ghostFill:       _ink(0.06)
     readonly property color plate:           light ? Qt.rgba(0.976, 0.976, 0.976, 0.72 * 0.85)
                                                    : Qt.rgba(0.11, 0.11, 0.12, 0.72 * 0.85)
     readonly property color textPrimary:     light ? Qt.rgba(0, 0, 0, 0.894) : Qt.rgba(1, 1, 1, 0.92)
