@@ -190,18 +190,47 @@ Item {
             }
         }
 
-        // The screen, as large as fits the card and a sensible height.
+        // The screen, as large as fits the card and a sensible height, in a
+        // thin bezel with a soft shadow under it.
         Item {
             id: screenBox
-            readonly property real k: Math.min(col.width / pv.screen.w, pv.px(280) / pv.screen.h)
+            readonly property real bezel: pv.px(5)
+            readonly property real drop: pv.px(8)
+            readonly property real corner: pv.px(6)
+            readonly property real k: Math.min((col.width - 2 * bezel - 2 * drop) / pv.screen.w,
+                                               pv.px(280) / pv.screen.h)
             width: col.width
-            height: Math.round(pv.screen.h * k)
+            height: Math.round(pv.screen.h * k) + 2 * bezel + drop
+
+            // Shadow: a wide faint layer and a tight darker one, both lower.
+            Rectangle {
+                x: frame.x - pv.px(4); y: frame.y + pv.px(3)
+                width: frame.width + pv.px(8); height: frame.height + pv.px(4)
+                radius: frame.radius + pv.px(4)
+                color: Qt.rgba(0, 0, 0, Theme.app.light ? 0.06 : 0.18)
+            }
+            Rectangle {
+                x: frame.x - 1; y: frame.y + pv.px(2)
+                width: frame.width + 2; height: frame.height
+                radius: frame.radius + 1
+                color: Qt.rgba(0, 0, 0, Theme.app.light ? 0.10 : 0.28)
+            }
+            Rectangle {
+                id: frame
+                x: shot.x - screenBox.bezel; y: 0
+                width: shot.width + 2 * screenBox.bezel; height: shot.height + 2 * screenBox.bezel
+                radius: screenBox.corner + screenBox.bezel
+                color: Theme.app.light ? "#e8e8e8" : "#1b1b1b"
+                border.width: 1
+                border.color: Theme.app.cardStroke
+            }
 
             Item {
                 id: shot
                 width: Math.round(pv.screen.w * screenBox.k)
-                height: parent.height
+                height: Math.round(pv.screen.h * screenBox.k)
                 anchors.horizontalCenter: parent.horizontalCenter
+                y: screenBox.bezel
                 clip: true
 
                 Wallpaper { anchors.fill: parent }
@@ -324,13 +353,23 @@ Item {
                     onExited: { pv._region = ""; pv.event({ type: "leaveStage" }) }
                 }
             }
-            // The screen's own edge, over the picture.
+            // The bezel again, over the picture: its border's rounded inner
+            // edge rounds the screen's corners.
             Rectangle {
                 anchors.fill: shot
-                radius: pv.px(6)
+                anchors.margins: -screenBox.bezel
+                radius: frame.radius
+                color: "transparent"
+                border.width: screenBox.bezel
+                border.color: frame.color
+            }
+            // The screen's own edge.
+            Rectangle {
+                anchors.fill: shot
+                radius: screenBox.corner
                 color: "transparent"
                 border.width: 1
-                border.color: Theme.app.cardStroke
+                border.color: Qt.rgba(0, 0, 0, Theme.app.light ? 0.18 : 0.5)
             }
         }
 
