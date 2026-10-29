@@ -167,7 +167,9 @@ QtObject {
         one[key] = v
         return _setValues(one)
     }
-    // Several at once, with one save and one relayout.
+    // Several at once, with one save and one relayout (the settings
+    // window's Apply).
+    function setValues(values) { return _setValues(values) }
     function _setValues(values) {
         var ch = {}, any = false
         for (var key in values) {

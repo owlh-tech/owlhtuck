@@ -4,16 +4,65 @@ import "Settings.js" as Settings
 
 // The settings window's one page, in the Mac settings window's order and
 // names, drawn as Windows 11 Settings: a title, groups of cards, expanders
-// for rows that belong together. Every control shows the service's value
-// and asks the service to change it (StashService.setValue and friends),
-// so an edit to settings.json or `tuck-win.exe set` shows here at once, and
-// a refused change never shows. Kept apart from SettingsWindow so a test
-// can load it with a stand-in service (tests/tst_settingswindow.qml).
+// for rows that belong together, and the preview (StashPreview) at the top
+// of the gutters.
+//
+// The settings (Settings.SPEC) are edited in a draft: a control shows the
+// draft's value if it has one, else the service's, and the preview follows
+// the draft as it changes. Nothing reaches the shell until Apply, which
+// hands the whole draft over in one go (StashService.setValues: one save,
+// one relayout); Discard drops it. So a slider dragged across its range
+// moves the preview, not every window on the screen. An edit to
+// settings.json or `tuck-win.exe set` still shows at once for a setting the
+// draft doesn't hold. The mode, Restore all, Forget, Start at sign-in and
+// the app list are actions, not settings, and still happen at once.
+//
+// Kept apart from SettingsWindow so a test can load it with a stand-in
+// service (tests/tst_settingswindow.qml).
 Item {
     id: page
     required property var service
     // Start at sign-in (Backend.autostart); null leaves the toggle off.
     property var backend: null
+
+    // key -> value: what the window holds that the service doesn't yet.
+    property var draft: ({})
+    readonly property int pending: Object.keys(draft).length
+    function val(key) { return draft.hasOwnProperty(key) ? draft[key] : service[key] }
+    // Every setting as the page shows it, for the preview.
+    readonly property var values: {
+        var o = {}
+        for (var k in Settings.SPEC) o[k] = val(k)
+        return o
+    }
+    function put(key, v) {
+        v = Settings.valid(key, v)
+        if (v === undefined) return false
+        var d = Object.assign({}, draft)
+        if (v === service[key]) delete d[key]
+        else d[key] = v
+        draft = d
+        return true
+    }
+    // The two gutter toggles. Both off is refused (false), as on the Mac.
+    function putSide(side, on) {
+        var l = val("sides") !== "right", r = val("sides") !== "left"
+        if (side === "left") l = !!on
+        else r = !!on
+        var v = Settings.sidesFor(l, r)
+        return v !== null && put("sides", v)
+    }
+    // Reset to defaults: into the draft too, so it can be looked at first.
+    function putDefaults() {
+        for (var i = 0; i < Settings.RESET.length; i++) put(Settings.RESET[i], Settings.DEFAULTS[Settings.RESET[i]])
+    }
+    function apply() {
+        if (!pending) return
+        var d = draft
+        draft = ({})
+        service.setValues(d)
+    }
+    function discard() { draft = ({}) }
 
     function px(v) { return Math.round(v * Theme.appScale) }
     function count(n, one, many) { return n === 1 ? "1 " + one : n + " " + many }
@@ -54,6 +103,7 @@ Item {
     Flickable {
         id: flick
         anchors.fill: parent
+        anchors.bottomMargin: parent.height - applyBar.y
         contentHeight: body.implicitHeight + page.px(4) + page.px(28)
         boundsBehavior: Flickable.StopAtBounds
         // The pointer and the scrollbar scroll it; touch has no say here.
@@ -103,6 +153,13 @@ Item {
             // ── Gutters ────────────────────────────────────────────
             SettingsHeader { width: parent.width; text: "Gutters" }
 
+            StashPreview {
+                objectName: "preview"
+                width: parent.width
+                values: page.values
+                monitors: page.backend ? page.backend.monitors : []
+            }
+
             SettingsExpander {
                 width: parent.width
                 glyph: ""
@@ -116,9 +173,9 @@ Item {
                         id: leftToggle
                         objectName: "leftToggle"
                         anchors.verticalCenter: parent.verticalCenter
-                        checked: page.service.sides !== "right"
+                        checked: page.val("sides") !== "right"
                         // Both off is refused, as on the Mac: it springs back.
-                        onToggled: (on) => { if (!page.service.setSide("left", on)) leftToggle.bounce() }
+                        onToggled: (on) => { if (!page.putSide("left", on)) leftToggle.bounce() }
                     }
                 }
                 SettingsCard {
@@ -129,8 +186,8 @@ Item {
                         id: rightToggle
                         objectName: "rightToggle"
                         anchors.verticalCenter: parent.verticalCenter
-                        checked: page.service.sides !== "left"
-                        onToggled: (on) => { if (!page.service.setSide("right", on)) rightToggle.bounce() }
+                        checked: page.val("sides") !== "left"
+                        onToggled: (on) => { if (!page.putSide("right", on)) rightToggle.bounce() }
                     }
                 }
             }
@@ -148,9 +205,9 @@ Item {
                         objectName: "ratioSlider"
                         anchors.verticalCenter: parent.verticalCenter
                         from: Settings.SPEC.ratio[0]; to: Settings.SPEC.ratio[1]; stepSize: 0.01
-                        value: page.service.ratio
+                        value: page.val("ratio")
                         format: page.percent
-                        onMoved: (v) => page.service.setValue("ratio", v)
+                        onMoved: (v) => page.put("ratio", v)
                     }
                 }
                 SettingsCard {
@@ -160,9 +217,9 @@ Item {
                     FluentSlider {
                         anchors.verticalCenter: parent.verticalCenter
                         from: Settings.SPEC.gutterMax[0]; to: Settings.SPEC.gutterMax[1]; stepSize: 10
-                        value: page.service.gutterMax
+                        value: page.val("gutterMax")
                         format: page.pxText
-                        onMoved: (v) => page.service.setValue("gutterMax", v)
+                        onMoved: (v) => page.put("gutterMax", v)
                     }
                 }
                 SettingsCard {
@@ -172,9 +229,9 @@ Item {
                     FluentSlider {
                         anchors.verticalCenter: parent.verticalCenter
                         from: Settings.SPEC.stageMargin[0]; to: Settings.SPEC.stageMargin[1]; stepSize: 5
-                        value: page.service.stageMargin
+                        value: page.val("stageMargin")
                         format: page.pxText
-                        onMoved: (v) => page.service.setValue("stageMargin", v)
+                        onMoved: (v) => page.put("stageMargin", v)
                     }
                 }
             }
@@ -194,9 +251,9 @@ Item {
                     FluentSlider {
                         anchors.verticalCenter: parent.verticalCenter
                         from: Settings.SPEC.defaultWidth[0]; to: Settings.SPEC.defaultWidth[1]; stepSize: 0.01
-                        value: page.service.defaultWidth
+                        value: page.val("defaultWidth")
                         format: page.percent
-                        onMoved: (v) => page.service.setValue("defaultWidth", v)
+                        onMoved: (v) => page.put("defaultWidth", v)
                     }
                 }
                 SettingsCard {
@@ -206,9 +263,9 @@ Item {
                     FluentSlider {
                         anchors.verticalCenter: parent.verticalCenter
                         from: Settings.SPEC.defaultHeight[0]; to: Settings.SPEC.defaultHeight[1]; stepSize: 0.01
-                        value: page.service.defaultHeight
+                        value: page.val("defaultHeight")
                         format: page.percent
-                        onMoved: (v) => page.service.setValue("defaultHeight", v)
+                        onMoved: (v) => page.put("defaultHeight", v)
                     }
                 }
                 SettingsCard {
@@ -218,9 +275,9 @@ Item {
                     FluentSlider {
                         anchors.verticalCenter: parent.verticalCenter
                         from: Settings.SPEC.minHeight[0]; to: Settings.SPEC.minHeight[1]; stepSize: 5
-                        value: page.service.minHeight
+                        value: page.val("minHeight")
                         format: page.pxText
-                        onMoved: (v) => page.service.setValue("minHeight", v)
+                        onMoved: (v) => page.put("minHeight", v)
                     }
                 }
             }
@@ -259,8 +316,8 @@ Item {
                 description: "Until you click somewhere else"
                 FluentToggle {
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: page.service.clickHold
-                    onToggled: (on) => page.service.setValue("clickHold", on)
+                    checked: page.val("clickHold")
+                    onToggled: (on) => page.put("clickHold", on)
                 }
             }
             SettingsCard {
@@ -269,8 +326,8 @@ Item {
                 title: "Win+Alt+H / L takes all the app's windows"
                 FluentToggle {
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: page.service.stashAppWindows
-                    onToggled: (on) => page.service.setValue("stashAppWindows", on)
+                    checked: page.val("stashAppWindows")
+                    onToggled: (on) => page.put("stashAppWindows", on)
                 }
             }
             SettingsCard {
@@ -280,8 +337,8 @@ Item {
                 description: "Grab it by its title bar, or anywhere with AltSnap, and shake it side to side"
                 FluentToggle {
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: page.service.shake
-                    onToggled: (on) => page.service.setValue("shake", on)
+                    checked: page.val("shake")
+                    onToggled: (on) => page.put("shake", on)
                 }
             }
             // Windows' own setting is the switch (Touchpad.h): tuck can't
@@ -309,9 +366,9 @@ Item {
                 FluentSlider {
                     anchors.verticalCenter: parent.verticalCenter
                     from: Settings.SPEC.motionMs[0]; to: Settings.SPEC.motionMs[1]; stepSize: 10
-                    value: page.service.motionMs
+                    value: page.val("motionMs")
                     format: page.msText
-                    onMoved: (v) => page.service.setValue("motionMs", v)
+                    onMoved: (v) => page.put("motionMs", v)
                 }
             }
 
@@ -325,8 +382,8 @@ Item {
                 description: "Start, open windows, status and the clock"
                 FluentToggle {
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: page.service.rail
-                    onToggled: (on) => page.service.setValue("rail", on)
+                    checked: page.val("rail")
+                    onToggled: (on) => page.put("rail", on)
                 }
             }
             SettingsCard {
@@ -339,8 +396,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     model: [{ text: "Top", value: "top" },
                             { text: "Bottom", value: "bottom" }]
-                    currentValue: page.service.railPosition
-                    onActivated: (v) => page.service.setValue("railPosition", v)
+                    currentValue: page.val("railPosition")
+                    onActivated: (v) => page.put("railPosition", v)
                 }
             }
             SettingsCard {
@@ -353,8 +410,8 @@ Item {
                     model: [{ text: "Command Palette", value: "palette" },
                             { text: "Windows Start", value: "start" },
                             { text: "Pocket", value: "pocket" }]
-                    currentValue: page.service.startButton
-                    onActivated: (v) => page.service.setValue("startButton", v)
+                    currentValue: page.val("startButton")
+                    onActivated: (v) => page.put("startButton", v)
                 }
             }
             SettingsCard {
@@ -364,8 +421,8 @@ Item {
                 description: "While stash mode is on"
                 FluentToggle {
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: page.service.hideTaskbar
-                    onToggled: (on) => page.service.setValue("hideTaskbar", on)
+                    checked: page.val("hideTaskbar")
+                    onToggled: (on) => page.put("hideTaskbar", on)
                 }
             }
 
@@ -431,7 +488,7 @@ Item {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     text: "Reset to defaults"
-                    onClicked: page.service.resetDefaults()
+                    onClicked: page.putDefaults()
                 }
             }
         }
@@ -442,6 +499,57 @@ Item {
         flick: flick
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: parent.bottom
+        anchors.bottom: applyBar.top
+    }
+
+    // What the draft holds, and Apply / Discard: up from the bottom while
+    // there is something to apply. Ctrl+S applies.
+    Item {
+        id: applyBar
+        objectName: "applyBar"
+        width: parent.width
+        height: page.px(64)
+        y: page.pending ? parent.height - height : parent.height
+        visible: y < parent.height
+        Behavior on y { enabled: Theme.appMotion; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+
+        Rectangle {
+            anchors.fill: parent
+            color: Theme.app.baseSolid
+            Rectangle { width: parent.width; height: 1; color: Theme.app.winDivider }
+        }
+        // Clicks don't fall through to the page under it.
+        MouseArea { anchors.fill: parent }
+
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: page.px(32)
+            anchors.verticalCenter: parent.verticalCenter
+            text: page.count(page.pending, "change", "changes") + " not applied yet"
+            font.family: Theme.fontSans
+            font.pixelSize: page.px(14)
+            color: Theme.app.winText
+        }
+        Row {
+            anchors.right: parent.right
+            anchors.rightMargin: page.px(32)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: page.px(8)
+            FluentButton {
+                text: "Discard"
+                onClicked: page.discard()
+            }
+            FluentButton {
+                objectName: "applyButton"
+                accent: true
+                text: "Apply"
+                onClicked: page.apply()
+            }
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+S"
+        enabled: page.pending > 0
+        onActivated: page.apply()
     }
 }

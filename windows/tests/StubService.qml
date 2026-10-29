@@ -39,6 +39,17 @@ QtObject {
         svc[key] = v
         return true
     }
+    function setValues(values) {
+        _log("setValues", values)
+        var any = false
+        for (var k in values) {
+            var v = Settings.valid(k, values[k])
+            if (v === undefined || svc[k] === v) continue
+            svc[k] = v
+            any = true
+        }
+        return any
+    }
     function setSide(side, on) {
         _log("setSide", side, on)
         var l = sides !== "right", r = sides !== "left"

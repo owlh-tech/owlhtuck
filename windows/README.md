@@ -50,9 +50,18 @@ small screens, the cap on large screens); stashes (default size, minimum
 height, remembered sizes); behaviour (start at sign-in, keep a stash out after
 a click, Win+Alt+H / L taking the app's windows, animation time); the rail;
 and apps that are never stashed (Add app lists the apps with a window open).
-Changes apply at once, and edits to `settings.json` show in the window while
-it is open. Reset to defaults resets the gutters, stashes and behaviour, not
-stash mode, the rail, the app list or remembered sizes. Start at sign-in is
+A preview at the top of the gutters (ported from the Mac version) draws the
+gutters, the rail, the taskbar and five stashes with the shell's own
+geometry, on this screen or a common size (an ultrawide, a 4K at 150 %, a
+laptop). Its stashes run the shell's own pose machine: rest the pointer on
+one and it peeks, move to the middle and they tuck, click one and it stays
+out (until a click elsewhere with "Keep a stash out after a click"). Settings are changed in the window first: the preview follows at
+once, and the shell only when you click Apply (or press Ctrl+S) in the bar
+that comes up; Discard drops the changes. Stash mode, Restore all, Forget,
+Start at sign-in and the app list are actions and happen at once. Edits to
+`settings.json` show in the window while it is open. Reset to defaults resets
+the gutters, stashes and behaviour, not stash mode, the rail, the app list or
+remembered sizes, and waits for Apply like any change. Start at sign-in is
 the `OwlhTuck` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
 ### Light and dark
@@ -204,10 +213,11 @@ watch, drag tracker with hold to commit), `Windows` enumerates and moves,
 Pocket behind the Start button, and `Autostart` and `Mica` serve the settings
 window. `qml/` is the other half, ported from tuck:
 `StashGeometry.js` (copied), `Settings.js` (the settings: ranges, defaults,
-reading older files), `StashModel.qml` (the pose machine,
-unchanged), `StashService.qml` (the one owner: events change poses, then one
+reading older files), `StashModel.qml` (the records; the pose machine,
+unchanged, is `Poses.js`), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
 hairline and spines; `Ghost`: where an armed stash lands), the rail and its panels, and the settings window
-(`SettingsWindow`, `SettingsPage` and its `Fluent*` controls). Colours come
+(`SettingsWindow`, `SettingsPage`, `StashPreview` and the `Fluent*`
+controls). Colours come
 from `Palette.qml` through `Theme`: one palette for the shell (Windows mode),
 one for the settings window (app mode).

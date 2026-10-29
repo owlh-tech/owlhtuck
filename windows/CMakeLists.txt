@@ -53,6 +53,7 @@ qt_add_qml_module(tuck-win
         qml/Palette.qml
         qml/Backdrop.qml
         qml/Ghost.qml
+        qml/StashPreview.qml
         qml/Rail.qml
         qml/Calendar.qml
         qml/StatusPanel.qml
@@ -70,6 +71,7 @@ qt_add_qml_module(tuck-win
         qml/FluentScrollBar.qml
         qml/FocusRing.qml
         qml/StashGeometry.js
+        qml/Poses.js
         qml/Settings.js
 )
 
