@@ -83,11 +83,13 @@ final class PoseTests: XCTestCase {
         m.stash(id: 1, side: .right, frame: before, app: "A", bundleID: nil, title: "", centerY: nil, zones: z, settings: s)
         m.mains["s1"] = Main(id: 2, pre: Rect(x: 50, y: 50, w: 900, h: 700))
         let old = m.record(1)!
-        m.swap(stash: 1, tile: (id: 2, frame: z.stage, app: "B", bundleID: nil, title: "b"))
+        m.sizes["B"] = [0.6, 0.5]
+        m.swap(stash: 1, tile: (id: 2, frame: z.stage, app: "B", bundleID: nil, title: "b"), zones: ["s1": z], settings: s)
         XCTAssertNil(m.record(1))
         XCTAssertEqual(m.mains["s1"], Main(id: 1, pre: before))
         let t = m.record(2)!
-        XCTAssertEqual([t.side == old.side, t.y == old.y, t.w == old.w, t.h == old.h, t.depth == old.depth], [true, true, true, true, true])
+        XCTAssertEqual([t.side == old.side, t.y == old.y, t.depth == old.depth], [true, true, true])
+        XCTAssertEqual([t.w, t.h], [1200, 600])     // platser byts, inte storlekar: B:s egen storlek, utan tak
         XCTAssertEqual(t.pre, Rect(x: 50, y: 50, w: 900, h: 700))   // huvudets ram före, inte scenen
     }
 
@@ -96,7 +98,7 @@ final class PoseTests: XCTestCase {
         let s = Settings()
         let z = Zones(screenID: "s1", screen: Rect(x: 0, y: 0, w: 2000, h: 1200), settings: s)
         m.stash(id: 1, side: .left, frame: Rect(x: 300, y: 300, w: 800, h: 600), app: "A", bundleID: nil, title: "", centerY: nil, zones: z, settings: s)
-        m.swap(stash: 1, tile: nil)
+        m.swap(stash: 1, tile: nil, zones: ["s1": z], settings: s)
         XCTAssertTrue(m.records.isEmpty)
         XCTAssertEqual(m.mains["s1"]?.id, 1)
     }

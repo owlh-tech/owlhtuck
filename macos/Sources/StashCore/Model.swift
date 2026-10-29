@@ -99,14 +99,18 @@ public struct Model: Codable, Equatable {
         return pre
     }
 
-    /// Super+klick: stashen och scenfönstret byter plats. Scenfönstret tar stashens sida, plats,
-    /// storlek och djup; stashen blir huvud. Utan scenfönster (`tile` nil) tar stashen bara scenen.
-    public mutating func swap(stash id: Int, tile: (id: Int, frame: Rect, app: String, bundleID: String?, title: String)?) {
+    /// Super+klick: stashen och scenfönstret byter plats, inte storlek. Scenfönstret tar stashens
+    /// sida, plats och djup i sin egen apps storlek i rännan; stashen blir huvud. Med stashens
+    /// storlek kom det ut nästa gång i en storlek ingen gett det. Utan scenfönster (`tile` nil)
+    /// tar stashen bara scenen.
+    public mutating func swap(stash id: Int, tile: (id: Int, frame: Rect, app: String, bundleID: String?, title: String)?,
+                              zones: [String: Zones], settings s: Settings) {
         guard let i = records.firstIndex(where: { $0.id == id }) else { return }
         let r = records[i]
         if let t = tile, t.id != id {
             let pre = mains[r.screen].flatMap { $0.id == t.id ? $0.pre : nil } ?? t.frame
-            records[i] = Record(id: t.id, screen: r.screen, side: r.side, y: r.y, w: r.w, h: r.h, pose: .landing,
+            let (w, h) = zones[r.screen].map { arrivalSize(app: t.app, zones: $0, settings: s) } ?? (r.w, r.h)
+            records[i] = Record(id: t.id, screen: r.screen, side: r.side, y: r.y, w: w, h: h, pose: .landing,
                                 depth: r.depth, app: t.app, bundleID: t.bundleID, title: t.title, pre: pre)
         } else {
             records.remove(at: i)
@@ -114,19 +118,23 @@ public struct Model: Codable, Equatable {
         mains[r.screen] = Main(id: id, pre: r.pre)
     }
 
-    public mutating func adoptSize(id: Int, real: Rect, zones: [String: Zones]) {
+    /// Rutan har en annan storlek än modellen. `remember`: storleken gavs för hand och blir appens
+    /// i rännan. Annars (appen vägrade storleken) tas den bara av rutan, som på Windows: en apps
+    /// minsta storlek ska inte skriva över den storlek användaren gett.
+    public mutating func adoptSize(id: Int, real: Rect, zones: [String: Zones], remember: Bool = true) {
         guard let i = records.firstIndex(where: { $0.id == id }) else { return }
         let r = records[i]
         if abs(real.w - r.w) > 8 || abs(real.h - r.h) > 8 {
             records[i].w = real.w; records[i].h = real.h
-            if let z = zones[r.screen] { sizes[r.app] = [real.w / z.screen.w, real.h / z.screen.h] }
+            if remember, let z = zones[r.screen] { sizes[r.app] = [real.w / z.screen.w, real.h / z.screen.h] }
         }
     }
 
     public func arrivalSize(app: String, zones z: Zones, settings s: Settings) -> (Double, Double) {
-        var fw = s.dockWidthFraction, fh = s.dockHeightFraction
-        if let m = sizes[app], m.count == 2 { fw = m[0]; fh = m[1] }
-        fw = min(fw, s.dockWidthMax); fh = min(fh, s.dockHeightMax)
+        // Taket gäller standardstorleken. En storlek appen minns ges tillbaka hel: med tak kom en
+        // bredd över halva skärmen tillbaka som halv varje gång.
+        var fw = min(s.dockWidthFraction, s.dockWidthMax), fh = min(s.dockHeightFraction, s.dockHeightMax)
+        if let m = sizes[app], m.count == 2 { fw = min(m[0], 1); fh = min(m[1], 1) }
         return (floor(z.screen.w * fw), max(s.minStashHeight, floor(z.screen.h * fh)))
     }
 

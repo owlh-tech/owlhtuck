@@ -17,8 +17,10 @@ använts dagligen; AppKit-skalet är nyskrivet och inte färdigtestat.
 Fungerar: flera skärmar (egen scen och stapel per skärm), stasha/avstasha via tangenter, hover-poser (rest, tucked, peek, held, landing),
 stapel per sida, remsa + taggar, Dock-badges i taggen, återtagning efter omstart.
 
-Roadmap: Cmd+drag med ghost och hold-to-commit, Cmd+Option+klick-swap, skaka för "stasha andra",
-inställningsfönster, Launch at login, signering och Sparkle.
+Beteendet följer Windows-versionen (`../windows/`) där macOS tillåter det; skillnaderna står i
+[../docs/MACOS.md](../docs/MACOS.md).
+
+Roadmap: hold-to-commit vid drag ut, Sparkle.
 
 ## Bygga
 
@@ -40,8 +42,10 @@ Hjälpmedel efter varje bygge, fast reglaget i Systeminställningar fortfarande 
 | --- | --- |
 | Cmd+Alt+H / Left | Stasha fokuserat fönster till vänster (tar med appens övriga fönster) |
 | Cmd+Alt+L / Right | Stasha till höger |
-| Cmd+Alt+Return | Stash: avstasha. Scenfönster: blir huvud, alla andra stashas |
-| Cmd+Alt+M | Stasha alla andra |
+| Cmd+Alt+Return | Stash: tas ut, fyller scenen och blir huvud. Scenfönster: blir huvud, alla andra stashas |
+| Cmd+Alt+M | Stasha alla andra (eller skaka ett fönster medan du drar det) |
+| Cmd+Alt+J | Byt: stashen i fokus, annars den under pekaren, byter plats med scenfönstret |
+| Cmd+Alt+klick på en stash | Byt den stashen |
 | Cmd+Alt+U | Avstasha allt |
 | Cmd+Alt+Shift+U | Stäng av läget, allt återställs |
 

@@ -19,6 +19,12 @@ final class Animator {
     var moving: Set<Int> { Set(anims.keys) }
 
     func move(_ id: Int, _ w: AXWindow, from: Rect, to: Rect, done: @escaping () -> Void) {
+        guard duration > 0 else {         // animationstid 0: fönstret hoppar dit direkt
+            anims[id] = nil; at[id] = nil
+            w.setPosition(to.x, to.y)
+            done()
+            return
+        }
         let start = at[id] ?? from        // avbruten mitt i: fortsätt därifrån den är
         anims[id] = Anim(w: w, from: start, to: to, start: CACurrentMediaTime(), done: done)
         guard clock == nil else { return }

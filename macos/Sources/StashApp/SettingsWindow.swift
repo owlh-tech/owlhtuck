@@ -50,6 +50,8 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    func forgetSizes() { controller.forgetSizes() }
+
     init(_ c: StashController) {
         controller = c
         s = c.settings
@@ -124,26 +126,31 @@ struct SettingsView: View {
             Section {
                 NumberRow(title: "Standardbredd", value: $store.s.dockWidthFraction, range: 0.15...0.50, step: 0.01, unit: .percent)
                 NumberRow(title: "Standardhöjd", value: $store.s.dockHeightFraction, range: 0.20...0.90, step: 0.01, unit: .percent)
+                NumberRow(title: "Minsta höjd", value: $store.s.minStashHeight, range: 80...240, step: 10, unit: .px)
                 NumberRow(title: "Överlapp i stapeln", value: overlap, range: 0...200, step: 5, unit: .px)
                 NumberRow(title: "Spridning i rännan", value: $store.s.recessMaxPx, range: 0...100, step: 5, unit: .px)
+                LabeledContent("Sparade storlekar") {
+                    Button("Glöm") { store.forgetSizes() }
+                }
             } header: {
                 Text("Stashar")
             } footer: {
-                Text("Standardstorleken gäller appar som OwlhTuck inte redan minns en storlek för. Spridningen drar in rutorna olika mycket så att de inte står på en linje.")
+                Text("Ändrar du storlek på en stash minns OwlhTuck den för appen. Standardstorleken gäller appar den inte minns någon storlek för. Spridningen drar in rutorna olika mycket så att de inte står på en linje.")
             }
 
             Section {
                 Toggle("Starta vid inloggning", isOn: $store.launchAtLogin).disabled(!LoginItem.inApp)
-            } footer: {
-                if !LoginItem.inApp { Text("Går bara när OwlhTuck körs som app (scripts/make-app.sh), inte från repot.") }
-            }
-
-            Section("Beteende") {
                 Toggle("Håll stash ute efter klick", isOn: $store.s.clickHold)
                 Toggle("⌘⌥H/L tar med appens alla fönster", isOn: $store.s.stashAppSiblings)
+                Toggle("Skaka ett fönster för att stasha de andra", isOn: $store.s.shake)
                 Toggle("Röda brickor på taggar", isOn: $store.s.badges)
                 NumberRow(title: "Fästzon vid drag", value: $store.s.dragEdge, range: 40...300, step: 10, unit: .px)
-                NumberRow(title: "Animationstid", value: $store.s.animationDuration, range: 0.08...0.40, step: 0.01, unit: .ms)
+                NumberRow(title: "Animationstid", value: $store.s.animationDuration, range: 0...0.50, step: 0.01, unit: .ms)
+            } header: {
+                Text("Beteende")
+            } footer: {
+                if !LoginItem.inApp { Text("Starta vid inloggning går bara när OwlhTuck körs som app (scripts/make-app.sh), inte från repot.") }
+                else { Text("Animationstid 0 gör att fönstren hoppar direkt.") }
             }
 
             Section {

@@ -32,7 +32,7 @@ public struct Settings: Codable, Equatable {
     public var rightEnabled = true
     public var dockWidthFraction = 0.30   // standardstorlek om appen saknar minne
     public var dockHeightFraction = 0.40
-    public var dockWidthMax = 0.50        // tak som andel av skärmen
+    public var dockWidthMax = 0.50        // tak för standardstorleken (inte för en storlek appen minns)
     public var dockHeightMax = 0.90
     public var minStashHeight = 120.0
     public var eligibleMinW = 200.0       // mindre fönster stashas inte (paletter, småfönster)
@@ -47,11 +47,12 @@ public struct Settings: Codable, Equatable {
     public var dragThreshold = 6.0        // px innan ett tryck räknas som drag
     public var dragUnstashTravel = 80.0   // en stash lämnar rännan först efter så här långt drag
     public var dragEdge = 120.0           // pekaren inom så här många px från skärmkanten = fäst där
-    public var animationDuration = 0.18   // sekunder för en flytt i rännan
+    public var animationDuration = 0.5    // sekunder för en flytt i rännan; 0 = direkt
     public var dwellSamples = 3
     public var focusSettle = 0.14
     public var stashAppSiblings = true
     public var badges = true
+    public var shake = true               // ett fönster som skakas under drag stashar de andra
     public var clickHold = false          // ett klick i en stash håller den ute tills man klickar någon annanstans
     public init() {}
 }
@@ -109,6 +110,21 @@ public struct Zones: Equatable {
 /// Sidan som ligger närmast fönstrets mitt.
 public func nearestSide(_ r: Rect, in screen: Rect) -> Side {
     r.x + r.w / 2 < screen.x + screen.w / 2 ? .left : .right
+}
+
+/// "Stasha andra": varje fönster till rännan närmast dess mitt. Ett fönster lika nära båda
+/// (inom `slop` px från scenens mitt, som ett som fyller scenen) går dit färre är stashade,
+/// räknat medan de går, och till vänster när det också är lika. Samma regel som Windows.
+public func sidesForOthers(_ frames: [Rect], zones z: Zones, left: Int, right: Int, slop: Double = 16) -> [Side] {
+    var n = (left: left, right: right)
+    let mid = z.stage.x + z.stage.w / 2
+    return frames.map { f in
+        let off = f.x + f.w / 2 - mid
+        let side: Side = !(z.left && z.right) ? (z.left ? .left : .right)
+            : off < -slop ? .left : off > slop ? .right : n.right < n.left ? .right : .left
+        if side == .left { n.left += 1 } else { n.right += 1 }
+        return side
+    }
 }
 
 /// Samma storlek, flyttad så att den ligger inom `screen` (så långt det går).

@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.bind(key: kVK_RightArrow, mods: cmdAlt)    { [weak self] in self?.controller.stashFocused(side: .right) }
         hotkeys.bind(key: kVK_Return, mods: cmdAlt)        { [weak self] in self?.controller.toggleFocused() }
         hotkeys.bind(key: kVK_ANSI_M, mods: cmdAlt)        { [weak self] in if let w = AX.focusedWindow() { self?.controller.stashOthers(keep: w) } }
+        hotkeys.bind(key: kVK_ANSI_J, mods: cmdAlt)        { [weak self] in self?.controller.swapFocused() }
         hotkeys.bind(key: kVK_ANSI_U, mods: cmdAlt)        { [weak self] in self?.controller.unstashAll() }
         hotkeys.bind(key: kVK_ANSI_U, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.modeOff() }
 

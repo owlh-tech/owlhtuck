@@ -8,12 +8,12 @@ final class StashController {
     /// UserDefaults, så att ett nytt fält i `Settings` inte gör de sparade ogiltiga.
     static let bools: [String: WritableKeyPath<Settings, Bool>] = [
         "clickHold": \.clickHold, "leftEnabled": \.leftEnabled, "rightEnabled": \.rightEnabled,
-        "badges": \.badges, "stashAppSiblings": \.stashAppSiblings]
+        "badges": \.badges, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake]
     static let numbers: [String: WritableKeyPath<Settings, Double>] = [
         "gutterFraction": \.gutterFraction, "gutterMax": \.gutterMax, "stageMargin": \.stageMargin,
         "stripPx": \.stripPx, "dockWidthFraction": \.dockWidthFraction, "dockHeightFraction": \.dockHeightFraction,
         "stackGap": \.stackGap, "recessMaxPx": \.recessMaxPx, "dragEdge": \.dragEdge,
-        "animationDuration": \.animationDuration]
+        "animationDuration": \.animationDuration, "minStashHeight": \.minStashHeight]
 
     static func loadSettings() -> Settings {
         var s = Settings()
@@ -147,9 +147,8 @@ final class StashController {
         for (sid, ws) in loose where only?.contains(sid) != false {
             guard let z = zones[sid] else { continue }
             let keep = focused.flatMap { f in ws.contains { $0.0 == f } ? f : nil } ?? stageWindow(on: z)
-            for (w, f) in ws.sorted(by: { $0.1.y < $1.1.y }) where w != keep {
-                stash(w, side: nearestSide(f, in: z.screen), zones: z, apply: false)
-            }
+            let go = ws.filter { $0.0 != keep }.sorted { ($0.1.y, $0.1.x) < ($1.1.y, $1.1.x) }
+            for ((w, _), side) in zip(go, othersSides(go.map(\.1), on: z)) { stash(w, side: side, zones: z, apply: false) }
             guard let keep else { continue }
             let keepID = id(for: keep)
             if model.mains[sid]?.id != keepID { model.mains[sid] = Main(id: keepID, pre: keep.frame) }
@@ -173,6 +172,12 @@ final class StashController {
         guard enabled else { return }
         if !on.isEmpty { takeOver(on) }
         refresh()
+    }
+
+    /// Sidorna för "stasha andra" på skärmen `z`, räknat från de som redan ligger där.
+    private func othersSides(_ frames: [Rect], on z: Zones) -> [Side] {
+        sidesForOthers(frames, zones: z, left: model.side(.left, on: z.screenID).count,
+                       right: model.side(.right, on: z.screenID).count)
     }
 
     /// Ligger fönstrets mitt på en skärm utan tuck? Då rörs det inte.
@@ -219,7 +224,7 @@ final class StashController {
                 from = Rect(x: cur.x, y: cur.y, w: got.w, h: got.h)
                 if abs(got.w - target.w) > 1 || abs(got.h - target.h) > 1 {
                     // appen vägrade storleken: anta den verkliga och lägg om
-                    model.adoptSize(id: r.id, real: got, zones: zones)
+                    model.adoptSize(id: r.id, real: got, zones: zones, remember: false)
                     model.restack(zones: zones, settings: settings)
                     restackedInApply = true
                     if let r2 = model.record(r.id), let t2 = model.target(for: r2, zones: zones) { target = t2 }
@@ -322,29 +327,36 @@ final class StashController {
     /// Ligger i en ränna nu. (`ids` minns alla fönster vi någonsin rört, även avstashade.)
     private func isStashed(_ w: AXWindow) -> Bool { ids[w].flatMap { model.record($0) } != nil }
 
-    /// `dropped`: ramen fönstret hade när det släpptes efter ett drag ut. Det stannar där, i den
-    /// storleken, inom skärmen. Utan: tillbaka till ramen före stash.
-    func unstash(_ id: Int, dropped: Rect? = nil) {
+    /// `fill`: ett fönster som tas ut (⌘⌥Return, drag ut) fyller scenen på skärmen det hamnar på
+    /// och blir huvud där, som på Windows. Utan (lägg tillbaka alla, läget av, app eller skärm
+    /// avstängd): tillbaka till ramen före stash. `dropped`: ramen när det släpptes efter ett drag
+    /// ut; på en skärm utan tuck stannar det där, i den storleken.
+    func unstash(_ id: Int, dropped: Rect? = nil, fill: Bool = false) {
         guard let w = windows[id], let r = model.record(id),
               let pre = model.unstash(id: id, zones: zones, settings: settings) else { return }
         var f = pre
-        if let d = dropped, let sc = Screen.all().first(where: { $0.frame.contains(d.x + d.w / 2, d.midY) })?.frame
-            ?? zones[r.screen]?.screen {
-            f = clamp(d, into: sc)
+        let at = dropped.flatMap { d in Screen.all().first { $0.frame.contains(d.x + d.w / 2, d.midY) } }
+        if let d = dropped, let sc = at?.frame ?? zones[r.screen]?.screen { f = clamp(d, into: sc) }
+        let z = at != nil ? zones[at!.id] : zones[r.screen]
+        if fill, let z {
+            model.mains[z.screenID] = Main(id: id, pre: pre)
+            f = z.stage
         }
         animator.cancel(id)
         w.place(f)
         real[id] = nil
+        if fill { w.focus() }
         refresh()
     }
 
     /// Return-tangenten: stash -> avstasha, scenfönster -> blir huvud och alla andra stashas.
     func toggleFocused() {
         guard let w = AX.focusedWindow() else { return }
-        if let id = ids[w], isStashed(w) { unstash(id) } else { stashOthers(keep: w) }
+        if let id = ids[w], isStashed(w) { unstash(id, fill: true) } else { stashOthers(keep: w) }
     }
 
-    func stashOthers(keep: AXWindow) {
+    /// `place` false (skakat under drag): bara de andra stashas; fönstret dras ju fortfarande.
+    func stashOthers(keep: AXWindow, place: Bool = true) {
         guard keep.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps), let z = zone(for: keep) else { return }
         enabled = true
         let keepID = id(for: keep)
@@ -355,9 +367,9 @@ final class StashController {
             if f.maxX > z.stage.x && f.x < z.stage.maxX { others.append((w, f)) }
         }
         // Bara modellen per fönster; en enda refresh på slutet (annars en full omläggning per fönster).
-        for (w, f) in others.sorted(by: { $0.1.y < $1.1.y }) {
-            stash(w, side: nearestSide(f, in: z.screen), apply: false)
-        }
+        let go = others.sorted { ($0.1.y, $0.1.x) < ($1.1.y, $1.1.x) }
+        for ((w, _), side) in zip(go, othersSides(go.map(\.1), on: z)) { stash(w, side: side, apply: false) }
+        guard place else { refresh(); return }
         if model.record(keepID) != nil {
             _ = model.unstash(id: keepID, zones: zones, settings: settings)
             animator.cancel(keepID); real[keepID] = nil
@@ -376,13 +388,26 @@ final class StashController {
         return swap(id)
     }
 
+    /// ⌘⌥J: stashen i fokus byter plats med scenfönstret, annars stashen under pekaren.
+    func swapFocused() {
+        guard enabled else { return }
+        if let w = AX.focusedWindow(), let id = ids[w], isStashed(w) { swap(id); return }
+        if case .stash(let id) = classify() { swap(id) }
+    }
+
+    /// Glöm storlekarna apparna fått i rännan; nya stashar får standardstorleken igen.
+    func forgetSizes() {
+        model.sizes = [:]
+        Persistence.save(self)
+    }
+
     /// Stashen `id` byter plats med scenfönstret.
     @discardableResult
     private func swap(_ id: Int, animated: Bool = true) -> Bool {
         guard let r = model.record(id), let w = windows[id], let z = zones[r.screen] else { return false }
         let tileW = stageWindow(on: z, excluding: w)
         let tile = tileW.flatMap { t in t.frame.map { (id: self.id(for: t), frame: $0, app: t.appName, bundleID: t.bundleID, title: t.title) } }
-        model.swap(stash: id, tile: tile)
+        model.swap(stash: id, tile: tile, zones: zones, settings: settings)
         real[id] = nil
         if let t = tile { real[t.id] = nil }
         place(id, w, at: tile?.frame ?? z.stage, animated: animated) { [weak self] in self?.refresh() }
@@ -422,6 +447,7 @@ final class StashController {
     }
     private var drag: Drag?
     private let ghost = Ghost()
+    private var shake = Shake()     // pausen efter en skakning ska räcka längre än draget
 
     func mouseDown(at p: CGPoint) {
         drag = nil
@@ -432,10 +458,15 @@ final class StashController {
         guard sid != nil || w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps)
         else { return }
         drag = Drag(w: w, start: p, frame: f, stashID: sid)
+        shake.begin(p.x, p.y)
     }
 
     func mouseDragged(to p: CGPoint) {
         guard var d = drag else { return }
+        // Ett fönster från scenen som skakas: de andra stashas, som med ⌘⌥M.
+        if d.stashID == nil, settings.shake, shake.feed(p.x, p.y, at: CACurrentMediaTime()) {
+            stashOthers(keep: d.w, place: false)
+        }
         let travel = hypot(p.x - d.start.x, p.y - d.start.y)
         if !d.moving {
             guard travel > settings.dragThreshold else { return }
@@ -489,7 +520,7 @@ final class StashController {
         case .side(let side):
             stash(d.w, side: side, pre: d.stashID == nil ? d.frame : nil, zones: d.zones, centerY: p.y)
         case .stage:
-            if let id = d.stashID, let f = d.w.frame { unstash(id, dropped: f) }
+            if let id = d.stashID, let f = d.w.frame { unstash(id, dropped: f, fill: true) }
         case .none:
             if let id = d.stashID { real[id] = nil; refresh() }      // tillbaka på sin plats
         }
