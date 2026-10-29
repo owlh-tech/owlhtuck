@@ -60,6 +60,16 @@ final class StashController {
         }
     }
 
+    /// Skärmar (display-UUID) utan tuck. Minns även skärmar som inte är inkopplade just nu.
+    /// Stängs en av läggs dess stashar tillbaka och huvudet släpps; slås en på tas den över som vid start.
+    var disabledScreens: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "disabledScreens") ?? []) {
+        didSet {
+            guard disabledScreens != oldValue else { return }
+            UserDefaults.standard.set(disabledScreens.sorted(), forKey: "disabledScreens")
+            screensToggled(off: disabledScreens.subtracting(oldValue), on: oldValue.subtracting(disabledScreens))
+        }
+    }
+
     private(set) var model = Model()
     private var zones: [String: Zones] = [:]
     private var windows: [Int: AXWindow] = [:]      // id -> fönster
@@ -84,7 +94,7 @@ final class StashController {
                                     "Notification Center", "Control Center", "Spotlight", "Dock", "loginwindow", "Installer"]
 
     init() {
-        zones = Self.buildZones(settings)
+        zones = Self.buildZones(settings, skipping: disabledScreens)
         dwell = Dwell(samples: settings.dwellSamples)
         sampler = Timer.scheduledTimer(withTimeInterval: settings.samplePeriod, repeats: true) { [weak self] _ in self?.sample() }
         badgeTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.pollBadges() }
@@ -116,6 +126,15 @@ final class StashController {
     /// stashar från en tidigare körning som inte gick att återta, och de ska inte behöva stashas om.
     private func startMode() {
         enabled = true
+        let focused = takeOver()
+        (focused ?? zoneAtPointer().flatMap { model.mains[$0.screenID] }.flatMap { windows[$0.id] })?.focus()
+        refresh()
+    }
+
+    /// Startens jobb på skärmarna `only` (alla om nil): huvud och stashar, bara modellen och
+    /// huvudets ram. Ger fönstret i fokus om det gick att ta.
+    @discardableResult
+    private func takeOver(_ only: Set<String>? = nil) -> AXWindow? {
         let eligible = { (w: AXWindow) in
             w.isEligible(minW: self.settings.eligibleMinW, minH: self.settings.eligibleMinH, ignoredApps: self.ignoredApps)
         }
@@ -125,7 +144,7 @@ final class StashController {
             guard let f = w.frame, let sid = Screen.idNearest(f) else { continue }
             loose[sid, default: []].append((w, f))
         }
-        for (sid, ws) in loose {
+        for (sid, ws) in loose where only?.contains(sid) != false {
             guard let z = zones[sid] else { continue }
             let keep = focused.flatMap { f in ws.contains { $0.0 == f } ? f : nil } ?? stageWindow(on: z)
             for (w, f) in ws.sorted(by: { $0.1.y < $1.1.y }) where w != keep {
@@ -136,15 +155,29 @@ final class StashController {
             if model.mains[sid]?.id != keepID { model.mains[sid] = Main(id: keepID, pre: keep.frame) }
             keep.place(z.stage)
         }
-        (focused ?? zoneAtPointer().flatMap { model.mains[$0.screenID] }.flatMap { windows[$0.id] })?.focus()
+        return focused
+    }
+
+    /// Zoner per skärm, utom avstängda. En kant mot en grannskärm är ränna ändå (se `Zones`).
+    static func buildZones(_ s: Settings, skipping off: Set<String>) -> [String: Zones] {
+        var out: [String: Zones] = [:]
+        for sc in Screen.all() where !off.contains(sc.id) { out[sc.id] = Zones(screenID: sc.id, screen: sc.frame, settings: s) }
+        return out
+    }
+
+    /// Tuck slogs av eller på för skärmar i inställningarna.
+    private func screensToggled(off: Set<String>, on: Set<String>) {
+        for r in model.records where off.contains(r.screen) { unstash(r.id) }
+        for k in off { model.mains[k] = nil }
+        zones = Self.buildZones(settings, skipping: disabledScreens)
+        guard enabled else { return }
+        if !on.isEmpty { takeOver(on) }
         refresh()
     }
 
-    /// Zoner per skärm. En kant mot en grannskärm är ränna ändå (se `Zones`).
-    static func buildZones(_ s: Settings) -> [String: Zones] {
-        var out: [String: Zones] = [:]
-        for sc in Screen.all() { out[sc.id] = Zones(screenID: sc.id, screen: sc.frame, settings: s) }
-        return out
+    /// Ligger fönstrets mitt på en skärm utan tuck? Då rörs det inte.
+    private func onDisabledScreen(_ w: AXWindow) -> Bool {
+        w.frame.flatMap(Screen.idContaining).map { zones[$0] == nil } ?? false
     }
 
     private func zone(for w: AXWindow) -> Zones? {
@@ -295,8 +328,9 @@ final class StashController {
         guard let w = windows[id], let r = model.record(id),
               let pre = model.unstash(id: id, zones: zones, settings: settings) else { return }
         var f = pre
-        if let d = dropped, let z = zones.values.first(where: { $0.screen.contains(d.x + d.w / 2, d.midY) }) ?? zones[r.screen] {
-            f = clamp(d, into: z.screen)
+        if let d = dropped, let sc = Screen.all().first(where: { $0.frame.contains(d.x + d.w / 2, d.midY) })?.frame
+            ?? zones[r.screen]?.screen {
+            f = clamp(d, into: sc)
         }
         animator.cancel(id)
         w.place(f)
@@ -413,7 +447,9 @@ final class StashController {
         let z = zones.values.first { $0.screen.contains(p.x, p.y) }
         d.zones = z
         d.drop = z.map { dropTarget(px: p.x, py: p.y, zones: $0, stashed: d.stashID != nil, travel: travel,
-                                    minTravel: settings.dragUnstashTravel, edge: settings.dragEdge) } ?? .none
+                                    minTravel: settings.dragUnstashTravel, edge: settings.dragEdge) }
+            // skärm utan tuck: en stash som dras dit lämnar rännan och stannar där
+            ?? (d.stashID != nil && travel >= settings.dragUnstashTravel ? .stage : .none)
         // nytt mål (eller ny skärm): glid dit; samma mål: följ pekaren direkt
         let glide = d.drop != drag?.drop || d.zones?.screenID != drag?.zones?.screenID
         drag = d
@@ -552,7 +588,7 @@ final class StashController {
     /// förra scenfönstret stashas på den sida som har minst.
     private func makeMain(_ w: AXWindow, animated: Bool = true) {
         guard w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps),
-              let z = zone(for: w) ?? zoneAtPointer() else { return }
+              !onDisabledScreen(w), let z = zone(for: w) ?? zoneAtPointer() else { return }
         if let id = ids[w], isStashed(w) { swap(id, animated: animated); return }
         let id = id(for: w)
         if model.mains[z.screenID]?.id == id, let f = w.frame, f.nearlyEquals(z.stage) { return }
@@ -764,9 +800,11 @@ final class StashController {
 
     private func zonesChanged() {
         let old = zones
-        zones = Self.buildZones(settings)
+        zones = Self.buildZones(settings, skipping: disabledScreens)
         guard enabled else { return }
-        let fallback = Screen.all().first?.id ?? ""
+        let fallback = Screen.all().map(\.id).first { zones[$0] != nil } ?? ""
+        // Ingen skärm med tuck kvar att rädda stasharna till: lägg tillbaka dem.
+        if zones[fallback] == nil { for r in model.records where zones[r.screen] == nil { unstash(r.id) } }
         model.zonesChanged(old: old, new: zones, fallback: fallback)
         // En ny skärm som är större än alla som fanns: allt flyttar dit.
         let widest = old.values.map(\.screen.w).max() ?? 0

@@ -38,6 +38,10 @@ final class SettingsStore: ObservableObject {
         }
     }
     @Published var ignored: [String] { didSet { controller.userIgnoredApps = ignored } }
+    /// Inkopplade skärmar. Läses om när skärmarna ändras medan fönstret är öppet.
+    @Published var screens: [Display] = Display.all()
+    @Published var disabledScreens: Set<String> { didSet { controller.disabledScreens = disabledScreens } }
+    private var screenObserver: NSObjectProtocol?
     @Published var launchAtLogin = LoginItem.enabled {
         didSet {
             guard launchAtLogin != LoginItem.enabled else { return }
@@ -50,11 +54,28 @@ final class SettingsStore: ObservableObject {
         controller = c
         s = c.settings
         ignored = c.userIgnoredApps
+        disabledScreens = c.disabledScreens
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.screens = Display.all()
+        }
+    }
+
+    /// Tuck på skärmen? Den sista inkopplade skärmen med tuck går inte att stänga av (som sista rännan).
+    func tuck(_ id: String) -> Binding<Bool> {
+        Binding(get: { !self.disabledScreens.contains(id) }, set: { on in
+            if on { self.disabledScreens.remove(id) }
+            else if self.screens.contains(where: { $0.id != id && !self.disabledScreens.contains($0.id) }) {
+                self.disabledScreens.insert(id)
+            }
+        })
     }
 
     func reload() {
         if s != controller.settings { s = controller.settings }
         if ignored != controller.userIgnoredApps { ignored = controller.userIgnoredApps }
+        if disabledScreens != controller.disabledScreens { disabledScreens = controller.disabledScreens }
+        screens = Display.all()
         if launchAtLogin != LoginItem.enabled { launchAtLogin = LoginItem.enabled }
     }
 
@@ -72,6 +93,22 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if store.screens.count > 1 {
+                Section {
+                    ScreenArrangement(store: store).frame(height: 130)
+                    ForEach(store.screens) { d in
+                        Toggle(isOn: store.tuck(d.id)) {
+                            Text(d.name)
+                            Text("\(Int(d.frame.w)) × \(Int(d.frame.h))")
+                        }
+                    }
+                } header: {
+                    Text("Skärmar")
+                } footer: {
+                    Text("Klicka på en skärm för att slå av eller på tuck där. Valet minns per skärm, även när den kopplas ur. Stängs tuck av läggs skärmens stashar tillbaka.")
+                }
+            }
+
             Section {
                 Toggle("Vänster ränna", isOn: $store.s.leftEnabled)
                 Toggle("Höger ränna", isOn: $store.s.rightEnabled)
@@ -175,6 +212,49 @@ private struct NumberRow: View {
         case .px: return "\(Int(value.rounded())) px"
         case .percent: return "\(Int((value * 100).rounded())) %"
         case .ms: return "\(Int((value * 1000).rounded())) ms"
+        }
+    }
+}
+
+/// En inkopplad skärm som inställningsfönstret visar.
+struct Display: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let frame: Rect      // hela skärmen, Quartz
+
+    static func all() -> [Display] { Screen.displays().map { Display(id: $0.id, name: $0.name, frame: $0.frame) } }
+}
+
+/// Skärmarna ritade där de står, som i Systeminställningar. Klick slår av eller på tuck.
+private struct ScreenArrangement: View {
+    @ObservedObject var store: SettingsStore
+
+    var body: some View {
+        GeometryReader { geo in
+            let ds = store.screens
+            let minX = ds.map(\.frame.x).min() ?? 0, minY = ds.map(\.frame.y).min() ?? 0
+            let maxX = ds.map(\.frame.maxX).max() ?? 1, maxY = ds.map(\.frame.maxY).max() ?? 1
+            let scale = min(geo.size.width / (maxX - minX), geo.size.height / (maxY - minY)) * 0.92
+            let ox = (geo.size.width - (maxX - minX) * scale) / 2, oy = (geo.size.height - (maxY - minY) * scale) / 2
+            ForEach(ds) { d in
+                let on = store.tuck(d.id)
+                Button { on.wrappedValue.toggle() } label: {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(on.wrappedValue ? Color.accentColor.opacity(0.85) : Color.secondary.opacity(0.18))
+                        .overlay(RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(on.wrappedValue ? Color.accentColor : Color.secondary.opacity(0.5), lineWidth: 1))
+                        .overlay(
+                            VStack(spacing: 2) {
+                                Text(d.name).font(.caption).lineLimit(1)
+                                Text(on.wrappedValue ? "Tuck" : "Av").font(.caption2)
+                            }
+                            .padding(4)
+                            .foregroundStyle(on.wrappedValue ? Color.white : Color.secondary))
+                }
+                .buttonStyle(.plain)
+                .frame(width: d.frame.w * scale - 3, height: d.frame.h * scale - 3)
+                .position(x: ox + (d.frame.x - minX + d.frame.w / 2) * scale, y: oy + (d.frame.y - minY + d.frame.h / 2) * scale)
+            }
         }
     }
 }

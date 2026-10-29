@@ -352,6 +352,11 @@ enum Screen {
         NSScreen.screens.map { (id(of: $0), quartz($0.visibleFrame)) }
     }
 
+    /// Alla skärmar för inställningarna: id, namn och hela ramen (Quartz), i macOS ordning.
+    static func displays() -> [(id: String, name: String, frame: Rect)] {
+        NSScreen.screens.map { (id(of: $0), $0.localizedName, quartz($0.frame)) }
+    }
+
     /// Ligger punkten i någon skärms menyrad (mellan skärmens överkant och den synliga ramen)?
     static func inMenuBar(_ x: Double, _ y: Double) -> Bool {
         NSScreen.screens.contains { s in
