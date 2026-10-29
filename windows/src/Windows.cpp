@@ -134,6 +134,37 @@ bool Windows::visibleRect(HWND h, RECT &out)
     return GetWindowRect(h, &out);
 }
 
+namespace {
+
+bool seeThrough(HWND h)
+{
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) return true;
+    if (!(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_LAYERED)) return false;
+    // Only a window that set a constant alpha answers; one drawn with
+    // UpdateLayeredWindow is hit tested by its pixels already.
+    BYTE alpha = 255;
+    DWORD flags = 0;
+    return GetLayeredWindowAttributes(h, nullptr, &alpha, &flags) && (flags & LWA_ALPHA) && alpha == 0;
+}
+
+} // namespace
+
+HWND Windows::rootAt(POINT p)
+{
+    HWND h = WindowFromPoint(p);
+    HWND root = h ? GetAncestor(h, GA_ROOT) : nullptr;
+    if (!root || !seeThrough(root)) return root;
+    // Down the z-order from it to the first window there that shows.
+    for (HWND w = GetWindow(root, GW_HWNDNEXT); w; w = GetWindow(w, GW_HWNDNEXT)) {
+        RECT r;
+        if (!IsWindowVisible(w) || !GetWindowRect(w, &r) || !PtInRect(&r, p)) continue;
+        if (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TRANSPARENT) continue;   // click-through, as WindowFromPoint has it
+        if (!seeThrough(w)) return w;
+    }
+    return nullptr;
+}
+
 bool Windows::isShellWindow(HWND h)
 {
     wchar_t cls[256];
@@ -247,12 +278,13 @@ RECT Windows::outer(HWND h, const RECT &v)
     return { v.left - m.left, v.top - m.top, v.right + m.right, v.bottom + m.bottom };
 }
 
-void Windows::step(HWND h, const RECT &v)
+RECT Windows::step(HWND h, const RECT &v)
 {
-    if (!IsWindow(h) || IsIconic(h) || IsZoomed(h)) return;
+    if (!IsWindow(h) || IsIconic(h) || IsZoomed(h)) return {};
     RECT w = outer(h, v);
     UINT f = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS | (sameSize(h, w) ? SWP_NOSIZE : 0);
-    SetWindowPos(h, nullptr, w.left, w.top, w.right - w.left, w.bottom - w.top, f);
+    if (!SetWindowPos(h, nullptr, w.left, w.top, w.right - w.left, w.bottom - w.top, f)) return {};
+    return w;
 }
 
 QVariantList Windows::monitors() const

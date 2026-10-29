@@ -299,8 +299,7 @@ void Hooks::pointerTick()
     if (!m_enabled || D.active) { m_cand = {}; m_n = 0; stopTimer(m_ptTimer, m_ptOn); return; }
     POINT p;
     if (!GetCursorPos(&p)) return;
-    HWND h = WindowFromPoint(p);
-    HWND root = h ? GetAncestor(h, GA_ROOT) : nullptr;
+    HWND root = Windows::rootAt(p);
     // Over our own windows (the tray menu) or a popup menu: says nothing
     // about the stash, so the state stands.
     wchar_t cls[64] = {};
@@ -612,8 +611,7 @@ bool Hooks::isStash(HWND h)
 // dialog of a stash counts as the stash). Anything else hides what is under it.
 HWND Hooks::stashAt(POINT p)
 {
-    HWND h = WindowFromPoint(p);
-    return stashAt(h ? GetAncestor(h, GA_ROOT) : nullptr);
+    return stashAt(Windows::rootAt(p));
 }
 
 HWND Hooks::stashAt(HWND root)

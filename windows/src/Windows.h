@@ -57,6 +57,11 @@ public:
     static HWND fromHex(const QString &s);
     static bool visibleRect(HWND h, RECT &out);
     static bool isShellWindow(HWND h);
+    // The top-level window under a point that can be seen there. Unlike
+    // WindowFromPoint, it looks through windows that are there for hit
+    // testing only: cloaked, or layered at alpha 0 (Outlook keeps one of
+    // WebView2's, 364 x 684, over the right edge of the screen).
+    static HWND rootAt(POINT p);
     // Explorer's taskbar: the first Shell_TrayWnd that isn't our own (Tray.h).
     static HWND explorerTray();
     static bool ownProcess(HWND h);
@@ -65,8 +70,9 @@ public:
     // release doesn't open Start.
     static void sendUnassignedKey();
     // One animation frame: a window in the normal state to a new place
-    // (visible bounds), posted so a slow app can't hold us up.
-    void step(HWND h, const RECT &visible);
+    // (visible bounds), posted so a slow app can't hold us up. Returns the
+    // window rect posted (empty when nothing was), to tell when it landed.
+    RECT step(HWND h, const RECT &visible);
 
 private:
     struct Proc { QString exe, app; bool elevated = false; };

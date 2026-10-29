@@ -14,7 +14,10 @@ class Windows;
 //
 // The real window is stepped with posted (async) SetWindowPos calls, so a
 // slow app can never stall us; a pure move costs the app nothing, DWM just
-// shifts its surface. A size change is applied once at the start, around
+// shifts its surface. A posted move still waits in the app's queue until its
+// thread gets to it, ahead of its input, so a frame is posted only once the
+// last one has landed: a slow app (Outlook, Teams) gets fewer, longer steps
+// instead of a backlog that holds up every click until it is worked off. A size change is applied once at the start, around
 // the window's centre, and only the position travels: resizing every frame
 // would make every app re-lay itself out 60 times a second.
 //
@@ -39,7 +42,8 @@ public:
     void cancelMoves(const QVariantList &ops);
 
 private:
-    struct Track { RECT from, to; qint64 start; int ms; };
+    // sent: the window rect last posted, while it hasn't landed (sentAt).
+    struct Track { RECT from, to; qint64 start; int ms; RECT sent{}; qint64 sentAt = -1; };
     void tick();
 
     Windows *m_win;

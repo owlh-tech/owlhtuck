@@ -35,6 +35,10 @@ bool sameRect(const RECT &a, const RECT &b)
         && std::abs(a.right - b.right) <= 1 && std::abs(a.bottom - b.bottom) <= 1;
 }
 
+// How long a posted frame may stay unapplied before the next one goes
+// anyway (an app that puts itself somewhere else never matches).
+constexpr qint64 LAND_MS = 120;
+
 } // namespace
 
 Motion::Motion(Windows *w) : m_win(w)
@@ -92,7 +96,7 @@ void Motion::animate(const QVariantList &ops, int ms)
                                { "w", w }, { "h", hh } };
             now.append(sized);
         }
-        m_tracks.insert(h, { from, to, t, ms });
+        m_tracks.insert(h, { from, to, t, ms, {}, -1 });
         rest(m);
     }
     if (!now.isEmpty()) m_win->apply(now);
@@ -105,13 +109,17 @@ void Motion::tick()
     qint64 t = m_clock.elapsed();
     for (auto it = m_tracks.begin(); it != m_tracks.end();) {
         HWND h = it.key();
-        const Track &k = it.value();
+        Track &k = it.value();
         if (!IsWindow(h)) { it = m_tracks.erase(it); continue; }
+        // The app hasn't moved the window to the last frame yet: skip this one.
+        RECT cur;
+        if (k.sentAt >= 0 && t - k.sentAt < LAND_MS && GetWindowRect(h, &cur) && !sameRect(cur, k.sent)) { ++it; continue; }
         double p = std::min(1.0, double(t - k.start) / k.ms);
         double e = ease(p);
         auto lerp = [e](LONG a, LONG b) { return LONG(std::lround(a + (b - a) * e)); };
         LONG x = lerp(k.from.left, k.to.left), y = lerp(k.from.top, k.to.top);
-        m_win->step(h, { x, y, x + (k.to.right - k.to.left), y + (k.to.bottom - k.to.top) });
+        k.sent = m_win->step(h, { x, y, x + (k.to.right - k.to.left), y + (k.to.bottom - k.to.top) });
+        k.sentAt = k.sent.right > k.sent.left ? t : -1;
         if (p >= 1.0) it = m_tracks.erase(it);
         else ++it;
     }
