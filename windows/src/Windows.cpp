@@ -278,15 +278,6 @@ RECT Windows::outer(HWND h, const RECT &v)
     return { v.left - m.left, v.top - m.top, v.right + m.right, v.bottom + m.bottom };
 }
 
-RECT Windows::step(HWND h, const RECT &v)
-{
-    if (!IsWindow(h) || IsIconic(h) || IsZoomed(h)) return {};
-    RECT w = outer(h, v);
-    UINT f = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS | (sameSize(h, w) ? SWP_NOSIZE : 0);
-    if (!SetWindowPos(h, nullptr, w.left, w.top, w.right - w.left, w.bottom - w.top, f)) return {};
-    return w;
-}
-
 QVariantList Windows::monitors() const
 {
     struct Ctx { const Windows *self; QVariantList out; } ctx{ this, {} };

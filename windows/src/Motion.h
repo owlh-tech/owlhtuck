@@ -1,9 +1,10 @@
 #pragma once
 
-#include <QElapsedTimer>
 #include <QHash>
-#include <QTimer>
 #include <QVariant>
+#include <atomic>
+#include <mutex>
+#include <thread>
 #include <windows.h>
 
 class Windows;
@@ -12,14 +13,24 @@ class Windows;
 // one long ease-out, cubic-bezier(0.23, 1, 0.32, 1): it leaves at once, so
 // it answers the hand, and spends the rest of its time settling.
 //
+// Frames are paced by the compositor, on a thread of their own: it wakes on
+// each tick of DWM's clock (DCompositionWaitForCompositorClock, or DwmFlush
+// before Windows 11) and steps every travelling window once. A timer can't
+// do this: Windows fires it on the system tick (15.6 ms), which drifts
+// against the display's refresh, so some frames got two steps and some
+// none, and anything else on the GUI thread held frames up as well.
+//
 // The real window is stepped with posted (async) SetWindowPos calls, so a
 // slow app can never stall us; a pure move costs the app nothing, DWM just
 // shifts its surface. A posted move still waits in the app's queue until its
 // thread gets to it, ahead of its input, so a frame is posted only once the
 // last one has landed: a slow app (Outlook, Teams) gets fewer, longer steps
-// instead of a backlog that holds up every click until it is worked off. A size change is applied once at the start, around
-// the window's centre, and only the position travels: resizing every frame
-// would make every app re-lay itself out 60 times a second.
+// instead of a backlog that holds up every click until it is worked off. A
+// size change is applied once at the start, around the window's centre, and
+// only the position travels: resizing every frame would make every app
+// re-lay itself out 60 times a second. The clock of a move starts on its
+// first frame, not when it was asked for, so the time an app takes over
+// that resize doesn't eat the head of the curve (where it moves the most).
 //
 // An event mid-flight retargets from where the window is now; nothing ever
 // waits for an animation to finish.
@@ -31,6 +42,7 @@ class Motion
 {
 public:
     explicit Motion(Windows *w);
+    ~Motion();
 
     // The same ops as Windows::apply. Moves of windows in the normal state
     // animate over `ms`; everything else (show, maximize, keep, z) is
@@ -42,12 +54,17 @@ public:
     void cancelMoves(const QVariantList &ops);
 
 private:
-    // sent: the window rect last posted, while it hasn't landed (sentAt).
-    struct Track { RECT from, to; qint64 start; int ms; RECT sent{}; qint64 sentAt = -1; };
-    void tick();
+    // Window rects (frame margins included). start: ms on the frame clock,
+    // -1 until the first frame. sent: the last left/top posted, while it
+    // hasn't landed (sentAt).
+    struct Track { RECT from, to; double start; int ms; POINT sent{}; double sentAt = -1; };
+    void run();
+    void tick(double t, double frame);
 
     Windows *m_win;
+    std::mutex m_lock;                 // m_tracks: the GUI thread sets, the frame thread steps
     QHash<HWND, Track> m_tracks;
-    QTimer m_timer;
-    QElapsedTimer m_clock;
+    HANDLE m_wake;                     // work for an idle frame thread, or quit
+    std::atomic<bool> m_quit{ false };
+    std::thread m_thread;
 };

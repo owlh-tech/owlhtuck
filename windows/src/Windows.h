@@ -69,10 +69,8 @@ public:
     // process that sent the last input, and breaks up a Win key press so its
     // release doesn't open Start.
     static void sendUnassignedKey();
-    // One animation frame: a window in the normal state to a new place
-    // (visible bounds), posted so a slow app can't hold us up. Returns the
-    // window rect posted (empty when nothing was), to tell when it landed.
-    RECT step(HWND h, const RECT &visible);
+    // The window rect for visible bounds: plus the window's frame margins.
+    RECT outer(HWND h, const RECT &visible);
 
 private:
     struct Proc { QString exe, app; bool elevated = false; };
@@ -80,7 +78,6 @@ private:
     RECT margins(HWND h);
     RECT normalRect(HWND h, const WINDOWPLACEMENT &wp);
     void setNormal(HWND h, const RECT &visible, UINT showCmd);
-    RECT outer(HWND h, const RECT &visible);
 
     bool m_selfElevated = false;
     QHash<DWORD, Proc> m_procs;
