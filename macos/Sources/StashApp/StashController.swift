@@ -549,7 +549,7 @@ final class StashController {
     }
 
     /// Där fönstret syns om man släpper nu. I en ränna: hela rutan som den ser ut utfälld vid kanten,
-    /// så det syns tydligt var den fäster. Ut på scenen: ingen, fönstret självt syns där det hamnar.
+    /// så det syns tydligt var den fäster. En stash ut på scenen: scenen, som den fyller (som Windows).
     private func ghostFrame(_ d: Drag, at p: CGPoint) -> Rect? {
         guard let z = d.zones else { return nil }
         switch d.drop {
@@ -564,7 +564,7 @@ final class StashController {
             r.pose = .peek
             return m.target(for: r, zones: zones).map { clipVertically($0, to: z.screen) }
         case .stage:
-            return nil      // fönstret självt visar var det hamnar: det stannar där det släpps
+            return z.stage  // skärm utan tuck har inga zoner: där stannar fönstret där det släpps
         }
     }
 
