@@ -12,6 +12,24 @@ windows. A stash stays live, peeks fully into view when the pointer rests on
 it, tucks back when the pointer goes to the stage, and stays out while you
 click in it.
 
+## Install
+
+For anyone who just wants to use it: run `OwlhTuck-Setup-<version>.exe`. It
+installs for the current user (no admin rights) under
+`%LOCALAPPDATA%\Programs\OwlhTuck`, adds OwlhTuck to the Start menu, starts it
+at sign-in (a checkbox in the installer; "Start at sign-in" in the settings
+later) and starts it when done. Everything it needs comes along (Qt, the C++
+runtime, Pocket). The first start turns stash mode on, with Pocket on the
+rail's Start button. It is not signed, so SmartScreen warns the first time:
+**More info**, then **Run anyway**. Uninstall from Settings > Apps; settings
+(`%LOCALAPPDATA%\tuck-win`, `%APPDATA%\pocket`) are kept.
+
+To make the installer: `package.cmd [version]` (default 0.1.0). It runs
+`build.cmd Release test`, stages a self-contained copy in `dist\stage` and
+compiles `installer\owlhtuck.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`) into `dist\OwlhTuck-Setup-<version>.exe`.
+Installing over a running copy asks it to quit first (`tuck-win.exe quit`).
+
 ## Build
 
 Needs the MSVC Build Tools (2022) and Qt 6.5+ for MSVC. Qt 6.10.3 was
@@ -120,11 +138,13 @@ on, for all of its windows. `forgetSizes` clears them.
 ### The rail
 
 While the mode is on, a rail runs across the top of the stage, tuck's top
-rail as a Windows cousin: Start on the left (PowerToys Command Palette, or
-Windows' Start with `startButton: "start"` or without Command Palette, or
-Pocket with `startButton: "pocket"`, see below);
-every open window in the middle (a click puts it on the stage, filling it,
-whether it was stashed, minimized or behind);
+rail as a Windows cousin: Start on the left (Pocket, see below; PowerToys
+Command Palette with `startButton: "palette"`, Windows' Start with `"start"`
+or when Command Palette isn't there);
+every open program in the middle, one icon each (a click puts its window on
+the stage, filling it, whether it was stashed, minimized or behind; with
+several windows, the one used last, or the next when one is in front, and
+hovering lists them by title);
 network, sound and battery on the right (scroll to set the volume), a chevron
 for the tray (every app's notification icon, its own picture, in a flyout:
 click, double click, right click for its menu), then the date and time
@@ -154,7 +174,7 @@ acrylic with them on. `rail: false` in the settings turns it off;
 
 ### Pocket
 
-With `startButton: "pocket"`, tuck-win runs [Pocket](pocket) in its own
+With `startButton: "pocket"` (the default), tuck-win runs [Pocket](pocket) in its own
 process and the rail's Start button opens and closes it. Pocket keeps its
 own settings (`%APPDATA%\pocket\settings.json`, its hotkey among them) and
 moves instantly when tuck-win's `motionMs` is 0. It is made only while the setting is
@@ -172,7 +192,7 @@ focused), and **Stash left / right** stash it.
 focused window), `restoreAll`, `rescue` (restore everything in the saved
 records, even with the mode off), `toggle`, `enable 0|1`,
 `set <key> <value>`, `forgetSizes`, `settings` (opens the settings window),
-`status` (writes `status.json`).
+`status` (writes `status.json`), `quit` (as the tray's Quit).
 
 ### State
 
@@ -184,7 +204,7 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   `defaultWidth` (0.15 to 0.50) and `defaultHeight` (0.20 to 0.90),
   `minHeight`, `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
-  (palette | start | pocket),
+  (pocket | palette | start; pocket by default),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizeShares` (remembered
   sizes, as shares of the usable area). Edits are picked up while it runs.

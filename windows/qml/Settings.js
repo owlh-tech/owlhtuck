@@ -29,7 +29,7 @@ var DEFAULTS = {
     sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120,
     clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
-    hideTaskbar: false, rail: true, railPosition: "top", startButton: "palette"
+    hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket"
 }
 
 // What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour

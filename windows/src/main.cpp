@@ -19,7 +19,8 @@
 //   tuck-win.exe <command>    send a command to the running instance:
 //                             left | right | unstash | others | restoreAll |
 //                             swap | toggle | enable 0|1 | rescue | status |
-//                             set <key> <value> | forgetSizes | settings
+//                             set <key> <value> | forgetSizes | settings |
+//                             quit
 
 namespace {
 

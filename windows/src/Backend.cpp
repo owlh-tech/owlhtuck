@@ -6,11 +6,13 @@
 #include <QAction>
 #include <QApplication>
 #include <QDesktopServices>
+#include <QFileInfo>
 #include <QJSValue>
 #include <QMenu>
 #include <QPainter>
 #include <QScreen>
 #include <QSystemTrayIcon>
+#include <QTimer>
 #include <QUrl>
 #include <QWindow>
 #include <dwmapi.h>
@@ -215,6 +217,10 @@ void Backend::refreshTouchpad()
 }
 
 bool Backend::focus(const QString &hwnd) { return m_win.focus(Windows::fromHex(hwnd)); }
+
+bool Backend::hasJson(const QString &name) const { return QFileInfo::exists(m_store.path(name)); }
+
+void Backend::quit() { QTimer::singleShot(0, qApp, &QCoreApplication::quit); }
 
 // Another process's window: Windows answers from its own copy of the title,
 // without asking the window, so a hung one can't hold the rail up.

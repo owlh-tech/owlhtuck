@@ -72,7 +72,7 @@ QtObject {
     // "pocket" (Pocket, hosted in tuck-win; a standalone pocket.exe that
     // already runs is used instead). Only with "pocket" is Pocket made, so
     // its hotkey is taken only then.
-    property string startButton: "palette"
+    property string startButton: "pocket"
     // Process names (regular expressions, case-insensitive) never stashed,
     // as the user listed them. Windows' own shell (Settings.BUILTIN_EXCLUDE)
     // is left alone on top of these.
@@ -1310,6 +1310,7 @@ QtObject {
         case "forgetSizes": return forgetSizes()
         case "status":     Backend.writeJson("status.json", status()); return "ok"
         case "settings":   Backend.showSettings(); return "ok"
+        case "quit":       Backend.quit(); return "ok"
         }
         console.warn("[stash] unknown command", name)
         return "unknown"
@@ -1395,6 +1396,10 @@ QtObject {
         watch: true
         onLoaded: (d) => {
             if (d && d.enabled !== undefined) root.enabled = !!d.enabled
+            // A first start (no file at all, not an unreadable one): the
+            // mode comes on, as someone who just installed it expects, and
+            // the file is written.
+            if (!Backend.hasJson("settings.json")) { root.enabled = true; root._migrated = true }
             root._readSettings(d)
             root._loadDone()
         }

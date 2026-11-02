@@ -77,6 +77,12 @@ public:
     // under every other window.
     Q_INVOKABLE void initOverlay(QObject *window, bool bottom);
     Q_INVOKABLE QVariant readJson(const QString &name) { return m_store.read(name); }
+    // Whether the file is there at all (unreadable counts): none means a
+    // first start.
+    Q_INVOKABLE bool hasJson(const QString &name) const;
+    // Quit as the tray's Quit does, once the command that asked has its
+    // answer (`tuck-win.exe quit`, the installer's).
+    Q_INVOKABLE void quit();
     Q_INVOKABLE bool writeJson(const QString &name, const QVariant &v);
     Q_INVOKABLE void watchJson(const QString &name) { m_store.watch(name); }
     Q_INVOKABLE void openFile(const QString &name);
