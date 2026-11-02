@@ -215,6 +215,117 @@ TestCase {
         compare(_cards().filter(function(c) { return c.title === "Steam" }).length, 0)
     }
 
+    // An ultrawide (the primary) with a 1080p to its right, as
+    // Backend.monitors gives them.
+    readonly property var twoMonitors: [
+        { id: "\\\\.\\DISPLAY1", key: "k1", label: "DELL U3419W", primary: true, x: 0, y: 0, w: 3440, h: 1440 },
+        { id: "\\\\.\\DISPLAY2", key: "k2", label: "Display 2", primary: false, x: 3440, y: 180, w: 1920, h: 1080 }
+    ]
+    function _tiles() {
+        var p = findChild(page, "monitorPicker")
+        return _all(p, function(c) { return c.objectName === "monitorTile" })
+    }
+
+    function test_monitors_only_with_more_than_one() {
+        var p = findChild(page, "monitorPicker")
+        verify(!p.visible)
+        page.monitors = [twoMonitors[0]]
+        verify(!p.visible)
+        compare(_cards().filter(function(c) { return c.title === "Inner edges" }).length, 0)
+        page.monitors = twoMonitors
+        waitForRendering(page)
+        verify(p.visible)
+        compare(_cards().map(function(c) { return c.title }).slice(0, 3), ["Stash mode", "Inner edges", "Sides"])
+        // Drawn where they sit: the second to the right of the first, lower
+        // down, and smaller.
+        var t = _tiles()
+        compare(t.length, 2)
+        verify(t[1].x > t[0].x + t[0].width - 8)
+        verify(t[1].y > t[0].y)
+        verify(t[1].height < t[0].height)
+        verify(t[0].on && t[1].on)
+    }
+
+    function test_monitor_toggle_drafts() {
+        page.monitors = twoMonitors
+        waitForRendering(page)
+        var t = _tiles()
+        // A click on the tile turns tuck off there: into the draft only.
+        mouseClick(t[1])
+        compare(page.val("disabledMonitors"), ["k2"])
+        compare(page.pending, 1)
+        compare(svc.disabledMonitors, [])
+        verify(!t[1].on)
+        // The last one on can't be turned off.
+        verify(!t[0].free)
+        mouseClick(t[0])
+        compare(page.val("disabledMonitors"), ["k2"])
+        verify(t[0].on)
+        verify(!page.putMonitor("k1", false))
+        // The check box turns it back on: back where the service is.
+        mouseClick(findChild(t[1], "monitorCheck"))
+        compare(page.pending, 0)
+        verify(t[1].on && t[0].free)
+        // Apply hands it over with the plain settings.
+        mouseClick(t[0])
+        page.put("motionMs", 200)
+        mouseClick(findChild(page, "applyButton"))
+        compare(_called("setValues"), [["setValues", { disabledMonitors: ["k1"], motionMs: 200 }, undefined]])
+        compare(svc.disabledMonitors, ["k1"])
+        compare(page.pending, 0)
+        verify(!t[0].on && t[1].on)
+        // Discard drops a change.
+        mouseClick(t[0])
+        compare(page.val("disabledMonitors"), [])
+        verify(t[0].on)
+        mouseClick(_button("Discard"))
+        compare(page.pending, 0)
+        verify(!t[0].on)
+        // Reset to defaults leaves them alone.
+        mouseClick(t[0])
+        mouseClick(_button("Reset to defaults"))
+        compare(page.val("disabledMonitors"), [])
+    }
+
+    function test_monitor_keys_kept() {
+        // A monitor unplugged now keeps its choice.
+        svc.disabledMonitors = ["gone"]
+        page.monitors = twoMonitors
+        verify(page.putMonitor("k2", false))
+        compare(page.val("disabledMonitors"), ["gone", "k2"])
+        // None on (the ones with tuck unplugged): the primary counts as on,
+        // and turning another on keeps it on.
+        page.discard()
+        svc.disabledMonitors = ["k1", "k2"]
+        compare(page.monitorsOn, ["k1"])
+        var t = _tiles()
+        verify(t[0].on && !t[0].free && !t[1].on)
+        verify(page.putMonitor("k2", true))
+        compare(page.val("disabledMonitors"), [])
+        verify(t[0].on && t[1].on)
+    }
+
+    function test_inner_edges_combo() {
+        page.monitors = twoMonitors
+        waitForRendering(page)
+        var c = findChild(page, "innerEdgesCombo")
+        compare(c.currentIndex, 0)
+        c.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        compare(page.val("innerEdges"), "contained")
+        compare(svc.innerEdges, "off")
+        compare(page.pending, 1)
+        verify(!page.put("innerEdges", "both"), "not one of the choices")
+        mouseClick(findChild(page, "applyButton"))
+        compare(_called("setValues"), [["setValues", { innerEdges: "contained" }, undefined]])
+        compare(svc.innerEdges, "contained")
+        c.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        compare(page.val("innerEdges"), "off")
+        mouseClick(_button("Discard"))
+        compare(c.currentIndex, 1)
+    }
+
     function test_buttons() {
         var forget = _button("Forget"), restore = _button("Restore all")
         verify(forget.enabled && restore.enabled)

@@ -63,6 +63,7 @@ qt_add_qml_module(tuck-win
         qml/SettingsCard.qml
         qml/SettingsExpander.qml
         qml/SettingsHeader.qml
+        qml/MonitorPicker.qml
         qml/FluentToggle.qml
         qml/FluentSlider.qml
         qml/FluentComboBox.qml

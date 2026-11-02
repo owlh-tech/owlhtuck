@@ -14,8 +14,11 @@ import "Settings.js" as Settings
 // one relayout); Discard drops it. So a slider dragged across its range
 // moves the preview, not every window on the screen. An edit to
 // settings.json or `tuck-win.exe set` still shows at once for a setting the
-// draft doesn't hold. The mode, Restore all, Forget, Start at sign-in and
-// the app list are actions, not settings, and still happen at once.
+// draft doesn't hold. The monitors without tuck (`disabledMonitors`, kept
+// apart from Settings.SPEC like the app list) are drafted and applied the
+// same way, in the same setValues. The mode, Restore all, Forget, Start at
+// sign-in and the app list are actions, not settings, and still happen at
+// once.
 //
 // Kept apart from SettingsWindow so a test can load it with a stand-in
 // service (tests/tst_settingswindow.qml).
@@ -36,7 +39,7 @@ Item {
         return o
     }
     function put(key, v) {
-        v = Settings.valid(key, v)
+        v = _valid(key, v)
         if (v === undefined) return false
         var d = Object.assign({}, draft)
         if (v === service[key]) delete d[key]
@@ -52,6 +55,54 @@ Item {
         var v = Settings.sidesFor(l, r)
         return v !== null && put("sides", v)
     }
+    // Settings.valid, and the inner edges' two choices while Settings.js
+    // doesn't list them yet.
+    readonly property var innerEdgesChoices: ["off", "contained"]
+    function _valid(key, v) {
+        if (key === "innerEdges" && !Settings.SPEC.hasOwnProperty(key))
+            return innerEdgesChoices.indexOf(v) >= 0 ? v : undefined
+        return Settings.valid(key, v)
+    }
+
+    // The monitors (Backend.monitors: id, key, label, x, y, w, h, primary),
+    // for the per-monitor switch. A test sets them.
+    property var monitors: backend ? backend.monitors : []
+    readonly property bool multiMonitor: monitors.length > 1
+    function _key(m) { return m.key || m.id }
+    // Where tuck is on: every connected monitor not in disabledMonitors, or
+    // the primary if that leaves none (the enabled ones were unplugged), as
+    // the service counts them.
+    readonly property var monitorsOn: {
+        var off = val("disabledMonitors") || [], on = [], primary = null
+        for (var i = 0; i < monitors.length; i++) {
+            var k = _key(monitors[i])
+            if (off.indexOf(k) < 0) on.push(k)
+            if (monitors[i].primary) primary = k
+        }
+        if (!on.length && primary !== null) on.push(primary)
+        return on
+    }
+    // Tuck on or off on one monitor, into the draft as `disabledMonitors`
+    // (the keys of the monitors without tuck, those unplugged now kept as
+    // they were). The last one on can't be turned off (false).
+    function putMonitor(key, on) {
+        var keys = monitors.map(_key)
+        if (keys.indexOf(key) < 0) return false
+        var now = monitorsOn.slice(), at = now.indexOf(key)
+        if (!!on === (at >= 0)) return true
+        if (on) now.push(key)
+        else if (now.length <= 1) return false
+        else now.splice(at, 1)
+        var off = (val("disabledMonitors") || []).filter(function(k) { return keys.indexOf(k) < 0 })
+        for (var i = 0; i < keys.length; i++) if (now.indexOf(keys[i]) < 0) off.push(keys[i])
+        var d = Object.assign({}, draft), was = service.disabledMonitors || []
+        var same = off.length === was.length && off.every(function(k) { return was.indexOf(k) >= 0 })
+        if (same) delete d.disabledMonitors
+        else d.disabledMonitors = off
+        draft = d
+        return true
+    }
+
     // Reset to defaults: into the draft too, so it can be looked at first.
     function putDefaults() {
         for (var i = 0; i < Settings.RESET.length; i++) put(Settings.RESET[i], Settings.DEFAULTS[Settings.RESET[i]])
@@ -150,6 +201,38 @@ Item {
                 }
             }
 
+            // ── Monitors ───────────────────────────────────────────
+            // With more than one connected: on which tuck runs, and what
+            // happens where two meet.
+            SettingsHeader { width: parent.width; visible: page.multiMonitor; text: "Monitors" }
+
+            MonitorPicker {
+                objectName: "monitorPicker"
+                width: parent.width
+                visible: page.multiMonitor
+                monitors: page.monitors
+                enabledKeys: page.monitorsOn
+                note: page.monitorsOn.length > 1
+                    ? "Click a monitor to turn tuck on or off there"
+                    : "Tuck stays on at least one monitor. Turn another one on first."
+                onToggled: (key, on) => page.putMonitor(key, on)
+            }
+            SettingsCard {
+                width: parent.width
+                visible: page.multiMonitor
+                glyph: ""
+                title: "Inner edges"
+                description: "An inner edge is one that touches another monitor"
+                FluentComboBox {
+                    objectName: "innerEdgesCombo"
+                    anchors.verticalCenter: parent.verticalCenter
+                    model: [{ text: "No gutter", value: "off" },
+                            { text: "Gutter, stash kept on its monitor", value: "contained" }]
+                    currentValue: page.val("innerEdges")
+                    onActivated: (v) => page.put("innerEdges", v)
+                }
+            }
+
             // ── Gutters ────────────────────────────────────────────
             SettingsHeader { width: parent.width; text: "Gutters" }
 
@@ -157,7 +240,7 @@ Item {
                 objectName: "preview"
                 width: parent.width
                 values: page.values
-                monitors: page.backend ? page.backend.monitors : []
+                monitors: page.monitors
             }
 
             SettingsExpander {
