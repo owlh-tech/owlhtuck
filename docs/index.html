@@ -90,7 +90,10 @@ h1 span { color: var(--mist); }
 .stage-win .body { gap: 1.25cqw; padding-left: 3cqw; }
 .code { display: flex; gap: .6cqw; }
 .code .ln:first-child { flex: 0 0 auto; }
-.stash { cursor: default; transition: transform .5s cubic-bezier(0, 0, .58, 1), box-shadow .3s; will-change: transform; }
+.win { transition: left .45s cubic-bezier(.3, 0, .2, 1), top .45s cubic-bezier(.3, 0, .2, 1), width .45s cubic-bezier(.3, 0, .2, 1), height .45s cubic-bezier(.3, 0, .2, 1), transform .5s cubic-bezier(0, 0, .58, 1), box-shadow .3s; }
+.stash { cursor: default; will-change: transform; }
+.stash .bar { cursor: grab; touch-action: none; }
+.win.dragging { transition: none; z-index: 6; cursor: grabbing; }
 .stash.left { left: -20%; width: 32%; }
 .stash.right { left: 88%; width: 32%; }
 .stash[data-pose="peek"], .stash[data-pose="held"] { z-index: 5; }
@@ -161,7 +164,7 @@ footer p { margin: 0; max-width: 62ch; }
   .hint { bottom: 3%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stash, .hint { transition: none; }
+  .win, .hint { transition: none; }
 }
 </style>
 </head>
@@ -185,7 +188,7 @@ footer p { margin: 0; max-width: 62ch; }
       <div class="menubar"><i></i><i></i><i></i><i></i><i></i></div>
       <div class="hairline"></div>
 
-      <div class="win stage-win" data-stage>
+      <div class="win stage-win" data-name="Draft.md">
         <div class="bar"><s></s><s></s><s></s><em>Draft.md</em></div>
         <div class="body" id="code"></div>
       </div>
@@ -218,7 +221,7 @@ footer p { margin: 0; max-width: 62ch; }
       <div class="move"><h3>Stash</h3><code>tucked</code><p>Drag a window to the screen edge, or press a key. It hangs in the gutter, still running, with enough showing to recognise it.</p></div>
       <div class="move"><h3>Peek</h3><code>peek</code><p>Rest the pointer on it for a moment and it slides fully in, in front of everything. Sweeping past it does nothing.</p></div>
       <div class="move"><h3>Hold</h3><code>held</code><p>Click inside a peeking window and it stays out while you work in it, so you can drag a file out across the stage.</p></div>
-      <div class="move"><h3>Swap</h3><code>stage &#8644; stash</code><p>Trade a stash with the window on the stage in one move. Each takes the other's place.</p></div>
+      <div class="move"><h3>Swap</h3><code>stash &#8644; stage</code><p>Drag a stash by its title bar onto the stage and it takes over. The window that was there takes its spot in the gutter.</p></div>
     </div>
   </section>
 
@@ -288,37 +291,42 @@ build\tuck-win.exe</pre>
     code.appendChild(row);
   });
 
-  // pose machine, a small subset of the spec: tucked, rest, peek, held
+  // pose machine, a small subset of the spec: tucked, rest, peek, held, plus drag onto the stage
   var desk = document.getElementById('desk');
   var hint = document.getElementById('hint');
   var readout = document.getElementById('readout');
+  var stage = desk.querySelector('.stage-win');
   var stashes = Array.prototype.slice.call(desk.querySelectorAll('.stash'));
-  var chips = stashes.map(function (s) {
+  var chips = new Map();
+  stashes.forEach(function (s) {
     var c = document.createElement('span');
     c.className = 'chip';
     readout.appendChild(c);
-    return c;
+    chips.set(s, c);
   });
   function setPose(s, pose) {
     s.dataset.pose = pose;
-    var c = chips[stashes.indexOf(s)];
+    var c = chips.get(s);
     c.dataset.pose = pose;
     c.innerHTML = '<b>' + s.dataset.name + '</b><i>' + pose + '</i>';
   }
   stashes.forEach(function (s) { setPose(s, 'tucked'); });
+  function say(text) { hint.textContent = text; hint.style.opacity = '1'; }
+  function quiet() { hint.style.opacity = '0'; }
 
-  var DWELL = 150, timer = null, pending = null, pressed = null, used = false;
+  var DWELL = 150, timer = null, pending = null, pressed = null, drag = null, step = 0;
   function targetOf(el) { return el && el.closest ? el.closest('.stash') : null; }
   function enter(s) {
     stashes.forEach(function (o) {
       if (o === s) { if (o.dataset.pose !== 'held') setPose(o, 'peek'); }
       else if (o.dataset.pose === 'peek') setPose(o, 'rest');
     });
-    if (!used) { used = true; hint.textContent = 'Now move back to the stage'; }
+    if (step === 0) { step = 1; say('Now move back to the stage'); }
   }
   function leaveStage() {
     stashes.forEach(function (o) { if (o.dataset.pose !== 'held') setPose(o, 'tucked'); });
-    if (used) hint.style.opacity = '0';
+    if (step === 1) { step = 2; say('Drag a window by its title bar onto the stage'); }
+    else if (step > 2) quiet();
   }
   function report(where) {
     if (where === pending) return;
@@ -330,7 +338,51 @@ build\tuck-win.exe</pre>
       else if (where) enter(where);
     }, DWELL);
   }
+  function local(e) {
+    var r = desk.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+  }
+
+  // the stash takes the stage; the stage window takes the stash's spot in the gutter
+  function takeOver(s) {
+    var side = s.classList.contains('left') ? 'left' : 'right';
+    var top = s.dataset.top, height = s.dataset.height;
+    var old = stage;
+    var c = chips.get(s);
+    chips.delete(s);
+    s.classList.remove('stash', 'left', 'right', 'dragging');
+    s.classList.add('stage-win');
+    s.removeAttribute('data-pose');
+    s.removeAttribute('tabindex');
+    s.style.left = ''; s.style.top = ''; s.style.height = ''; s.style.transform = '';
+    old.classList.remove('stage-win');
+    old.classList.add('stash', side);
+    old.setAttribute('tabindex', '0');
+    old.style.top = top; old.style.height = height;
+    old.dataset.top = top; old.dataset.height = height;
+    stashes[stashes.indexOf(s)] = old;
+    chips.set(old, c);
+    setPose(old, 'tucked');
+    stage = s;
+    if (step <= 2) { step = 3; say(s.dataset.name + ' took the stage. ' + old.dataset.name + ' went to its spot.'); setTimeout(quiet, 2600); }
+  }
+  stashes.forEach(function (s) { s.dataset.top = s.style.top; s.dataset.height = s.style.height; });
+
   desk.addEventListener('pointermove', function (e) {
+    if (drag) {
+      var p = local(e);
+      if (!drag.moving && Math.hypot(p.x - drag.x0, p.y - drag.y0) < 6) return;
+      if (!drag.moving) {
+        drag.moving = true;
+        var r = drag.s.getBoundingClientRect(), d = desk.getBoundingClientRect();
+        drag.left = r.left - d.left; drag.top = r.top - d.top;
+        drag.s.classList.add('dragging');
+        drag.s.style.transform = 'none';
+      }
+      drag.s.style.left = (drag.left + p.x - drag.x0) + 'px';
+      drag.s.style.top = (drag.top + p.y - drag.y0) + 'px';
+      return;
+    }
     if (e.pointerType === 'touch') return;
     report(targetOf(e.target) || 'stage');
   });
@@ -342,23 +394,39 @@ build\tuck-win.exe</pre>
       pressed = s;
       stashes.forEach(function (o) { if (o !== s && o.dataset.pose !== 'tucked') setPose(o, 'rest'); });
       setPose(s, 'held');
-      if (!used) { used = true; hint.textContent = 'Now tap the stage'; }
+      if (e.target.closest('.bar')) {
+        var p = local(e);
+        drag = { s: s, x0: p.x, y0: p.y, moving: false };
+        try { desk.setPointerCapture(e.pointerId); } catch (err) {}
+      }
+      if (step === 0) { step = 1; say('Now tap the stage'); }
     } else {
       stashes.forEach(function (o) { setPose(o, 'tucked'); });
-      if (used) hint.style.opacity = '0';
+      if (step === 1) leaveStage();
     }
   });
   window.addEventListener('pointerup', function (e) {
     if (!pressed) return;
     var s = pressed; pressed = null;
+    if (drag && drag.moving) {
+      var p = local(e);
+      var onStage = p.x > p.w * .16 && p.x < p.w * .84;
+      var far = Math.hypot(p.x - drag.x0, p.y - drag.y0) >= 80;
+      drag = null;
+      if (onStage && far) { takeOver(s); pending = null; return; }
+      s.classList.remove('dragging');
+      s.style.left = ''; s.style.transform = ''; s.style.top = s.dataset.top;
+    }
+    drag = null;
     setPose(s, 'peek');
     if (e.pointerType !== 'touch') { pending = null; report(targetOf(document.elementFromPoint(e.clientX, e.clientY)) || (desk.contains(e.target) ? 'stage' : null)); }
   });
-  stashes.forEach(function (s) {
-    s.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (s.dataset.pose === 'peek') leaveStage(); else enter(s); }
-      if (e.key === 'Escape') leaveStage();
-    });
+  desk.addEventListener('keydown', function (e) {
+    var s = targetOf(e.target);
+    if (!s) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (s.dataset.pose === 'peek') leaveStage(); else enter(s); }
+    if (e.key === 'Escape') leaveStage();
+    if (e.key === 'j' || e.key === 'J') { e.preventDefault(); takeOver(s); }
   });
 
   // keys table
