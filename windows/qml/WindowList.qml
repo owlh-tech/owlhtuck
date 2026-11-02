@@ -2,16 +2,17 @@ import QtQuick
 import QtQuick.Window
 
 // Under a program's icon on the rail, after a short rest: its windows by
-// title (a browser's is its active tab, Explorer's its folder), in the order
+// title (its windows on the rail's monitor; a browser's title is its active
+// tab, Explorer's its folder), in the order
 // they showed up, the one in front marked. The windows of one program share
 // an icon; this tells them apart. A click on a title puts that window on the
-// stage. Once it shows, moving along the rail switches it at
+// rail's monitor's stage. Once it shows, moving along the rail switches it at
 // once, with no rest and no animation, and the titles follow the windows
 // while it is open.
 Window {
     id: list
     required property var service
-    required property var rail           // the Rail: windowsOf(), activeAddr, panelEdge
+    required property var rail           // the Rail: windowsOf(), activeAddr, panelEdge, monitorId
     property string key: ""              // the program under the pointer
     property var rows: []                // [{ addr, title }]
     property real anchorCenter: 0
@@ -75,10 +76,10 @@ Window {
         }
     }
 
-    // The primary monitor's work area: the list stays inside it.
+    // The rail's monitor's work area: the list stays inside it.
     readonly property var work: {
         var ms = Backend.monitors
-        for (var i = 0; i < ms.length; i++) if (ms[i].primary) return ms[i].work
+        for (var i = 0; i < ms.length; i++) if (ms[i].id === list.rail.monitorId) return ms[i].work
         return null
     }
 
@@ -168,7 +169,7 @@ Window {
                     onClicked: {
                         var a = row.modelData.addr
                         list.dismiss()
-                        list.service.present(a)
+                        list.service.present(a, list.rail.monitorId)
                     }
                 }
             }

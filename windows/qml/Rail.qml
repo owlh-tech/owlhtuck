@@ -2,22 +2,27 @@ import QtQuick
 import QtQuick.Window
 
 // The rail: tuck's top rail, as a Windows cousin (at the top of the stage,
-// or its bottom: `railPosition`). Same shape (a floating
+// or its bottom: `railPosition`). One per monitor tuck runs on, across that
+// monitor's stage (Main.qml makes them). Same shape (a floating
 // strip across the stage that narrows with the hairline when the gutters
 // change), Windows 11's materials (the native surface beneath, Segoe UI
 // Variable and Fluent icons, Fluent's quiet hover fills). It takes over what
 // the hidden taskbar held that matters day to day:
 //   left    Start (Command Palette, Windows' Start or Pocket: setting
 //           `startButton`)
-//   middle  every open program, one icon each, in the order they opened; a
-//           click puts its window on the stage, filling it, whether it was
-//           stashed, minimized or behind (with several, the one used last,
-//           or the next); hovering lists its windows by title
+//   middle  every program with a window on this monitor, one icon each, in
+//           the order they opened; a click puts its window on this
+//           monitor's stage, filling it, whether it was stashed, minimized
+//           or behind (with several, the one used last, or the next);
+//           hovering lists its windows here by title
 //   right   network, sound and battery (opens the status panel; the wheel
 //           sets the volume), then the date and time (opens the calendar)
 Window {
     id: win
     required property var service
+    // The monitor this rail is on (its runtime id, as `zones` and the
+    // snapshot's clients name it).
+    required property string monitorId
     // `edge`: the rail's side its panels open from (its bottom, or its top
     // when it sits at the bottom of the screen).
     signal clockClicked(real right, real edge)
@@ -41,16 +46,16 @@ Window {
         return Math.abs(best - want) <= Math.max(1, want / 16) ? best : want
     }
 
-    readonly property var zone: { service.zones; return service.zoneById(service.primaryId) }
-    property var bar: Backend.topBar()
+    readonly property var zone: { service.zones; return service.zoneById(monitorId) }
+    property var bar: Backend.topBar(monitorId)
     Connections {
         target: Backend
-        function onMonitorsChanged() { win.bar = Backend.topBar() }
+        function onMonitorsChanged() { win.bar = Backend.topBar(win.monitorId) }
     }
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
-    visible: service.enabled && service.rail && zone !== null && bar.h > 0 && service.fullscreenMonitor !== service.primaryId
+    visible: service.enabled && service.rail && zone !== null && bar.h > 0 && service.fullscreenMonitor !== monitorId
 
     // Across the stage, hairline to hairline, moving with it.
     x: zone ? zone.fl : 0
@@ -79,7 +84,8 @@ Window {
         id: start
         anchors { left: parent.left; leftMargin: win.px(4); verticalCenter: parent.verticalCenter }
         width: win.px(36)
-        onClicked: Backend.openShell(service.startButton)
+        // Pocket opens on this rail's monitor (the others ignore it).
+        onClicked: Backend.openShell(service.startButton, win.monitorId)
         Grid {
             anchors.centerIn: parent
             columns: 2
@@ -96,7 +102,9 @@ Window {
     }
 
     // ── Middle: the open programs ──────────────────────────────────
-    // One button per program (groupKey), its windows behind it. A program's
+    // One button per program (groupKey), its windows on this monitor behind
+    // it: a program with windows on two monitors shows on both rails, each
+    // with its own. A window that moves here counts as new. A program's
     // place in the row is kept from when its first window showed up, and a
     // window's place among its program's from when it did, so focusing one
     // doesn't shuffle them. Only programs that came or went are added or
@@ -114,7 +122,7 @@ Window {
         var snap = Backend.snapshot(), info = {}, fresh = []
         for (var i = 0; i < snap.clients.length; i++) {
             var c = snap.clients[i]
-            if (c.cloaked || !c.exe || service.excluded(c.exe)) continue
+            if (c.cloaked || !c.exe || c.monitor !== monitorId || service.excluded(c.exe)) continue
             info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized, title: c.title, key: groupKey(c) }
             fresh.push(c.addr)
         }
@@ -161,7 +169,7 @@ Window {
         var at = ws.indexOf(activeAddr), pick = ws[0]
         if (at >= 0) pick = ws[(at + 1) % ws.length]
         else for (var i = 1; i < ws.length; i++) if ((lastFront[ws[i]] || 0) > (lastFront[pick] || 0)) pick = ws[i]
-        service.present(pick)
+        service.present(pick, monitorId)
     }
 
     // One program, for the window list: its exe, so a browser's profiles
