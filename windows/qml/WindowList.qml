@@ -88,7 +88,8 @@ Window {
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
-    visible: shown && rail.visible && service.enabled
+    // Only a program with several windows has a list: one window is its icon.
+    visible: shown && rows.length > 1 && rail.visible && service.enabled
     width: Math.ceil(Math.min(widest, maxText)) + px(24) + 2 * pad
     height: rows.length * rowH + 2 * pad
     x: {
