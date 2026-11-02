@@ -70,6 +70,9 @@ public:
     Q_INVOKABLE void setTracking(const QVariantMap &t);
     Q_INVOKABLE void resetPointer();
     Q_INVOKABLE bool focus(const QString &hwnd);
+    // A window's title as it is now: the rail's window list keeps up with
+    // tabs and folders while it is open.
+    Q_INVOKABLE QString titleOf(const QString &hwnd) const;
     // Our overlays: no activation, never a candidate; `bottom` keeps one
     // under every other window.
     Q_INVOKABLE void initOverlay(QObject *window, bool bottom);

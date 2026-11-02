@@ -216,6 +216,15 @@ void Backend::refreshTouchpad()
 
 bool Backend::focus(const QString &hwnd) { return m_win.focus(Windows::fromHex(hwnd)); }
 
+// Another process's window: Windows answers from its own copy of the title,
+// without asking the window, so a hung one can't hold the rail up.
+QString Backend::titleOf(const QString &hwnd) const
+{
+    wchar_t t[512];
+    int n = GetWindowTextW(Windows::fromHex(hwnd), t, 512);
+    return QString::fromWCharArray(t, n > 0 ? n : 0);
+}
+
 void Backend::initOverlay(QObject *window, bool bottom)
 {
     auto *w = qobject_cast<QWindow *>(window);

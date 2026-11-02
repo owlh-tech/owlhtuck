@@ -108,7 +108,9 @@ Window {
         for (var i = 0; i < snap.clients.length; i++) {
             var c = snap.clients[i]
             if (c.cloaked || !c.exe || service.excluded(c.exe)) continue
-            info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized }
+            // `key`: one program, as the taskbar groups them (a web app has
+            // its own id, apart from its browser).
+            info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized, title: c.title, key: c.appId || c.exe }
             fresh.push(c.addr)
         }
         var kept = {}
@@ -122,8 +124,28 @@ Window {
         for (var j = fresh.length - 1; j >= 0; j--) if (!kept[fresh[j]]) taskModel.append({ addr: fresh[j] })
         taskInfo = info
         activeAddr = snap.active
+        windowList.sync()
     }
-    onVisibleChanged: refreshTasks()
+    onVisibleChanged: { if (!visible) windowList.dismiss(); refreshTasks() }
+
+    // The windows of the program `addr` belongs to, in the rail's order, by
+    // title (the program's name when a window has none).
+    function siblings(addr) {
+        var key = (taskInfo[addr] || {}).key, out = []
+        if (!key) return out
+        for (var i = 0; i < taskModel.count; i++) {
+            var a = taskModel.get(i).addr, t = taskInfo[a]
+            if (t && t.key === key) out.push({ addr: a, title: t.title || t.app || t.exe })
+        }
+        return out
+    }
+
+    // Hovering a window's icon lists its program's windows by title.
+    WindowList {
+        id: windowList
+        service: win.service
+        rail: win
+    }
     Connections {
         target: Backend
         function onWindowsChanged() { win.refreshTasks() }
@@ -149,7 +171,8 @@ Window {
                 readonly property var info: win.taskInfo[addr] || ({})
                 readonly property bool active: win.activeAddr === addr
                 width: tasks.slot
-                onClicked: service.present(addr)
+                onClicked: { windowList.dismiss(); service.present(addr) }
+                onHoveredChanged: hovered ? windowList.point(task, addr) : windowList.leave(addr)
 
                 // At its own size, one image pixel to a screen pixel. Asked
                 // again a moment after the window shows up (some set their
@@ -341,6 +364,7 @@ Window {
         signal clicked()
         signal wheel(int steps)
         readonly property bool down: area.pressed
+        readonly property bool hovered: area.containsMouse
         height: win.px(32)
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         Rectangle {

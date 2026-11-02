@@ -55,6 +55,7 @@ qt_add_qml_module(tuck-win
         qml/Ghost.qml
         qml/StashPreview.qml
         qml/Rail.qml
+        qml/WindowList.qml
         qml/Calendar.qml
         qml/StatusPanel.qml
         qml/TrayPanel.qml
