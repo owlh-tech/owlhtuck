@@ -6,10 +6,14 @@
 
 // The plain settings, as `set <key> <value>`, settings.json and the settings
 // window take them: a range for numbers, the choices for strings, or "bool".
-// `enabled`, `exclude` and the remembered sizes are kept apart.
+// `enabled`, `exclude`, `disabledMonitors` and the remembered sizes are
+// kept apart.
 var SPEC = {
     sides:           ["both", "left", "right"],
     ratio:           [0.10, 0.30],     // gutter width per side, of the usable width
+    // A monitor edge touching another monitor: no gutter there ("off"), or
+    // a gutter whose stashes stay on their own monitor ("contained").
+    innerEdges:      ["off", "contained"],
     gutterMax:       [160, 800],       // ... capped here on a wide screen (logical px)
     stageMargin:     [50, 150],        // compact screens: what each side keeps (logical px)
     defaultWidth:    [0.15, 0.50],     // a new app's stash, of the usable width
@@ -26,7 +30,7 @@ var SPEC = {
 }
 
 var DEFAULTS = {
-    sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
+    sides: "both", ratio: 0.16, innerEdges: "off", gutterMax: 420, stageMargin: 100,
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120,
     clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket"
@@ -34,7 +38,8 @@ var DEFAULTS = {
 
 // What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour
 // sections, as the Mac's reset covers the same group. Not the mode, the
-// rail's settings, the exclude list or remembered sizes.
+// rail's settings, the exclude list, the monitors tuck runs on (and how
+// their inner edges behave) or remembered sizes.
 var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight",
              "clickHold", "stashAppWindows", "shake", "motionMs"]
 
@@ -68,6 +73,56 @@ function valid(key, v) {
 // which is refused.
 function sidesFor(left, right) {
     return left && right ? "both" : left ? "left" : right ? "right" : null
+}
+
+// The monitors tuck is switched off on (`disabledMonitors`), by their
+// stable keys, from settings.json (an array), `set disabledMonitors` (JSON,
+// or keys separated by commas; empty or "[]" for none) or the settings
+// window. Each key once, in the order given; undefined if `v` isn't a list.
+function monitorKeys(v) {
+    if (v === undefined || v === null) return undefined
+    if (typeof v === "string") {
+        var t = v.trim()
+        if (t === "") return []
+        if (t.charAt(0) === "[") {
+            try { v = JSON.parse(t) } catch (e) { return undefined }
+        } else {
+            v = t.split(",")
+        }
+    }
+    if (!Array.isArray(v)) return undefined
+    var out = [], seen = {}
+    for (var i = 0; i < v.length; i++) {
+        if (typeof v[i] !== "string") continue
+        var k = v[i].trim()
+        if (k === "" || seen[k]) continue
+        seen[k] = true
+        out.push(k)
+    }
+    return out
+}
+
+// The last connected monitor tuck runs on can't be switched off: a list
+// that leaves none of `connected` (their keys) enabled is refused (false).
+// With nothing connected (no snapshot yet) anything goes.
+function monitorsAllowed(disabled, connected) {
+    if (!connected || !connected.length) return true
+    for (var i = 0; i < connected.length; i++) if (disabled.indexOf(connected[i]) < 0) return true
+    return false
+}
+
+// Two disabled lists with the same keys, in any order.
+function sameMonitors(a, b) {
+    if (!a || !b || a.length !== b.length) return false
+    for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) < 0) return false
+    return true
+}
+
+// One monitor switched on or off in a disabled list: the new list.
+function withMonitor(disabled, key, on) {
+    var out = (disabled || []).filter(function(k) { return k !== key })
+    if (!on && key) out.push(key)
+    return out
 }
 
 // An older settings.json as today's. Safe to run on its own output.

@@ -164,4 +164,47 @@ TestCase {
         compare(out, [ { exe: "arc.exe", name: "Arc", addr: "8" },
                        { exe: "code.exe", name: "Visual Studio Code", addr: "1" } ])
     }
+
+    // innerEdges is a plain setting; it stays out of Reset (the monitors
+    // and how their shared edges behave are not a Gutters default).
+    function test_inner_edges() {
+        compare(S.DEFAULTS.innerEdges, "off")
+        compare(S.valid("innerEdges", "contained"), "contained")
+        compare(S.valid("innerEdges", "off"), "off")
+        verify(S.valid("innerEdges", "on") === undefined)
+        verify(S.RESET.indexOf("innerEdges") < 0)
+    }
+
+    // disabledMonitors is kept apart, like exclude: not a plain setting,
+    // not in Reset, read from an array, JSON or a comma list.
+    function test_disabled_monitors() {
+        verify(S.SPEC.disabledMonitors === undefined)
+        verify(S.valid("disabledMonitors", []) === undefined)
+        verify(S.RESET.indexOf("disabledMonitors") < 0)
+        compare(S.monitorKeys(["a", "b", "a", "", 3, " c "]), ["a", "b", "c"])
+        // A real key has backslashes (a device path); JSON keeps them.
+        var path = "\\\\?\\DISPLAY#DEL4321#5&1a2b#0#{e6f07b5f}"
+        compare(S.monitorKeys(JSON.stringify([path, "z"])), [path, "z"])
+        compare(S.monitorKeys("k1, k2,,k1"), ["k1", "k2"])
+        compare(S.monitorKeys(""), [])
+        compare(S.monitorKeys("[]"), [])
+        verify(S.monitorKeys("[broken") === undefined)
+        verify(S.monitorKeys({ a: 1 }) === undefined)
+        verify(S.monitorKeys(null) === undefined)
+        // Same keys in any order are no change.
+        verify(S.sameMonitors(["a", "b"], ["b", "a"]))
+        verify(!S.sameMonitors(["a"], ["a", "b"]))
+        verify(!S.sameMonitors(["a", "c"], ["a", "b"]))
+        // The last connected monitor that is on stays on; keys of monitors
+        // not connected don't count either way.
+        verify(S.monitorsAllowed(["a"], ["a", "b"]))
+        verify(!S.monitorsAllowed(["a", "b"], ["a", "b"]))
+        verify(S.monitorsAllowed(["a", "gone"], ["a", "b"]))
+        verify(!S.monitorsAllowed(["b", "a", "gone"], ["a", "b"]))
+        verify(S.monitorsAllowed(["a"], []))
+        compare(S.withMonitor(["a"], "b", false), ["a", "b"])
+        compare(S.withMonitor(["a", "b"], "a", true), ["b"])
+        compare(S.withMonitor(["a"], "a", false), ["a"])
+        compare(S.withMonitor([], "a", true), [])
+    }
 }
