@@ -50,7 +50,9 @@ class Pocket : public QObject
     Q_OBJECT
     Q_PROPERTY(bool open READ isOpen NOTIFY openChanged)
     Q_PROPERTY(qreal scale READ scale NOTIFY placed)
-    Q_PROPERTY(QRect area READ area NOTIFY placed)               // the primary work area, physical px
+    // The work area of the monitor Pocket opens on (the primary unless a
+    // host said otherwise), physical px; `scale` is that monitor's.
+    Q_PROPERTY(QRect area READ area NOTIFY placed)
     // Windows mode (the taskbar's and Start's), and the accent shade Fluent
     // uses in it: Pocket's colours follow both.
     Q_PROPERTY(bool light READ light NOTIFY placed)
@@ -89,7 +91,11 @@ public:
     explicit Pocket(QQmlEngine *engine, PocketHost *host = nullptr);
     ~Pocket() override;
 
+    // Opens on the primary (the hotkey, a command); closes if open.
     Q_INVOKABLE void toggle();
+    // Opens on that monitor (a host's Start button on that monitor's rail;
+    // null or gone: the primary); closes if open.
+    void toggleOn(HMONITOR monitor);
     Q_INVOKABLE void show();
     Q_INVOKABLE void hide();
     // Opens with this in the search box.
@@ -177,6 +183,7 @@ private:
     void applyHotkey();
     bool eventFilter(QObject *watched, QEvent *event) override;
     void setPointerAwake(bool awake);
+    void showOn(HMONITOR monitor);
     void place();
     void themeChanged();
     void rebuildStart();
@@ -244,6 +251,7 @@ private:
     QRect m_previewRect;
     QVariantMap m_confirming;
     Item m_confirmItem;
+    HMONITOR m_monitor = nullptr;   // where it opened last (null: the primary); place() keeps to it
     qreal m_scale = 1.0;
     QRect m_area;
     bool m_light = false;

@@ -431,7 +431,11 @@ void Hooks::dragTick()
     bool byCenter, shake;
     {
         std::lock_guard<std::mutex> g(m_mx);
-        byCenter = m_t.byCenter && !D.stashed;
+        // Wide or compact is the monitor's own: the one the cursor is on.
+        byCenter = m_t.byCenter;
+        for (auto &z : m_t.zones)
+            if (p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1) { byCenter = z.byCenter; break; }
+        byCenter = byCenter && !D.stashed;
         shake = m_t.shake && !D.stashed;
     }
     // A window from the stage shaken: the others go to the stash. Title-bar

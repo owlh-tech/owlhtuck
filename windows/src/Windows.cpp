@@ -278,9 +278,96 @@ RECT Windows::outer(HWND h, const RECT &v)
     return { v.left - m.left, v.top - m.top, v.right + m.right, v.bottom + m.bottom };
 }
 
+HMONITOR Windows::monitorById(const QString &id)
+{
+    if (id.isEmpty()) return nullptr;
+    struct Ctx { const QString *id; HMONITOR found; } ctx{ &id, nullptr };
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM lp) -> BOOL {
+        auto *c = reinterpret_cast<Ctx *>(lp);
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        if (!GetMonitorInfoW(hm, &mi) || QString::fromWCharArray(mi.szDevice) != *c->id) return TRUE;
+        c->found = hm;
+        return FALSE;
+    }, LPARAM(&ctx));
+    return ctx.found;
+}
+
+// Each active display path joins a source (the GDI device, `\\.\DISPLAY1`)
+// to a target (the monitor): the target knows the monitor's device path,
+// which stays the same across reconnects and reboots, and its own name. A
+// cloned source has several targets; the first one names it.
+void Windows::loadMonitorNames() const
+{
+    m_names.clear();
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+    LONG rc = ERROR_INSUFFICIENT_BUFFER;
+    for (int tries = 0; rc == ERROR_INSUFFICIENT_BUFFER && tries < 3; ++tries) {
+        UINT32 np = 0, nm = 0;
+        if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) != ERROR_SUCCESS) break;
+        paths.resize(np);
+        modes.resize(nm);
+        rc = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr);
+        paths.resize(np);
+    }
+    if (rc != ERROR_SUCCESS) paths.clear();
+    for (const auto &p : paths) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME src{};
+        src.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        src.header.size = sizeof(src);
+        src.header.adapterId = p.sourceInfo.adapterId;
+        src.header.id = p.sourceInfo.id;
+        if (DisplayConfigGetDeviceInfo(&src.header) != ERROR_SUCCESS) continue;
+        const QString gdi = QString::fromWCharArray(src.viewGdiDeviceName);
+        if (m_names.contains(gdi)) continue;
+        DISPLAYCONFIG_TARGET_DEVICE_NAME tgt{};
+        tgt.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+        tgt.header.size = sizeof(tgt);
+        tgt.header.adapterId = p.targetInfo.adapterId;
+        tgt.header.id = p.targetInfo.id;
+        if (DisplayConfigGetDeviceInfo(&tgt.header) != ERROR_SUCCESS) continue;
+        m_names.insert(gdi, { QString::fromWCharArray(tgt.monitorDevicePath).trimmed(),
+                              QString::fromWCharArray(tgt.monitorFriendlyDeviceName).trimmed() });
+    }
+}
+
 QVariantList Windows::monitors() const
 {
-    struct Ctx { const Windows *self; QVariantList out; } ctx{ this, {} };
+    struct Ctx { const Windows *self; QVariantList out; bool missing; } ctx{ this, {}, false };
+    // A monitor the cache doesn't know (the first call, or it came after the
+    // last lookup): all are looked up again, once.
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM lp) -> BOOL {
+        auto *c = reinterpret_cast<Ctx *>(lp);
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(hm, &mi) && !c->self->m_names.contains(QString::fromWCharArray(mi.szDevice))) {
+            c->missing = true;
+            return FALSE;
+        }
+        return TRUE;
+    }, LPARAM(&ctx));
+    if (ctx.missing) {
+        loadMonitorNames();
+        // What the display configuration couldn't name, the display device
+        // can (its interface path), or else the GDI name stands in. Kept so
+        // the lookup isn't repeated for every snapshot.
+        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM lp) -> BOOL {
+            auto *c = reinterpret_cast<Ctx *>(lp);
+            MONITORINFOEXW mi{};
+            mi.cbSize = sizeof(mi);
+            if (!GetMonitorInfoW(hm, &mi)) return TRUE;
+            const QString gdi = QString::fromWCharArray(mi.szDevice);
+            if (c->self->m_names.contains(gdi)) return TRUE;
+            Names n;
+            DISPLAY_DEVICEW dd{};
+            dd.cb = sizeof(dd);
+            if (EnumDisplayDevicesW(mi.szDevice, 0, &dd, EDD_GET_DEVICE_INTERFACE_NAME) && dd.DeviceID[0])
+                n.key = QString::fromWCharArray(dd.DeviceID);
+            c->self->m_names.insert(gdi, n);
+            return TRUE;
+        }, LPARAM(&ctx));
+    }
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM lp) -> BOOL {
         auto *c = reinterpret_cast<Ctx *>(lp);
         MONITORINFOEXW mi{};
@@ -288,14 +375,22 @@ QVariantList Windows::monitors() const
         if (!GetMonitorInfoW(hm, &mi)) return TRUE;
         UINT dx = 96, dy = 96;
         GetDpiForMonitor(hm, MDT_EFFECTIVE_DPI, &dx, &dy);
-        RECT base = mi.rcWork;
-        const RECT &L = c->self->m_barL, &R = c->self->m_barR;
-        if (L.right > L.left && L.right == base.left && L.top < base.bottom && L.bottom > base.top) base.left = L.left;
-        if (R.right > R.left && R.left == base.right && R.top < base.bottom && R.bottom > base.top) base.right = R.right;
         QString name = QString::fromWCharArray(mi.szDevice);
+        // Only this monitor's own gutters are added back: a neighbour's bar
+        // can touch this monitor's edge too.
+        RECT base = mi.rcWork;
+        auto bars = c->self->m_bars.constFind(name);
+        if (bars != c->self->m_bars.cend()) {
+            const RECT &L = bars->first, &R = bars->second;
+            if (L.right > L.left && L.right == base.left && L.top < base.bottom && L.bottom > base.top) base.left = L.left;
+            if (R.right > R.left && R.left == base.right && R.top < base.bottom && R.bottom > base.top) base.right = R.right;
+        }
+        const Names n = c->self->m_names.value(name);
         QVariantMap m = rectMap(mi.rcMonitor);
         m.insert("id", name);
         m.insert("name", name);
+        m.insert("key", n.key.isEmpty() ? name : n.key);
+        m.insert("label", n.label.isEmpty() ? QStringLiteral("Display %1").arg(c->out.size() + 1) : n.label);
         m.insert("work", rectMap(mi.rcWork));
         m.insert("base", rectMap(base));
         m.insert("dpi", int(dx));

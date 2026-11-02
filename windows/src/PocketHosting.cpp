@@ -25,7 +25,7 @@ void PocketHosting::setWanted(bool on, bool motion, bool stashing)
     else ensure();
 }
 
-void PocketHosting::toggle()
+void PocketHosting::toggle(HMONITOR monitor)
 {
     if (!m_wanted) return;
     if (Instance::standaloneRunning()) {
@@ -33,7 +33,7 @@ void PocketHosting::toggle()
         Instance::send(QStringLiteral("toggle"));
         return;
     }
-    if (ensure()) m_pocket->toggle();
+    if (ensure()) m_pocket->toggleOn(monitor);
 }
 
 // Made here, unless a standalone pocket.exe already runs (then it stays off

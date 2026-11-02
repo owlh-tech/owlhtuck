@@ -63,10 +63,12 @@ public:
     Q_INVOKABLE void apply(const QVariantList &ops);
     // Phase 4: the same ops, animated.
     Q_INVOKABLE void animate(const QVariantList &ops, int ms);
-    // AppBar widths on the primary, physical px; 0 removes one.
-    Q_INVOKABLE void setGutters(int left, int right);
+    // The gutters' AppBars, per monitor: [{ id, left, right }] (widths in
+    // physical px, 0 for none); a monitor not listed gets none.
+    Q_INVOKABLE void setGutters(const QVariantList &list);
     // What the trackers need: { enabled, byCenter, scale, zones: [{ x0, x1,
-    // y0, y1, uy, fl, fr, left, right }], stashes: [hwnd] }.
+    // y0, y1, uy, fl, fr, left, right, byCenter? }], stashes: [hwnd] }. A
+    // zone's own `byCenter` (its monitor is wide) stands over the global one.
     Q_INVOKABLE void setTracking(const QVariantMap &t);
     Q_INVOKABLE void resetPointer();
     Q_INVOKABLE bool focus(const QString &hwnd);
@@ -96,10 +98,12 @@ public:
     // hidden again whenever Explorer shows it, so it never slides up. The
     // user's auto-hide state is kept in taskbar.json until it is put back.
     Q_INVOKABLE void suppressTaskbar(bool on);
-    // The rail's strip along the top (or the bottom) of the primary (height
-    // in physical px; 0 removes it), and where the shell put it: { x, y, w, h }.
-    Q_INVOKABLE void setTopBar(int height, bool bottom = false);
-    Q_INVOKABLE QVariantMap topBar() const;
+    // The rail's strip along the top (or the bottom) of each listed monitor:
+    // [{ id, height }] (physical px, 0 for none); a monitor not listed gets
+    // none. And where the shell put a monitor's strip: { x, y, w, h }, all 0
+    // when it has none.
+    Q_INVOKABLE void setTopBars(const QVariantList &list, bool bottom = false);
+    Q_INVOKABLE QVariantMap topBar(const QString &id) const;
     // An overlay that needs the keyboard for a moment (a Wi-Fi password):
     // on, it can be activated and is; off, clicks leave focus alone again.
     Q_INVOKABLE void allowFocus(QObject *window, bool on);
@@ -108,8 +112,10 @@ public:
     // Open a piece of Windows' own shell: "start", "quick" (Quick Settings),
     // "notifications", "palette" (PowerToys Command Palette, or Start without
     // it). Works with the taskbar hidden. "pocket" toggles Pocket instead
-    // (PocketHosting.h).
-    Q_INVOKABLE void openShell(const QString &what);
+    // (PocketHosting.h), on the monitor `monitorId` names (the rail whose
+    // Start button was clicked; where Pocket opens by itself without one).
+    // The others ignore `monitorId`: Windows opens them where it does.
+    Q_INVOKABLE void openShell(const QString &what, const QString &monitorId = QString());
     // Pocket is hosted while `startButton` is "pocket" (PocketHosting.h);
     // `motion` is passed on to it.
     Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) { m_pocket.setWanted(on, motion, stashing); }

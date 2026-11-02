@@ -29,10 +29,12 @@
 class Hooks
 {
 public:
-    struct Zone { int x0, x1, y0, y1, uy, fl, fr; bool left, right; };
+    // One per monitor that stashes, each with its own sides and its own
+    // judgement of an arriving window (byCenter: the monitor is wide).
+    struct Zone { int x0, x1, y0, y1, uy, fl, fr; bool left, right; bool byCenter = true; };
     struct Tracking {
         bool enabled = false;
-        bool byCenter = true;          // wide screens judge an arriving window by its centre
+        bool byCenter = true;          // wide screens judge an arriving window by its centre (outside every zone)
         bool shake = true;             // a stage window shaken while dragged stashes the others
         double scale = 1.0;            // primary DPI / 96
         std::vector<Zone> zones;

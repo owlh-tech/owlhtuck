@@ -17,6 +17,7 @@
 #include <QWindow>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <algorithm>
 
 namespace {
 
@@ -54,6 +55,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
+        m_win.forgetMonitorNames();   // a monitor may have come, gone or been swapped
         refreshMonitors();
         emit displaysChanged();
     });
@@ -170,9 +172,26 @@ void Backend::apply(const QVariantList &ops)
 
 void Backend::animate(const QVariantList &ops, int ms) { m_motion.animate(ops, ms); }
 
-void Backend::setGutters(int left, int right)
+namespace {
+
+// A JS object in a list handed to a QVariantList parameter can arrive as a
+// QJSValue rather than a map.
+QVariantMap entry(const QVariant &v)
 {
-    m_bars->set(left, right);
+    return v.metaType() == QMetaType::fromType<QJSValue>() ? v.value<QJSValue>().toVariant().toMap() : v.toMap();
+}
+
+} // namespace
+
+void Backend::setGutters(const QVariantList &list)
+{
+    QMap<QString, std::pair<int, int>> widths;
+    for (const QVariant &v : list) {
+        QVariantMap m = entry(v);
+        QString id = m.value("id").toString();
+        if (!id.isEmpty()) widths.insert(id, { std::max(0, m.value("left").toInt()), std::max(0, m.value("right").toInt()) });
+    }
+    m_bars->setSides(widths);
     refreshMonitors();
 }
 
@@ -180,7 +199,7 @@ void Backend::setGutters(int left, int right)
 // can move them on its own: a display change, the taskbar moving).
 void Backend::refreshMonitors()
 {
-    m_win.setAppBarRects(m_bars->rect(AppBars::Left), m_bars->rect(AppBars::Right));
+    m_win.setAppBarRects(m_bars->sideRects());
     QVariantList m = m_win.monitors();
     if (m != m_monitors) { m_monitors = m; emit monitorsChanged(); }
 }
@@ -194,8 +213,11 @@ void Backend::setTracking(const QVariantMap &t)
     k.scale = t.value("scale", 1.0).toDouble();
     for (const QVariant &v : t.value("zones").toList()) {
         QVariantMap z = v.toMap();
+        // Each zone's own sides: a monitor's gutters are its own (inner
+        // edges, compact or wide), never the primary's.
         k.zones.push_back({ z["x0"].toInt(), z["x1"].toInt(), z["y0"].toInt(), z["y1"].toInt(), z["uy"].toInt(),
-                            z["fl"].toInt(), z["fr"].toInt(), z["left"].toBool(), z["right"].toBool() });
+                            z["fl"].toInt(), z["fr"].toInt(), z["left"].toBool(), z["right"].toBool(),
+                            z.value("byCenter", k.byCenter).toBool() });
     }
     m_stashes.clear();
     for (const QVariant &v : t.value("stashes").toList()) {
@@ -336,15 +358,21 @@ void Backend::suppressTaskbar(bool on)
     }
 }
 
-void Backend::setTopBar(int height, bool bottom)
+void Backend::setTopBars(const QVariantList &list, bool bottom)
 {
-    m_bars->setTop(height, bottom);
+    QMap<QString, int> heights;
+    for (const QVariant &v : list) {
+        QVariantMap m = entry(v);
+        QString id = m.value("id").toString();
+        if (!id.isEmpty()) heights.insert(id, std::max(0, m.value("height").toInt()));
+    }
+    m_bars->setTops(heights, bottom);
     refreshMonitors();
 }
 
-QVariantMap Backend::topBar() const
+QVariantMap Backend::topBar(const QString &id) const
 {
-    RECT r = m_bars->rect(AppBars::Top);
+    RECT r = m_bars->rect(id, AppBars::Top);
     return { { "x", int(r.left) }, { "y", int(r.top) }, { "w", int(r.right - r.left) }, { "h", int(r.bottom - r.top) } };
 }
 
@@ -386,10 +414,10 @@ bool openLink(const wchar_t *uri)
 // Win and Win+A. Start answers the taskbar's own system command; Quick
 // Settings, the notification centre and Command Palette have links of their
 // own.
-void Backend::openShell(const QString &what)
+void Backend::openShell(const QString &what, const QString &monitorId)
 {
     if (what == "pocket") {
-        m_pocket.toggle();
+        m_pocket.toggle(Windows::monitorById(monitorId));
         return;
     }
     if (what == "palette" && openLink(L"x-cmdpal:")) return;
