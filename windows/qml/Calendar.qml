@@ -15,7 +15,8 @@ Window {
     // moves it there instead of closing it.
     property string monitor: ""
 
-    function px(v) { return service.px(v) }
+    // At the scale of the monitor it opened on.
+    function px(v) { return service.zonePx(service.zoneById(monitor), v) }
     function toggle(right, edge, monitorId) {
         if (open && monitorId === monitor) { open = false; return }
         anchorRight = right

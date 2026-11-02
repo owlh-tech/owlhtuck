@@ -24,7 +24,7 @@ Window {
     readonly property bool overList: inside.hovered || overRow !== ""
     onOverListChanged: if (overList) leaving.stop(); else leaving.restart()
 
-    function px(v) { return service.px(v) }
+    function px(v) { return rail.px(v) }
 
     // The pointer came onto a program's icon (item, on the rail).
     function point(item, k) {

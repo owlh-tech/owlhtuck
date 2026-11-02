@@ -55,17 +55,20 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
-        m_win.forgetMonitorNames();   // a monitor may have come, gone or been swapped
         refreshMonitors();
         emit displaysChanged();
     });
-    auto displays = [this] { m_displayT.start(); };
+    // The names go at once, not when the burst has settled: a monitor
+    // swapped for another on the same output keeps its GDI name, and a
+    // snapshot meanwhile would hand the service the old one's key (and with
+    // it the old one's on or off).
+    auto displays = [this] { m_win.forgetMonitorNames(); m_displayT.start(); };
     connect(qApp, &QGuiApplication::screenAdded, this, displays);
     connect(qApp, &QGuiApplication::screenRemoved, this, displays);
     connect(qApp, &QGuiApplication::primaryScreenChanged, this, displays);
 
     m_bars = std::make_unique<AppBars>(AppBars::Events{
-        [this] { m_displayT.start(); },
+        displays,
         [this](const QString &cmd) {
             QStringList parts = cmd.split(' ', Qt::SkipEmptyParts);
             if (!parts.isEmpty()) emit command(parts.takeFirst(), parts);

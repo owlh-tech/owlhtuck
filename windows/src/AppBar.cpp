@@ -208,10 +208,10 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             HWND explorer = Windows::explorerTray();
             if (explorer == s_self->m_explorer) return 0;
             s_self->m_explorer = explorer;
-            // Each monitor's bars in the order they always went: the
-            // gutters, then the rail's strip.
+            // In the order the service sets them: the rails' strips, then
+            // the gutters.
             for (auto &b : s_self->m_bars) b->registered = false;
-            for (int s = 0; s < 3; ++s)
+            for (int s : { Top, Left, Right })
                 for (auto &b : s_self->m_bars)
                     if (b->side == s) s_self->place(*b, true);
             if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
@@ -224,7 +224,7 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             // whose width stays the same is never set again: fit them now.
             // A monitor that went drops its bars' reservations here; one
             // that came back (with the same name) gets them again.
-            for (int s = 0; s < 3; ++s)
+            for (int s : { Top, Left, Right })
                 for (auto &b : s_self->m_bars)
                     if (b->side == s && b->want > 0) s_self->place(*b, false);
             if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();

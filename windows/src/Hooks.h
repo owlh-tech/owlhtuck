@@ -58,7 +58,7 @@ public:
         std::function<void(HWND)> foreground, minimized, maximized;
         std::function<void(HWND, const QString &)> title;
         std::function<void()> windows;                            // a top-level window came, went or changed state
-        std::function<void(const QString &)> fullscreen;          // monitor with a fullscreen foreground, or ""
+        std::function<void(const QString &)> fullscreen;          // monitors showing a fullscreen window, joined by '|', or ""
         std::function<void()> taskbarShown;                       // Explorer showed a taskbar
         std::function<void(HWND)> flyoutShown;                    // Quick Settings appeared
         std::function<void(int, int)> anyPress;                   // every left press (closes popovers)

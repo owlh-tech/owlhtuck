@@ -26,7 +26,8 @@ Window {
     property string joining: ""         // the network whose password is asked for
     property string failed: ""          // the network that did not take its password
 
-    function px(v) { return service.px(v) }
+    // At the scale of the monitor it opened on.
+    function px(v) { return service.zonePx(service.zoneById(monitor), v) }
     function toggle(right, edge, monitorId) {
         // Open from another rail: closed there first, then opened here.
         if (open) { var same = monitorId === monitor; close(); if (same) return }

@@ -35,7 +35,8 @@ Window {
     readonly property rect statusRect: Qt.rect(win.x + status.x + right.x, win.y + status.y + right.y, status.width, status.height)
     readonly property rect trayRect: Qt.rect(win.x + tray.x + right.x, win.y + tray.y + right.y, tray.width, tray.height)
 
-    function px(v) { return service.px(v) }
+    // At its own monitor's scale, as the strip reserved for it (setTopBars).
+    function px(v) { return service.zonePx(zone, v) }
     // The app icons' size: 20 px scaled, moved to the nearest size icons are
     // drawn at (125% gives 24 rather than 25, 175% 36 rather than 35), so the
     // app's own pixels land on the screen's instead of a rescale of them.
@@ -55,7 +56,7 @@ Window {
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
-    visible: service.enabled && service.rail && zone !== null && bar.h > 0 && service.fullscreenMonitor !== monitorId
+    visible: service.enabled && service.rail && zone !== null && bar.h > 0 && !service.isFullscreen(monitorId)
 
     // Across the stage, hairline to hairline, moving with it.
     x: zone ? zone.fl : 0

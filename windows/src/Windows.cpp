@@ -327,8 +327,17 @@ void Windows::loadMonitorNames() const
         tgt.header.adapterId = p.targetInfo.adapterId;
         tgt.header.id = p.targetInfo.id;
         if (DisplayConfigGetDeviceInfo(&tgt.header) != ERROR_SUCCESS) continue;
-        m_names.insert(gdi, { QString::fromWCharArray(tgt.monitorDevicePath).trimmed(),
-                              QString::fromWCharArray(tgt.monitorFriendlyDeviceName).trimmed() });
+        Names n{ QString::fromWCharArray(tgt.monitorDevicePath).trimmed(),
+                 QString::fromWCharArray(tgt.monitorFriendlyDeviceName).trimmed() };
+        // No path (an indirect or virtual display): the display device's
+        // interface path, as for a monitor this lookup can't name at all.
+        if (n.key.isEmpty()) {
+            DISPLAY_DEVICEW dd{};
+            dd.cb = sizeof(dd);
+            if (EnumDisplayDevicesW(src.viewGdiDeviceName, 0, &dd, EDD_GET_DEVICE_INTERFACE_NAME) && dd.DeviceID[0])
+                n.key = QString::fromWCharArray(dd.DeviceID);
+        }
+        m_names.insert(gdi, n);
     }
 }
 

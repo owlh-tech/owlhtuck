@@ -42,7 +42,7 @@ Window {
     // confirmation that letting go here will stash (or unstash).
     property bool flash: false
     property int crossings: service.crossings
-    onCrossingsChanged: { flash = true; flashT.restart() }
+    onCrossingsChanged: if (service.crossingMonitor === mon.id) { flash = true; flashT.restart() }
     Timer { id: flashT; interval: Theme.durSlow; onTriggered: win.flash = false }
 
     readonly property var hair: zone ? service.hairline(zone) : null

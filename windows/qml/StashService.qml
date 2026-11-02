@@ -146,6 +146,7 @@ QtObject {
     property string dragAddr: ""
     property bool   dragArmed: false  // held still over the stage
     property int    crossings: 0      // bumped when a drop would change sides; the hairline flashes
+    property string crossingMonitor: "" // ... on this monitor (the drag's)
     property var    ghost: null       // { x, y, w, h, scale }: where an armed stash lands on a stage (at that monitor's scale), or null
     property var    _ghostClient: null // the dragged stash as of arming (none is taken while dragging)
 
@@ -156,8 +157,9 @@ QtObject {
     // restart doesn't lose the size a fill goes back to.
     property var _fills: ({})
     // The monitor showing a fullscreen foreground window, or "".
-    property string _fsMon: ""
-    readonly property string fullscreenMonitor: _fsMon
+    // The monitors showing a fullscreen window (Hooks: focused or not).
+    property var _fsMons: []
+    function isFullscreen(mon) { return _fsMons.indexOf(mon) >= 0 }
 
     onEnabledChanged: { _tray(); _hostPocket() }
     onCountChanged: _tray()
@@ -519,7 +521,7 @@ QtObject {
         return {
             enabled: enabled, count: count, sides: sides, leftOn: leftOn, rightOn: rightOn,
             narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
-            compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMon,
+            compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMons,
             innerEdges: innerEdges, disabledMonitors: disabledMonitors,
             zones: zones, spines: spines, records: records
         }
@@ -1003,6 +1005,16 @@ QtObject {
     // before); anywhere else a real maximize (`max`), with `r` as its
     // restored rect. A stash whose monitor was switched off goes back onto
     // that monitor's work area, where it is: tuck has no stage there.
+    // A monitor being switched off, as its work area will be once its bars
+    // are gone: the snapshot was taken while its gutters (`base` adds those
+    // back) and its rail's strip still held their space.
+    function _freedWork(m) {
+        var w = m.base || m.work || m, t = Backend.topBar(m.id)
+        if (!t || t.h <= 0) return w
+        if (t.y + t.h <= w.y + 1) return { x: w.x, y: t.y, w: w.w, h: w.h + (w.y - t.y) }
+        if (t.y >= w.y + w.h - 1) return { x: w.x, y: w.y, w: w.w, h: t.y + t.h - w.y }
+        return w
+    }
     function _wayBack(rec, c, drop, fill) {
         var z = (drop && Geo.zoneAt(zones, drop.x, drop.y)) || zones[rec.monitor] || null
         var off = !z && !drop ? _monById[rec.monitor] : null
@@ -1010,7 +1022,7 @@ QtObject {
         var pre = rec.pre || {}, r = pre.rect || rec.rest
         if (drop) r = { x: drop.x - r.w / 2, y: drop.y - r.h / 2, w: r.w, h: r.h }
         if (z) r = _clampStage(r, z)
-        else if (off) r = _clampInto(r, off.work || off)
+        else if (off) r = _clampInto(r, _freedWork(off))
         var resizable = !!c && c.resizable
         var big = !!pre.maximized || (!!fill && resizable)
         var fills = big && enabled && resizable && !!z
@@ -1203,14 +1215,17 @@ QtObject {
     // monitor's stashes go to the bottom and are not raised while it lasts.
     function _underFullscreen(a) {
         var r = records[a]
-        return _fsMon !== "" && !!r && r.monitor === _fsMon
+        return !!r && isFullscreen(r.monitor)
     }
+    // `m`: the monitors' names joined by '|'. Each monitor that just went
+    // fullscreen sends its stashes down.
     function _onFullscreen(m) {
-        var was = _fsMon
-        _fsMon = m
-        if (!enabled || !m || m === was) return
+        var was = _fsMons, now = m ? m.split("|") : []
+        _fsMons = now
+        var fresh = now.filter(function(x) { return was.indexOf(x) < 0 })
+        if (!enabled || !fresh.length) return
         _query(function(st) {
-            var list = Object.keys(records).filter(function(k) { return records[k].monitor === m && st.byAddr[k] })
+            var list = Object.keys(records).filter(function(k) { return fresh.indexOf(records[k].monitor) >= 0 && st.byAddr[k] })
             _emit(st, _bottomOps(list), _model.dispatch({ type: "fullscreenChanged" }))
         })
     }
@@ -1375,6 +1390,8 @@ QtObject {
         dragZone = zone
         var stashy = function(z) { return z === "left" || z === "right" }
         var rec = records[dragAddr]
+        var under = Geo.zoneAt(zones, x, y)
+        crossingMonitor = under ? under.id : ""
         // A stash dragged over the stage goes back unless it is held there,
         // so for it the hairline pulses once on ARMING, and once armed the
         // ghost shows where on the stage it will land.

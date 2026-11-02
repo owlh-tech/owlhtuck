@@ -6,7 +6,7 @@ why, is [../docs/WINDOWS.md](../docs/WINDOWS.md). The original port plan is
 `docs/plan.md` (a copy of tuck's `docs/windows-stash.md`, with progress
 ticked).
 
-The stage is the middle of the primary monitor; two gutters on its sides
+The stage is the middle of each monitor tuck runs on; two gutters on its sides
 (reserved as AppBars, so maximized windows keep to the stage) hold stashed
 windows. A stash stays live, peeks fully into view when the pointer rests on
 it, tucks back when the pointer goes to the stage, and stays out while you
@@ -63,7 +63,10 @@ up again.
 
 The settings window looks like Windows 11's Settings app (Mica behind it,
 settings cards) and holds what `settings.json` does, grouped as on the Mac
-version: stash mode and Restore all; the gutters (sides, width on large and
+version: stash mode and Restore all; with more than one monitor, the
+monitors (drawn as they are arranged; a click switches tuck on or off on
+one) and what an edge between two monitors gets (no gutter, or a gutter
+whose stashes stay on their monitor); the gutters (sides, width on large and
 small screens, the cap on large screens); stashes (default size, minimum
 height, remembered sizes); behaviour (start at sign-in, keep a stash out after
 a click, Win+Alt+H / L taking the app's windows, animation time); the rail;
@@ -175,7 +178,8 @@ acrylic with them on. `rail: false` in the settings turns it off;
 ### Pocket
 
 With `startButton: "pocket"` (the default), tuck-win runs [Pocket](pocket) in its own
-process and the rail's Start button opens and closes it. Pocket keeps its
+process and the rail's Start button opens and closes it, on that rail's
+monitor (its hotkey opens it on the primary). Pocket keeps its
 own settings (`%APPDATA%\pocket\settings.json`, its hotkey among them) and
 moves instantly when tuck-win's `motionMs` is 0. It is made only while the setting is
 `"pocket"`, so its hotkey is taken only then, and it goes again (hotkey and
@@ -204,7 +208,8 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   `defaultWidth` (0.15 to 0.50) and `defaultHeight` (0.20 to 0.90),
   `minHeight`, `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
-  (pocket | palette | start; pocket by default),
+  (pocket | palette | start; pocket by default), `innerEdges` (off |
+  contained), `disabledMonitors` (monitor device paths tuck is off on),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizeShares` (remembered
   sizes, as shares of the usable area). Edits are picked up while it runs.
