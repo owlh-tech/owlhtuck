@@ -1,37 +1,42 @@
 import QtQuick
 import QtQuick.Window
 
-// Under a window's icon on the rail, after a short rest: that program's
-// windows by title (a browser's is its active tab, Explorer's its folder), in
-// the rail's order, the one under the pointer marked. Several windows of one
-// program share an icon; this tells them apart. A click on a title puts that
-// window on the stage. Once it shows, moving along the rail switches it at
+// Under a program's icon on the rail, after a short rest: its windows by
+// title (a browser's is its active tab, Explorer's its folder), in the order
+// they showed up, the one in front marked. The windows of one program share
+// an icon; this tells them apart. A click on a title puts that window on the
+// stage. Once it shows, moving along the rail switches it at
 // once, with no rest and no animation, and the titles follow the windows
 // while it is open.
 Window {
     id: list
     required property var service
-    required property var rail           // the Rail: siblings(), panelEdge
-    property string addr: ""             // the icon under the pointer
+    required property var rail           // the Rail: windowsOf(), activeAddr, panelEdge
+    property string key: ""              // the program under the pointer
     property var rows: []                // [{ addr, title }]
     property real anchorCenter: 0
     property bool shown: false
     property bool overIcon: false
+    // The row under the pointer: a row takes the hover from the list's own
+    // HoverHandler under it, so both count as inside.
+    property string overRow: ""
+    readonly property bool overList: inside.hovered || overRow !== ""
+    onOverListChanged: if (overList) leaving.stop(); else leaving.restart()
 
     function px(v) { return service.px(v) }
 
-    // The pointer came onto a window's icon (item, on the rail).
-    function point(item, a) {
+    // The pointer came onto a program's icon (item, on the rail).
+    function point(item, k) {
         anchorCenter = item.mapToGlobal(item.width / 2, 0).x
-        addr = a
+        key = k
         overIcon = true
         leaving.stop()
-        rows = rail.siblings(a)
+        rows = rail.windowsOf(k)
         if (!shown) rest.restart()
     }
     // It left one; ignored when it is already on another.
-    function leave(a) {
-        if (a !== addr) return
+    function leave(k) {
+        if (k !== key) return
         overIcon = false
         rest.stop()
         leaving.restart()
@@ -39,12 +44,12 @@ Window {
     // A click on the rail or a title: gone until the pointer comes back.
     function dismiss() {
         rest.stop(); leaving.stop()
-        shown = false; overIcon = false; addr = ""
+        shown = false; overIcon = false; overRow = ""; key = ""
     }
     // The rail's windows changed: the rows follow, and it goes with the last.
     function sync() {
-        if (!addr) return
-        rows = rail.siblings(addr)
+        if (!key) return
+        rows = rail.windowsOf(key)
         if (!rows.length) dismiss()
     }
 
@@ -54,7 +59,7 @@ Window {
     Timer {
         id: leaving
         interval: 250
-        onTriggered: if (!list.overIcon && !inside.hovered) { list.shown = false; list.addr = "" }
+        onTriggered: if (!list.overIcon && !list.overList) { list.shown = false; list.key = ""; list.overRow = "" }
     }
     // Titles change (a tab, a folder) while it is open.
     Timer {
@@ -108,10 +113,7 @@ Window {
         anchors.fill: parent
         radius: Sys.transparency ? 0 : list.px(Theme.radiusSurface)
         color: Sys.transparency ? "#01000000" : Theme.shell.winSolid
-        HoverHandler {
-            id: inside
-            onHoveredChanged: if (hovered) leaving.stop(); else leaving.restart()
-        }
+        HoverHandler { id: inside }
     }
 
     Column {
@@ -121,7 +123,7 @@ Window {
             Item {
                 id: row
                 required property var modelData
-                readonly property bool marked: modelData.addr === list.addr
+                readonly property bool marked: modelData.addr === list.rail.activeAddr
                 width: list.width - 2 * list.pad
                 height: list.rowH
 
@@ -133,7 +135,7 @@ Window {
                     color: rowArea.pressed ? Theme.shell.subtlePressed
                          : rowArea.containsMouse || row.marked ? Theme.shell.subtleFill : "transparent"
 
-                    // The window whose icon is under the pointer.
+                    // The window in front.
                     Rectangle {
                         visible: row.marked
                         anchors.verticalCenter: parent.verticalCenter
@@ -157,6 +159,11 @@ Window {
                     id: rowArea
                     anchors.fill: parent
                     hoverEnabled: true
+                    onContainsMouseChanged: {
+                        if (containsMouse) list.overRow = row.modelData.addr
+                        else if (list.overRow === row.modelData.addr) list.overRow = ""
+                    }
+                    Component.onDestruction: if (list.overRow === row.modelData.addr) list.overRow = ""
                     onClicked: {
                         var a = row.modelData.addr
                         list.dismiss()

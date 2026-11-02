@@ -9,8 +9,10 @@ import QtQuick.Window
 // the hidden taskbar held that matters day to day:
 //   left    Start (Command Palette, Windows' Start or Pocket: setting
 //           `startButton`)
-//   middle  every open window, in the order they opened; a click puts one on
-//           the stage, filling it, whether it was stashed, minimized or behind
+//   middle  every open program, one icon each, in the order they opened; a
+//           click puts its window on the stage, filling it, whether it was
+//           stashed, minimized or behind (with several, the one used last,
+//           or the next); hovering lists its windows by title
 //   right   network, sound and battery (opens the status panel; the wheel
 //           sets the volume), then the date and time (opens the calendar)
 Window {
@@ -93,13 +95,18 @@ Window {
         }
     }
 
-    // ── Middle: the open windows ───────────────────────────────────
-    // A window's place in the row is kept from when it first showed up, so
-    // focusing one doesn't shuffle them. Only windows that came or went are
-    // added or removed, so the other buttons (and their icons) stay as they
-    // are.
+    // ── Middle: the open programs ──────────────────────────────────
+    // One button per program (groupKey), its windows behind it. A program's
+    // place in the row is kept from when its first window showed up, and a
+    // window's place among its program's from when it did, so focusing one
+    // doesn't shuffle them. Only programs that came or went are added or
+    // removed, so the other buttons (and their icons) stay as they are.
     ListModel { id: taskModel }
     property var taskInfo: ({})
+    property var winOrder: []            // every window, in the order it showed up
+    property var groups: ({})            // key: its windows, in that order
+    property var lastFront: ({})         // window: when it was last in front
+    property int frontStamp: 0
     property string activeAddr: ""
 
     function refreshTasks() {
@@ -108,39 +115,76 @@ Window {
         for (var i = 0; i < snap.clients.length; i++) {
             var c = snap.clients[i]
             if (c.cloaked || !c.exe || service.excluded(c.exe)) continue
-            // `key`: one program, as the taskbar groups them (a web app has
-            // its own id, apart from its browser).
-            info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized, title: c.title, key: c.appId || c.exe }
+            info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized, title: c.title, key: groupKey(c) }
             fresh.push(c.addr)
+        }
+        var order = [], known = {}
+        for (var w = 0; w < winOrder.length; w++)
+            if (info[winOrder[w]] !== undefined) { order.push(winOrder[w]); known[winOrder[w]] = true }
+        // New windows come in on top of the z-order; walk it bottom up so
+        // several at once (a fresh start) keep their stacking as their order.
+        for (var j = fresh.length - 1; j >= 0; j--) if (!known[fresh[j]]) order.push(fresh[j])
+
+        var g = {}, keys = []
+        for (var o = 0; o < order.length; o++) {
+            var key = info[order[o]].key
+            if (!g[key]) { g[key] = []; keys.push(key) }
+            g[key].push(order[o])
         }
         var kept = {}
         for (var k = taskModel.count - 1; k >= 0; k--) {
-            var a = taskModel.get(k).addr
-            if (info[a] === undefined) taskModel.remove(k)
-            else kept[a] = true
+            var mk = taskModel.get(k).key
+            if (g[mk] === undefined) taskModel.remove(k)
+            else kept[mk] = true
         }
-        // New windows come in on top of the z-order; walk it bottom up so
-        // several at once (a fresh start) keep their stacking as their order.
-        for (var j = fresh.length - 1; j >= 0; j--) if (!kept[fresh[j]]) taskModel.append({ addr: fresh[j] })
+        for (var n = 0; n < keys.length; n++) if (!kept[keys[n]]) taskModel.append({ key: keys[n] })
+
+        var fronts = {}
+        for (var a in lastFront) if (info[a] !== undefined) fronts[a] = lastFront[a]
+        if (snap.active && info[snap.active] !== undefined && snap.active !== activeAddr) fronts[snap.active] = ++frontStamp
+
+        winOrder = order
+        groups = g
         taskInfo = info
+        lastFront = fronts
         activeAddr = snap.active
         windowList.sync()
     }
     onVisibleChanged: { if (!visible) windowList.dismiss(); refreshTasks() }
 
-    // The windows of the program `addr` belongs to, in the rail's order, by
-    // title (the program's name when a window has none).
-    function siblings(addr) {
-        var key = (taskInfo[addr] || {}).key, out = []
-        if (!key) return out
-        for (var i = 0; i < taskModel.count; i++) {
-            var a = taskModel.get(i).addr, t = taskInfo[a]
-            if (t && t.key === key) out.push({ addr: a, title: t.title || t.app || t.exe })
+    // A click on a program: its one window; with several, the one used last,
+    // or, when one of them is in front already, the next (so clicks go round
+    // them all).
+    function openGroup(key) {
+        var ws = groups[key] || []
+        if (!ws.length) return
+        var at = ws.indexOf(activeAddr), pick = ws[0]
+        if (at >= 0) pick = ws[(at + 1) % ws.length]
+        else for (var i = 1; i < ws.length; i++) if ((lastFront[ws[i]] || 0) > (lastFront[pick] || 0)) pick = ws[i]
+        service.present(pick)
+    }
+
+    // One program, for the window list: its exe, so a browser's profiles
+    // (each its own app id) count as one. Where one exe stands for several
+    // apps the app id tells them apart: a browser's web apps (`_crx_`) and
+    // Store apps (`package!app`, all under one frame host).
+    function groupKey(c) {
+        var id = c.appId || ""
+        return id.indexOf("_crx_") >= 0 || id.indexOf("!") >= 0 ? id : c.exe
+    }
+
+    // A program's windows, in order, by title (the program's name when a
+    // window has none).
+    function windowsOf(key) {
+        var ws = groups[key] || [], out = []
+        for (var i = 0; i < ws.length; i++) {
+            var t = taskInfo[ws[i]]
+            if (t) out.push({ addr: ws[i], title: t.title || t.app || t.exe })
         }
         return out
     }
 
-    // Hovering a window's icon lists its program's windows by title.
+    // Hovering a program's icon lists its windows by title.
     WindowList {
         id: windowList
         service: win.service
@@ -167,12 +211,15 @@ Window {
             model: taskModel
             RailButton {
                 id: task
-                required property string addr
+                required property string key
+                readonly property var windows: win.groups[key] || []
+                // The icon is the program's first window's.
+                readonly property string addr: windows.length ? windows[0] : ""
                 readonly property var info: win.taskInfo[addr] || ({})
-                readonly property bool active: win.activeAddr === addr
+                readonly property bool active: windows.indexOf(win.activeAddr) >= 0
                 width: tasks.slot
-                onClicked: { windowList.dismiss(); service.present(addr) }
-                onHoveredChanged: hovered ? windowList.point(task, addr) : windowList.leave(addr)
+                onClicked: { windowList.dismiss(); win.openGroup(key) }
+                onHoveredChanged: hovered ? windowList.point(task, key) : windowList.leave(key)
 
                 // At its own size, one image pixel to a screen pixel. Asked
                 // again a moment after the window shows up (some set their
