@@ -19,6 +19,7 @@ var SPEC = {
     defaultWidth:    [0.15, 0.50],     // a new app's stash, of the usable width
     defaultHeight:   [0.20, 0.90],     // ... and height
     minHeight:       [80, 240],        // logical px
+    jitter:          [0, 1],           // how far each stash steps out past the tuck line, of 18 % of the gutter
     clickHold:       "bool",
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
@@ -31,7 +32,7 @@ var SPEC = {
 
 var DEFAULTS = {
     sides: "both", ratio: 0.16, innerEdges: "off", gutterMax: 420, stageMargin: 100,
-    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120,
+    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0,
     clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket"
 }
@@ -40,12 +41,12 @@ var DEFAULTS = {
 // sections, as the Mac's reset covers the same group. Not the mode, the
 // rail's settings, the exclude list, the monitors tuck runs on (and how
 // their inner edges behave) or remembered sizes.
-var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight",
+var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight", "jitter",
              "clickHold", "stashAppWindows", "shake", "motionMs"]
 
 // Fractions are kept as given; motionMs goes in steps of 10; other numbers
 // are whole.
-var FRACTIONS = { ratio: true, defaultWidth: true, defaultHeight: true }
+var FRACTIONS = { ratio: true, defaultWidth: true, defaultHeight: true, jitter: true }
 
 // Windows' own shell, never stashed. Always applied, never shown in the
 // list and never saved.

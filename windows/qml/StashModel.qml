@@ -10,8 +10,9 @@ import "Poses.js" as Poses
 //   addr     the HWND as lowercase hex, no 0x
 //   monitor  the monitor whose zone it lives in (device name); set when it is
 //            stashed or dropped, never inferred from where the window hangs
-//   rest     where it was put (StashGeometry.place turns it into a position)
-//   z        arrival order: in front among stashes of the same size
+//   rest     its size, and its top edge in its pile (StashGeometry.place
+//            turns it into a position)
+//   z        arrival order: in front among stashes at the same height
 //   exe      its process, so a restart only re-adopts the same app's window
 //   unit     the gutter unit its size was set against, so a relayout scales it
 //   pre      how it was before it was stashed, for the way back
@@ -20,7 +21,7 @@ import "Poses.js" as Poses
 // POSES. What a stash is doing is decided by the pointer, never inferred from
 // keyboard focus.
 //   rest     at its rest spot
-//   tucked   behind the hairline (where its rest would cover the stage)
+//   tucked   in its pile, the pointer on the stage (the same place as rest)
 //   peek     the pointer is on it: fully on screen, in front
 //   held     a click in it: stays out while you work in it (drag a file out)
 //   landing  just put there with the pointer on it: no peek until the

@@ -95,19 +95,16 @@ TestCase {
         compare([a.GL, a.GR, b.GL, b.GR], [420, 420, 420, 420])
         // A wide stash on A's inner side: its right edge at the gutter's
         // outer limit at most, reaching further into the stage instead.
-        compare(Geo.restX(a, false, "right", 1500, 99999), 3432 - 1500)
-        // The free side still hangs it off the edge, centre on the inner half.
-        compare(Geo.restX(a, false, "left", 1500, -99999), 217 - 750)
+        compare(Geo.pileX(a, "right", "x", 1500, 0), 3432 - 1500)
+        // The free side hangs it off the edge, on the tuck line.
+        compare(Geo.pileX(a, "left", "x", 1500, 0), a.tl - 1500)
         // B's inner side is its left.
-        compare(Geo.restX(b, false, "left", 1500, -99999), 3440 + 8)
-        // Scattered arrivals land inside the monitor too.
-        for (var i = 0; i < 20; i++) {
-            var cx = Geo.scatterCx(a, "right", "w" + i, 1200)
-            verify(Geo.restX(a, false, "right", 1200, cx) + 1200 <= 3432, "scatter " + i)
-        }
-        // Tucked behind the stage, still not past the edge.
+        compare(Geo.pileX(b, "left", "x", 1500, 0), 3440 + 8)
+        // With jitter too, nothing crosses onto the neighbour.
+        for (var i = 0; i < 20; i++) verify(Geo.pileX(a, "right", "w" + i, 1200, 1) + 1200 <= 3432, "jitter " + i)
+        // Tucked, still not past the edge.
         var rec = { addr: "x", side: "right", rest: { x: 1932, y: 100, w: 1500, h: 600 }, pose: "tucked" }
-        verify(Geo.place(rec, a, false).x + 1500 <= 3432)
+        verify(Geo.place(rec, a, 0).x + 1500 <= 3432)
         // Off: the inner side is no gutter at all.
         verify(!Geo.zonesFor(pair(), opts({})).zones["A"].containRight)
     }
@@ -118,9 +115,9 @@ TestCase {
         var a = Geo.zonesFor(ms, opts({ innerEdges: "contained" })).zones["A"]
         verify(a.compact && a.containRight)
         compare(a.GR, 100)
-        compare(Geo.compactX(a, "right", 800), 1912 - 800)
-        compare(Geo.compactX(a, "left", 800), a.tl - 800)       // the free side tucks deep
-        compare(Geo.place({ addr: "x", side: "right", rest: { x: 0, y: 0, w: 800, h: 400 }, pose: "rest" }, a, true).x,
+        compare(Geo.pileX(a, "right", "x", 800, 0), 1912 - 800)
+        compare(Geo.pileX(a, "left", "x", 800, 0), a.tl - 800)     // the free side tucks deep
+        compare(Geo.place({ addr: "x", side: "right", rest: { x: 0, y: 0, w: 800, h: 400 }, pose: "rest" }, a, 0).x,
                 1912 - 800)
     }
 
@@ -141,12 +138,14 @@ TestCase {
         var mid = Geo.zonesFor([at("T", 0, -1440, 3440, 1440), ms[0], ms[1]], opts({})).zones["A"]
         verify(mid.innerTop && mid.innerBottom)
         compare(Geo.restY(mid, 2000, 300), mid.y0)
-        // A spine stepping aside never steps over a shared edge either.
-        var res = Geo.tidy([{ z: b, side: "left", list: [{ addr: "1", depth: 1, y: b.y0, h: 600, name: "a", title: "" },
-                                                          { addr: "2", depth: 2, y: b.y0, h: 600, name: "b", title: "" }] }],
-                           "2", 150, 44)
-        verify(Object.keys(res.moves).length > 0)
-        for (var k in res.moves) verify(res.moves[k] >= b.y0, "spine move " + k)
+        // A pile never steps over a shared edge either: not off A's
+        // bottom, even when the front window would want the room.
+        var list = []
+        for (var n = 0; n < 9; n++) list.push({ addr: "" + n, y: n, h: 600, seq: n })
+        var laid = Geo.pile(a, list, 150)
+        verify(laid[8].y + 600 <= a.y1, "front off A's bottom")
+        laid = Geo.pile(b, list, 150)
+        verify(laid[0].y >= b.y0, "back off B's top")
     }
 
     // Three in a row, "off": the middle one has neighbours both ways, so no
@@ -226,6 +225,64 @@ TestCase {
         return { uw: 3000, uh: 1500, mw: 3000, y0: 8, y1: 1492, left: { x0: 8, x1: 500 }, right: { x0: 2500, x1: 2992 } }
     }
     readonly property var defs: ({ defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120 })
+
+    // The pile: the user's order, the pile's spacing, a strip for each.
+    function test_pile() {
+        var z = Geo.zonesFor([at("A", 0, 0, 3440, 1440, { primary: true })], opts({})).zones["A"]
+        var H = z.y1 - z.y0
+        // Alone: where it was put.
+        compare(Geo.pile(z, [{ addr: "a", y: 400, h: 500, seq: 1 }], 150)[0].y, 400)
+        // Order follows the top edges as put, not arrival.
+        var laid = Geo.pile(z, [{ addr: "c", y: 900, h: 500, seq: 1 }, { addr: "a", y: 10, h: 500, seq: 3 },
+                                { addr: "b", y: 500, h: 500, seq: 2 }], 150)
+        compare(laid.map(function(e) { return e.addr }), ["a", "b", "c"])
+        // Spread from the top to the front window's bottom, evenly.
+        compare(laid[0].y, z.y0)
+        compare(laid[2].y, z.y1 - 500)
+        compare(laid[1].y, Math.round(z.y0 + (H - 500) / 2))
+        // Ties: the later arrival lower (in front).
+        laid = Geo.pile(z, [{ addr: "x", y: 300, h: 400, seq: 5 }, { addr: "y", y: 300, h: 400, seq: 2 }], 150)
+        compare(laid[1].addr, "x")
+        // Six of them: every strip at least the span, none covered.
+        var six = []
+        for (var i = 0; i < 6; i++) six.push({ addr: "w" + i, y: i * 100, h: 560, seq: i })
+        laid = Geo.pile(z, six, 150)
+        for (var k = 0; k < 6; k++) {
+            verify(laid[k].run.len >= 150, "strip " + k + ": " + laid[k].run.len)
+            if (k) verify(laid[k].y > laid[k - 1].y)
+        }
+        compare(laid[5].run.len, Math.min(560, z.y1 - laid[5].y))
+        // Too many for the span: the front hangs off the bottom (centre in),
+        // then the strips shrink evenly, still in order.
+        var many = []
+        for (var m = 0; m < 14; m++) many.push({ addr: "m" + m, y: m, h: 700, seq: m })
+        laid = Geo.pile(z, many, 150)
+        verify(laid[13].y + 350 <= z.y1, "front's centre on screen")
+        verify(laid[1].run.len > 44 && laid[1].run.len < 150, "shrunk " + laid[1].run.len)
+        // The spine runs at the innermost edge over its run.
+        var rects = [{ x: 0, y: 0, w: 300, h: 600 }, { x: 0, y: 200, w: 250, h: 600 }]
+        compare(Geo.spineEdge("left", rects, { a: 200, len: 100 }), 300)
+        compare(Geo.spineEdge("left", rects, { a: 650, len: 100 }), 250)
+        compare(Geo.spineEdge("right", [{ x: 3000, y: 0, w: 400, h: 600 }, { x: 3050, y: 0, w: 400, h: 600 }],
+                              { a: 0, len: 100 }), 3000)
+    }
+
+    // Peek pulls a pile window fully on screen; rest and tucked sit on the
+    // tuck line at the pile's height.
+    function test_place_pile() {
+        var z = Geo.zonesFor([at("A", 0, 0, 3440, 1440, { primary: true })], opts({})).zones["A"]
+        var rec = { addr: "p", side: "left", rest: { x: 0, y: z.y1 - 100, w: 900, h: 500 }, pose: "tucked" }
+        var t = Geo.place(rec, z, 0)
+        compare(t.x, z.tl - 900)
+        compare(t.y, z.y1 - 100)
+        rec.pose = "peek"
+        var p = Geo.place(rec, z, 0)
+        compare(p.x, z.left.x0)
+        compare(p.y, z.y1 - 500)
+        // Jitter steps out, never in.
+        rec.pose = "rest"
+        verify(Geo.place(rec, z, 1).x <= t.x)
+    }
 
     function test_arrival_size() {
         var z = zone()

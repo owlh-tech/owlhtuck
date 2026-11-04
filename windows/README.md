@@ -206,7 +206,8 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   (0.10 to 0.30 of the usable width per side, wide screens), `gutterMax`
   (160 to 800 px, wide screens), `stageMargin` (compact screens),
   `defaultWidth` (0.15 to 0.50) and `defaultHeight` (0.20 to 0.90),
-  `minHeight`, `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
+  `minHeight`, `jitter` (0 to 1: how far each stash steps out past the tuck
+  line, by its own amount; 0 by default), `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
   (pocket | palette | start; pocket by default), `innerEdges` (off |
   contained), `disabledMonitors` (monitor device paths tuck is off on),

@@ -9,9 +9,9 @@ import QtQuick.Window
 //     sides step inward by that monitor's own gutter widths, and it
 //     brightens for a moment when a drag crosses into or out of a gutter
 //     (tuck's bar/Hairline.qml)
-//   · the spines on compact screens: a deeply tucked window shows only a
-//     strip at the screen edge, and its spine is the app's name and title
-//     running down just past that strip (tuck's bar/StashSpines.qml)
+//   · the spines: a stash in its pile shows only a strip, and its spine is
+//     the app's name and title running down beside that strip, between the
+//     window and the hairline (tuck's bar/StashSpines.qml)
 // A monitor tuck is switched off on has no zone, and its backdrop hides.
 // Everything is drawn at this monitor's own scale (zone.scale).
 Window {
@@ -65,7 +65,7 @@ Window {
     }
 
     // ── Spines ─────────────────────────────────────────────────────
-    // StashGeometry.tidy decides every spine's run; this only draws it.
+    // StashService._pile decides every spine's run; this only draws it.
     // Keyed by address so a spine keeps its delegate (and its animations)
     // while its run or title changes.
     ListModel { id: rows }

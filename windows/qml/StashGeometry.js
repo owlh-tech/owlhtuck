@@ -14,9 +14,9 @@
 //
 // Everything is in Windows' physical virtual-screen coordinates. A zone is one
 // monitor's stash layout (see zonesFor); a record is one stashed window (see
-// StashModel). `rest` is where the window was put: its size, its top edge,
-// and on a widescreen its left edge. On a compact screen the left edge is
-// always the tuck line, so only the size and height of `rest` count there.
+// StashModel). `rest` is where the window was put: its size and its top
+// edge (which the pile spaces out, see pile). Its left edge is always the
+// tuck line (pileX), so only the size and height of `rest` count.
 
 // ── Zones ─────────────────────────────────────────────────────────
 
@@ -86,10 +86,10 @@ function innerEdgesOf(m, monitors) {
 // so two monitors side by side get one gutter each, on their outer sides,
 // and one with neighbours both ways gets none (it still has its stage).
 // With "contained" the gutter stays, but a stash there never crosses into
-// the neighbour: `containLeft` / `containRight` tell restX, place and
-// compactX to keep its outer edge on this monitor. Either way a stash never
-// hangs off an inner top or bottom edge (restY): the corner overhang of the
-// spec is only for free edges.
+// the neighbour: `containLeft` / `containRight` tell pileX and place to
+// keep its outer edge on this monitor. Either way a stash never hangs off
+// an inner top or bottom edge (restY): the corner overhang of the spec is
+// only for free edges.
 //
 // Sizes in `o` are px at the scale `o.dpi` (the primary's, as StashService
 // makes them). A monitor with its own `dpi` has them all taken to its own
@@ -209,37 +209,17 @@ function keepIn(z, side, x, w) {
     return side === "left" ? Math.max(x, z.left.x0) : Math.min(x, z.right.x1 - w)
 }
 
-// Compact: a stash at rest always sits on its side's tuck line; on a
-// contained side it tucks only as far as the monitor edge allows.
-function compactX(z, side, w) { return Math.round(keepIn(z, side, side === "left" ? z.tl - w : z.tr, w)) }
-
-// Centre range [inner, outer] for a window of width w: from the hairline
-// out to where its outer edge meets the screen edge, or, for one wider than
-// the gutter, out to the gutter's middle. A wide window may hang off the
-// edge, but its centre stays on the inner half so the overhang is shared.
-// On a contained side nothing hangs off: the centre stays at least half
-// the window from the edge, so a wide window reaches further into the stage
-// instead (both ends of the range move in).
-function centreRange(z, side, w) {
-    var r
-    if (side === "left") {
-        var sl = z.fl - z.left.x0
-        r = { inner: z.fl - 1, outer: Math.min(z.fl - 1, z.left.x0 + Math.min(w, sl) / 2) }
-        if (z.containLeft) { var lo = z.left.x0 + w / 2; r = { inner: Math.max(r.inner, lo), outer: Math.max(r.outer, lo) } }
-        return r
-    }
-    var sr = z.right.x1 - z.fr
-    r = { inner: z.fr + 1, outer: Math.max(z.fr + 1, z.right.x1 - Math.min(w, sr) / 2) }
-    if (z.containRight) { var hi = z.right.x1 - w / 2; r = { inner: Math.min(r.inner, hi), outer: Math.min(r.outer, hi) } }
-    return r
-}
-
-// Left edge at rest for a window of width w whose centre wants to be at cx.
-function restX(z, compact, side, w, cx) {
-    if (compact) return compactX(z, side, w)
-    var r = centreRange(z, side, w)
-    var lo = Math.min(r.inner, r.outer), hi = Math.max(r.inner, r.outer)
-    return Math.round(Math.max(lo, Math.min(hi, cx)) - w / 2)
+// THE PILE, horizontally: on every screen a stash rests on its side's tuck
+// line, hanging off the screen edge with only a strip showing and room for
+// its spine between it and the hairline (zonesFor's tl / tr). `jitter` (0
+// to 1, a setting) steps each window further out by its own stable amount,
+// up to 18 % of the gutter, so the pile can look organic instead of ruled.
+// On a contained side it tucks only as far as the monitor edge allows.
+var jitterSpan = 0.18
+function pileX(z, side, addr, w, jitter) {
+    var sz = z[side]
+    var off = jitter > 0 ? Math.round(jitterSpan * jitter * (sz.x1 - sz.x0) * unitHash(addr, "tuck")) : 0
+    return Math.round(keepIn(z, side, side === "left" ? z.tl - w - off : z.tr + off, w))
 }
 
 // Top edge at rest. A stash may hang off the top or bottom (a corner is a
@@ -253,13 +233,6 @@ function yRange(z, h) {
     return { lo: lo, hi: Math.max(lo, hi) }
 }
 function restY(z, h, y) { var r = yRange(z, h); return Math.round(Math.max(r.lo, Math.min(r.hi, y))) }
-
-// Where a scattered arrival's centre lands: 25 to 75 % of the way out
-// across the range that window may use, stable per window.
-function scatterCx(z, side, addr, w) {
-    var r = centreRange(z, side, w)
-    return r.inner + (0.25 + 0.50 * unitHash(addr, "x")) * (r.outer - r.inner)
-}
 
 // An arrival's size: what you last gave its app in the stash (memory:
 // key -> { fw, fh }, shares of the usable width and height; `keys` its
@@ -310,33 +283,15 @@ function appWindows(clients, focus, isCandidate) {
     return out
 }
 
-// Does a window resting at x reach over the hairline into the focus zone?
-function overStage(z, side, x, w) { return side === "left" ? x + w > z.fl : x < z.fr }
-
-// Where a tucked window sits on a widescreen: its inner edge recedes past
-// the gutter's inner edge by its own amount (0 to 18 % of the gutter width,
-// stable per window), so tucked windows don't line up on one rule.
-var tuckSpan = 0.18
-function tuckX(z, side, addr, w) {
-    var sz = z[side]
-    var off = Math.round(tuckSpan * (sz.x1 - sz.x0) * unitHash(addr, "tuck"))
-    // A contained side: never past the monitor edge, even if that leaves
-    // part of a wide window behind the stage windows instead of the hairline.
-    return keepIn(z, side, side === "left" ? sz.x1 - off - w : sz.x0 + off, w)
-}
-
 // THE geometry: where a record's window belongs for its pose.
-//   rest, landing   where it was put
-//   tucked          behind the hairline if its rest reaches over the stage
-//                   (compact: the tuck line, which is its rest anyway)
+//   rest, landing,  in its place in the pile: on the tuck line (pileX), at
+//   tucked          the top edge the pile gave it (pile)
 //   peek, held      slid in until none of it hangs off the work area; a
 //                   stash near a corner comes in diagonally
-function place(rec, z, compact) {
+function place(rec, z, jitter) {
     var r = rec.rest, side = rec.side, w = r.w, h = r.h
-    var x = compact ? compactX(z, side, w) : r.x, y = r.y
-    if (rec.pose === "tucked") {
-        if (!compact && overStage(z, side, x, w)) x = tuckX(z, side, rec.addr, w)
-    } else if (rec.pose === "peek" || rec.pose === "held") {
+    var x = pileX(z, side, rec.addr, w, jitter || 0), y = r.y
+    if (rec.pose === "peek" || rec.pose === "held") {
         x = side === "left" ? Math.max(x, z.left.x0) : Math.min(x, z.right.x1 - w)
         y = h >= z.y1 - z.y0 ? z.y0 : Math.max(z.y0, Math.min(z.y1 - h, y))
     }
@@ -363,118 +318,56 @@ function aimY(z, dx, dy, rnd) {
     return Math.round(z.y0 + v * (z.y1 - z.y0))
 }
 
-// ── Spines (compact screens) ──────────────────────────────────────
-// A deep tuck leaves a strip of each window showing, all on one tuck line
-// per side, so overlapping windows only cover each other's strips in a
-// vertical band. The ONE rule: every window keeps enough of its strip
-// uncovered for its name. The spine sits in the longest uncovered run; a
-// window with none worth the name steps up or down, the least distance that
-// gives it one. Windows that already show their names never move, and when
-// a newcomer (`mover`) would cost another its name, the newcomer yields.
+// ── The pile, vertically ─────────────────────────────────────────
+// The stashes on one side of one monitor form a pile, like a stack of
+// papers shifted over: the one highest up is deepest, each one lower lies on
+// top of the one above it, and the one nearest the bottom is in front,
+// whole. So every window keeps a strip at its top (its title bar, the part
+// that says what it is) that nothing can cover.
 //
-// groups: [{ z, side, list: [{ addr, depth, y, h, name, title }], minSpan,
-// minGlyph }]; a group without its own minSpan / minGlyph (px at its
-// monitor's scale) takes the ones given.
-// Returns { moves: { addr: y }, spines: [{ addr, name, title, monitor, mx,
-// my, side, edge, y, h }] }; `edge` is the x of the strip's inner edge.
-function tidy(groups, mover, minSpan, minGlyph) {
-    var moves = {}, out = []
-    var span0 = minSpan, glyph0 = minGlyph
-    for (var g = 0; g < groups.length; g++) {
-        var grp = groups[g], z = grp.z, list = grp.list
-        minSpan = grp.minSpan > 0 ? grp.minSpan : span0
-        minGlyph = grp.minGlyph > 0 ? grp.minGlyph : glyph0
-        list.sort(function(p, q) { return q.depth - p.depth })   // front first
-        for (var mi = 0; mover && mi < list.length; mi++) {
-            if (list[mi].addr !== mover || spansOk(list, z, minSpan)) continue
-            var my = yieldingY(list, mi, z, minSpan)
-            if (my !== null && Math.abs(my - list[mi].y) > 1) { list[mi].y = my; moves[mover] = my }
-        }
-        var covered = []
-        for (var i = 0; i < list.length; i++) {
-            var e = list[i]
-            var span = longestRun(e.y, e.h, covered, z)
-            var need = Math.min(minSpan, e.h)
-            if (span.len < need) {
-                var ny = nearestFit(e.y, e.h, covered, z, need)
-                if (ny === null) ny = nearestFit(e.y, e.h, covered, z, Math.min(minGlyph, e.h))
-                if (ny !== null && Math.abs(ny - e.y) > 1) {
-                    e.y = ny
-                    moves[e.addr] = ny
-                    span = longestRun(e.y, e.h, covered, z)
-                }
-            }
-            covered.push([e.y, e.y + e.h])
-            if (span.len >= Math.min(minGlyph, e.h))
-                out.push({ addr: e.addr, name: e.name, title: e.title, monitor: z.name, mx: z.mx, my: z.my,
-                           side: grp.side, edge: grp.side === "left" ? z.tl : z.tr, y: span.a, h: span.len })
-        }
+// The user owns the ORDER: it is the order of the windows' top edges as they
+// were put (dropped, stashed at their own height, aimed by a swipe). The
+// pile owns the SPACING: the first top at the top of the gutter, the front
+// window ending at its bottom, the rest evenly between. When that leaves a
+// strip under `minSpan` the front window may hang off the bottom (its centre
+// stays in, as yRange allows) to make room; past that the strips shrink
+// evenly. A window alone stays where it was put.
+//
+// list: [{ addr, y, h, seq }] (seq: arrival, breaking ties, later lower).
+// Returns the same windows top to bottom (back to front) as
+// [{ addr, y, run: { a, len } }]: its top edge, and its uncovered run on
+// screen (where its spine goes).
+function pile(z, list, minSpan) {
+    var L = list.slice().sort(function(p, q) { return (p.y - q.y) || ((p.seq || 0) - (q.seq || 0)) })
+    var n = L.length, tops = []
+    if (n === 1) tops = [restY(z, L[0].h, L[0].y)]
+    else if (n > 1) {
+        var last = L[n - 1]
+        var step = (Math.max(z.y0, z.y1 - last.h) - z.y0) / (n - 1)
+        if (step < minSpan) step = Math.min(minSpan, (yRange(z, last.h).hi - z.y0) / (n - 1))
+        step = Math.max(0, step)
+        for (var i = 0; i < n; i++) tops.push(Math.round(z.y0 + i * step))
     }
-    return { moves: moves, spines: out }
+    var out = []
+    for (var k = 0; k < n; k++) {
+        var a = Math.max(tops[k], z.y0)
+        var b = Math.min(tops[k] + L[k].h, z.y1, k + 1 < n ? tops[k + 1] : Infinity)
+        out.push({ addr: L[k].addr, y: tops[k], run: { a: a, len: Math.max(0, b - a) } })
+    }
+    return out
 }
 
-// Every window in a front-first list shows a run worth its name.
-function spansOk(list, z, minSpan) {
-    var covered = []
-    for (var i = 0; i < list.length; i++) {
-        if (longestRun(list[i].y, list[i].h, covered, z).len < Math.min(minSpan, list[i].h)) return false
-        covered.push([list[i].y, list[i].y + list[i].h])
+// Where a pile's spine runs along: the inner edge, at that height, of the
+// innermost window over its run (the backdrop is under every window, so a
+// deeper one reaching further in would cover it). rects: the pile's tucked
+// rects, run: { a, len }.
+function spineEdge(side, rects, run) {
+    var edge = null
+    for (var i = 0; i < rects.length; i++) {
+        var r = rects[i]
+        if (r.y >= run.a + run.len || r.y + r.h <= run.a) continue
+        var e = side === "left" ? r.x + r.w : r.x
+        if (edge === null || (side === "left" ? e > edge : e < edge)) edge = e
     }
-    return true
-}
-
-// The top edge nearest where list[i] was put that leaves every window, it
-// included, its name. Scanned outward in small steps; null: none.
-function yieldingY(list, i, z, minSpan) {
-    var e = list[i], y0 = e.y
-    var yr = yRange(z, e.h), lo = Math.round(yr.lo), hi = Math.round(yr.hi)
-    for (var d = 8; d <= (hi - lo) + 8; d += 8) {
-        var cands = [y0 + d, y0 - d]
-        for (var c = 0; c < 2; c++) {
-            if (cands[c] < lo || cands[c] > hi) continue
-            e.y = cands[c]
-            if (spansOk(list, z, minSpan)) { e.y = y0; return cands[c] }
-        }
-    }
-    e.y = y0
-    return null
-}
-
-// The longest part of [y, y+h] on screen and outside every covered band.
-function longestRun(y, h, covered, z) {
-    var a0 = Math.max(y, z.y0), b0 = Math.min(y + h, z.y1)
-    var runs = subtract([[a0, b0]], covered), best = { a: a0, len: 0 }
-    for (var i = 0; i < runs.length; i++)
-        if (runs[i][1] - runs[i][0] > best.len) best = { a: runs[i][0], len: runs[i][1] - runs[i][0] }
-    return best
-}
-
-function subtract(runs, covered) {
-    for (var j = 0; j < covered.length; j++) {
-        var ca = covered[j][0], cb = covered[j][1], next = []
-        for (var i = 0; i < runs.length; i++) {
-            var a = runs[i][0], b = runs[i][1]
-            if (cb <= a || ca >= b) { next.push([a, b]); continue }
-            if (ca > a) next.push([a, ca])
-            if (cb < b) next.push([cb, b])
-        }
-        runs = next
-    }
-    return runs
-}
-
-// The top edge closest to y that leaves a window of height h an uncovered
-// run of at least `need`, within where it may rest (yRange). null: none.
-function nearestFit(y, h, covered, z, need) {
-    var gaps = subtract([[z.y0, z.y1]], covered)
-    var yr = yRange(z, h), lo = yr.lo, hi = yr.hi, best = null
-    for (var i = 0; i < gaps.length; i++) {
-        var a = gaps[i][0], b = gaps[i][1]
-        if (b - a < need) continue
-        var ya = Math.max(lo, a + need - h), yb = Math.min(hi, b - need)
-        if (ya > yb) continue
-        var cand = Math.max(ya, Math.min(yb, y))
-        if (best === null || Math.abs(cand - y) < Math.abs(best - y)) best = cand
-    }
-    return best === null ? null : Math.round(best)
+    return edge
 }

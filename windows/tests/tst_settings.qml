@@ -54,7 +54,7 @@ TestCase {
 
     // Reset covers the Gutters, Stashes and Behaviour sections only.
     function test_reset_keys() {
-        compare(S.RESET.slice().sort(), ["clickHold", "defaultHeight", "defaultWidth", "gutterMax", "minHeight",
+        compare(S.RESET.slice().sort(), ["clickHold", "defaultHeight", "defaultWidth", "gutterMax", "jitter", "minHeight",
                                          "motionMs", "ratio", "shake", "sides", "stageMargin", "stashAppWindows"])
         for (var i = 0; i < S.RESET.length; i++) verify(S.DEFAULTS[S.RESET[i]] !== undefined, S.RESET[i])
     }

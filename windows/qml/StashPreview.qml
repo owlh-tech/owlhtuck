@@ -72,11 +72,20 @@ Item {
             if (a.size) memory[a.name] = a.size
             var size = Geo.arrivalSize(z, r.compact, a.name, memory,
                                        { defaultWidth: v.defaultWidth, defaultHeight: v.defaultHeight, minHeight: v.minHeight })
-            var cx = Geo.scatterCx(z, side, a.name, size[0]), cy = z.y0 + a.y * (z.y1 - z.y0)
+            var cy = z.y0 + a.y * (z.y1 - z.y0)
             recs.push({ addr: a.name, side: side, z: i,
-                        rest: { x: Geo.restX(z, r.compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
-                                w: size[0], h: size[1] } })
+                        rest: { x: Geo.pileX(z, side, a.name, size[0], v.jitter || 0),
+                                y: Geo.restY(z, size[1], cy - size[1] / 2), w: size[0], h: size[1] } })
         }
+        // Each side a pile, as StashService._pile lays them out: the order
+        // of their heights, the one lowest down in front.
+        var by = {}
+        for (var j = 0; j < recs.length; j++) by[recs[j].addr] = recs[j]
+        ;["left", "right"].forEach(function(sd) {
+            var laid = Geo.pile(z, recs.filter(function(q) { return q.side === sd })
+                                      .map(function(q) { return { addr: q.addr, y: q.rest.y, h: q.rest.h, seq: q.z } }), 150)
+            for (var d = 0; d < laid.length; d++) { by[laid[d].addr].rest.y = laid[d].y; by[laid[d].addr].z = d }
+        })
         // The stage (StashService._stage), its hairline and a window filling it.
         var st = { x: z.fl - 6, y: z.uy, w: z.fr - z.fl + 12, h: z.y1 + 8 - z.uy }
         var hair = { x: st.x + 6, y: st.y + 6, w: st.w - 12, h: st.h - 12 }
@@ -119,7 +128,7 @@ Item {
     on_HoldChanged: if (!_hold) event({ type: "release" })
 
     function rectOf(rec) {
-        return Geo.place({ addr: rec.addr, side: rec.side, rest: rec.rest, pose: poseOf(rec) }, layout.z, layout.r.compact)
+        return Geo.place({ addr: rec.addr, side: rec.side, rest: rec.rest, pose: poseOf(rec) }, layout.z, values.jitter || 0)
     }
     function zOf(rec) { return _isOut(poseOf(rec)) ? (rec.addr === front ? 101 : 100) : rec.z }
     function hitAt(x, y) {

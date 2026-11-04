@@ -52,6 +52,10 @@ QtObject {
     // click somewhere else. Off: it is held only while the button is down.
     property bool   clickHold:   false
     property int    minHeight:   120          // logical px (scaled by DPI)
+    // How far each stash steps out past the tuck line, its own stable
+    // amount (StashGeometry.pileX): 0 lines the pile up, 1 is up to 18 %
+    // of the gutter.
+    property real   jitter:      0
     // Compact screens: how much of each side the stash keeps (logical px).
     property int    stageMargin: 100
     // Win+Alt+H / L takes the focused window's app along: its other windows
@@ -106,8 +110,6 @@ QtObject {
     readonly property int spineW:          px(16)
     readonly property int castGap:         px(3)
     readonly property int spinePad:        px(8)
-    readonly property int spineMinSpan:    px(150)   // glyph + a readable name
-    readonly property int spineMinGlyph:   px(44)    // last resort: a few letters
     readonly property int inset:           px(6)     // the hairline's distance from the stage edge
     readonly property int edgeGap:         px(8)     // what a peek keeps clear of the work area's edges
     readonly property int fillGap:         px(3)     // a fill's clearance inside the hairline (a zone: zonePx(z, 3))
@@ -222,7 +224,7 @@ QtObject {
         return true
     }
     readonly property var _relayoutKeys: ["ratio", "gutterMax", "sides", "minHeight", "stageMargin", "innerEdges",
-                                          "disabledMonitors"]
+                                          "disabledMonitors", "jitter"]
 
     // The monitors tuck leaves alone (`set disabledMonitors <json or a,b>`,
     // the settings window's Apply, which hands over the whole list): every
@@ -552,12 +554,13 @@ QtObject {
     // tucked goes behind the stage (see _lowerOps). `restack`: put the stash
     // back in its depth order even if no pose changed.
     function _emit(st, ops, changed, restack) {
+        _pile(st)
         var lower = !!restack, back = []
         for (var a in records) {
             var rec = records[a], c = st.byAddr[a]
             var z = c ? zones[rec.monitor] : null
             if (!z || c.cloaked || c.fullscreen || (dragging && a === dragAddr)) continue   // in the hand: not ours
-            var p = Geo.place(rec, z, z.compact)
+            var p = Geo.place(rec, z, jitter)
             if (changed && changed[a] !== undefined && _isOut(changed[a]) && !_isOut(rec.pose))
                 back.push({ addr: a, from: { x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] }, to: p })
             var op = { hwnd: a }, any = false
@@ -574,7 +577,6 @@ QtObject {
             }
             if (any) ops.push(op)
         }
-        if (changed && Object.keys(changed).length) _tidySoon()
         if (lower) {
             // Lowered at once, a stash on its way back would slide under the
             // stage windows for the whole trip: with motion it waits until
@@ -602,8 +604,8 @@ QtObject {
                 var k = order[j], o = records[k]
                 if (!st.byAddr[k] || o.side !== rec.side || o.monitor !== rec.monitor || _isOut(o.pose)
                         || _underFullscreen(k) || (dragging && k === dragAddr)) continue
-                var q = Geo.place(o, z, z.compact)
-                if (Geo.overStage(z, o.side, q.x, q.w) || !(crosses(q, b.from) || crosses(q, b.to))) continue
+                var q = Geo.place(o, z, jitter)
+                if (!(crosses(q, b.from) || crosses(q, b.to))) continue
                 up[k] = true
             }
         }
@@ -615,7 +617,6 @@ QtObject {
         return false
     }
     function _isOut(pose) { return pose === "peek" || pose === "held" }
-    function _anyOut() { for (var a in records) if (_isOut(records[a].pose)) return true; return false }
 
     function _send(ops) {
         if (!ops.length) return
@@ -835,14 +836,13 @@ QtObject {
             var z = zones[rec.monitor]
             if (!z) continue
             if (!_anySide(z)) { back.push(a); continue }
-            var r = rec.rest, cx = stranded ? NaN : r.x + r.w / 2
-            if (!_sideOn(z, rec.side)) { rec.side = z.leftOn ? "left" : "right"; cx = NaN }
+            var r = rec.rest
+            if (!_sideOn(z, rec.side)) rec.side = z.leftOn ? "left" : "right"
             var f = z.unit / Math.max(1, rec.unit || z.unit)
             var w = c.resizable ? Math.round(r.w * f) : r.w
             var h = c.resizable ? Math.round(Math.min(z.y1 - z.y0, r.h * f)) : r.h
-            if (isNaN(cx)) cx = Geo.scatterCx(z, rec.side, a, w)
             var y = stranded ? Math.round((z.y0 + z.y1) / 2 - h / 2) : r.y
-            rec.rest = { x: Geo.restX(z, z.compact, rec.side, w, cx), y: Geo.restY(z, h, y), w: w, h: h }
+            rec.rest = { x: Geo.pileX(z, rec.side, a, w, jitter), y: Geo.restY(z, h, y), w: w, h: h }
             rec.unit = z.unit
         }
         var fops = back.length ? _unstashOps(st, back, null, "") : []
@@ -895,11 +895,12 @@ QtObject {
     }
 
     // A window arriving in a gutter: the size its app last ended up with
-    // there, else the default size; its centre at cx (kept between the
-    // hairline and the screen edge), its own height at cy. `mon`: the zone it
-    // goes to (a drop names it; otherwise the window's own monitor). `pre`:
-    // how it was before (a drop knows: where the drag started).
-    function _stashAt(st, a, side, cx, cy, mon, pre) {
+    // there, else the default size; on the tuck line, its centre at height
+    // cy, which places it in the pile's order (the pile spaces it out, see
+    // _pile). `mon`: the zone it goes to (a drop names it; otherwise the
+    // window's own monitor). `pre`: how it was before (a drop knows: where
+    // the drag started).
+    function _stashAt(st, a, side, cy, mon, pre) {
         var c = st.byAddr[a], prev = records[a]
         if (!c || (!prev && !_eligible(c))) return
         mon = mon || (prev ? prev.monitor : c.monitor)
@@ -913,14 +914,13 @@ QtObject {
         var rec = prev || { addr: a, exe: c.exe, pre: pre || { maximized: !!c.maximized, rect: _rectOf(c) } }
         var size = _arrivalSize(z, c)
         rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe; rec.unit = z.unit
-        rec.rest = { x: Geo.restX(z, z.compact, side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
+        rec.rest = { x: Geo.pileX(z, side, a, size[0], jitter), y: Geo.restY(z, size[1], cy - size[1] / 2),
                      w: size[0], h: size[1] }
         rec.z = _model.nextZ()
         rec.pose = "rest"
         _model.put(rec)
         _emit(st, [], _model.dispatch({ type: "landed", target: a }))
         Backend.resetPointer()
-        _tidySoon(a)
     }
 
     // The size window `c` gets arriving in a gutter of z: its own if it
@@ -932,28 +932,13 @@ QtObject {
                                { defaultWidth: defaultWidth, defaultHeight: defaultHeight, minHeight: zonePx(z, minHeight) })
     }
 
-    // A keyboard arrival lands loosely in the gutter and steps aside only
-    // when it would sit almost exactly on another stash.
+    // A keyboard arrival joins the pile at its own height (cy). Nothing to
+    // step aside from: the pile gives every window its strip.
     function _stashScattered(st, a, side, cy) {
         var c = st.byAddr[a]
         if (!c) return
-        var prev = records[a], mon = prev ? prev.monitor : c.monitor
-        var z = zones[mon]
-        if (!_sideOn(z, side)) return
-        var w = _arrivalSize(z, c)[0]
-        var cx = Geo.scatterCx(z, side, a, w)
-        var near = zonePx(z, 48), step = zonePx(z, 72)
-        for (var n = 0; n < 8; n++) {
-            var hit = false
-            for (var k in records) {
-                var o = st.byAddr[k]
-                if (k === a || !o || records[k].side !== side || records[k].monitor !== mon) continue
-                if (Math.abs(o.at[0] + o.size[0] / 2 - cx) < near && Math.abs(o.at[1] + o.size[1] / 2 - cy) < near) { hit = true; break }
-            }
-            if (!hit) break
-            cy = Math.max(z.y0, Math.min(z.y1, cy + (n % 2 === 0 ? 1 : -1) * step * (n + 1)))
-        }
-        _stashAt(st, a, side, cx, cy, mon)
+        var prev = records[a]
+        _stashAt(st, a, side, cy, prev ? prev.monitor : c.monitor)
     }
 
     // Every other window on the stage of that monitor goes to the gutter
@@ -1048,20 +1033,21 @@ QtObject {
         return ops
     }
 
-    // Keep a window where it was dropped inside its own gutter, its centre
-    // between the hairline and the edge.
-    function _settle(st, a) {
+    // A window dropped inside its own gutter: its top edge where it was
+    // let go gives its new place in the pile's order (moving it up or down
+    // the pile). `keepY`: it was only resized, so it keeps its place.
+    function _settle(st, a, keepY) {
         var rec = records[a], c = st.byAddr[a]
         var z = c && rec ? zones[rec.monitor] : null
         if (!z) return
         var w = c.size[0], h = c.size[1]
-        rec.rest = { x: Geo.restX(z, z.compact, rec.side, w, c.at[0] + w / 2), y: Geo.restY(z, h, c.at[1]), w: w, h: h }
+        var y = keepY ? rec.rest.y : c.at[1]
+        rec.rest = { x: Geo.pileX(z, rec.side, a, w, jitter), y: Geo.restY(z, h, y), w: w, h: h }
         rec.z = _model.nextZ()
         rec.pose = "rest"
         _emit(st, [], _model.dispatch({ type: "landed", target: a }))
         _model.touched()
         Backend.resetPointer()
-        _tidySoon(a)
     }
 
     // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
@@ -1088,10 +1074,10 @@ QtObject {
         var tr = tf ? _fills[t].rect : _rectOf(T)
         delete _fills[t]
         var size = _arrivalSize(z, T)
-        var cx = rec.rest.x + rec.rest.w / 2, cy = rec.rest.y + rec.rest.h / 2
+        // Its place in the pile: the stash's own top edge.
         var nr = {
             addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, unit: z.unit, z: rec.z,
-            rest: { x: Geo.restX(z, z.compact, rec.side, size[0], cx), y: Geo.restY(z, size[1], cy - size[1] / 2),
+            rest: { x: Geo.pileX(z, rec.side, t, size[0], jitter), y: Geo.restY(z, size[1], rec.rest.y),
                     w: size[0], h: size[1] },
             pre: { maximized: !!T.maximized || tf, rect: tr }, pose: "tucked"
         }
@@ -1230,24 +1216,16 @@ QtObject {
         })
     }
 
-    // ── Spines (compact screens) ──────────────────────────────────
+    // ── The pile ──────────────────────────────────────────────────
+    // Every emit lays the piles out first (_pile, through _emit); this is
+    // for what leaves one without an emit (unstashed, closed, minimized), so
+    // the rest close up a beat later.
     property Timer _tidyT: Timer {
         interval: 160
-        onTriggered: {
-            var m = root._tidyMover
-            root._tidyMover = ""
-            root._query(function(st) { root._tidy(st, m) })
-        }
+        onTriggered: root._query(function(st) { if (root.enabled) root._emit(st, [], null) })
     }
-    // mover: the window that just arrived or was put down; when it would
-    // cost another window its name, IT steps aside.
-    property string _tidyMover: ""
-    // Only compact screens have spines; with none there is nothing to tidy
-    // and no snapshot to take for it.
-    function _anyCompact() { for (var k in zones) if (zones[k].compact) return true; return false }
-    function _tidySoon(mover) {
-        if (!enabled || !_anyCompact()) { if (spines.length) spines = []; return }
-        if (mover) _tidyMover = mover
+    function _tidySoon() {
+        if (!enabled) { if (spines.length) spines = []; return }
         _tidyT.restart()
     }
 
@@ -1257,39 +1235,61 @@ QtObject {
         return n.length ? n.charAt(0).toUpperCase() + n.slice(1) : "Window"
     }
 
-    // Spines only on compact zones, and not on a contained side: there a
-    // window tucks only to the monitor edge, so its whole width shows.
-    function _tidy(st, mover) {
-        if (!enabled || !_anyCompact()) { if (spines.length) spines = []; return }
-        var groups = {}, list = [], front = _frontOrder(Object.keys(records)), depth = {}
-        for (var i = 0; i < front.length; i++) depth[front[i]] = front.length - i
+    // Each side of each monitor is a pile (StashGeometry.pile): its windows
+    // in the order of their top edges, spaced so each keeps a strip at its
+    // top that nothing covers. Writes each record's place (rest.x on the
+    // tuck line, rest.y in the pile) and the spines: one along each strip
+    // long enough for a few letters, between the window and the hairline.
+    // Not on a contained side: a window there tucks only to the monitor
+    // edge, so there is no room for one (its strip shows anyway). The
+    // window in the hand, and one cloaked, keep their spots until they are
+    // back.
+    function _pile(st) {
+        var groups = {}, out = []
         for (var a in records) {
             var r = records[a], c = st.byAddr[a]
             var z = c ? zones[r.monitor] : null
-            if (!z || c.cloaked || !z.compact || Geo.contained(z, r.side)) continue
+            if (!z || c.cloaked || (dragging && a === dragAddr)) continue
             var g = r.monitor + ":" + r.side
-            if (!groups[g]) {
-                groups[g] = { z: z, side: r.side, list: [],
-                              minSpan: zonePx(z, 150), minGlyph: zonePx(z, 44) }
-                list.push(groups[g])
-            }
-            groups[g].list.push({ addr: a, depth: depth[a], y: r.rest.y, h: r.rest.h, name: _appName(c), title: c.title || "" })
+            if (!groups[g]) groups[g] = { z: z, side: r.side, list: [] }
+            groups[g].list.push({ addr: a, y: r.rest.y, h: r.rest.h, seq: r.z || 0 })
         }
-        var res = Geo.tidy(list, mover, spineMinSpan, spineMinGlyph)   // each group's own, where it has them
-        spines = res.spines
-        var any = false
-        for (var m in res.moves) { records[m].rest.y = res.moves[m]; any = true }
-        if (any) { _model.touched(); _emit(st, [], null) }
+        var moved = false
+        for (var k in groups) {
+            var grp = groups[k], z = grp.z, side = grp.side
+            var laid = Geo.pile(z, grp.list, zonePx(z, spineMinSpan))
+            var rects = []
+            for (var i = 0; i < laid.length; i++) {
+                var rec = records[laid[i].addr], x = Geo.pileX(z, side, rec.addr, rec.rest.w, jitter)
+                if (rec.rest.y !== laid[i].y || rec.rest.x !== x) { rec.rest.y = laid[i].y; rec.rest.x = x; moved = true }
+                rects.push({ x: x, y: rec.rest.y, w: rec.rest.w, h: rec.rest.h })
+            }
+            if (Geo.contained(z, side)) continue
+            for (var j = 0; j < laid.length; j++) {
+                var run = laid[j].run, cl = st.byAddr[laid[j].addr]
+                if (run.len < zonePx(z, spineMinGlyph)) continue
+                out.push({ addr: laid[j].addr, name: _appName(cl), title: cl.title || "", monitor: z.id,
+                           mx: z.mx, my: z.my, side: side, edge: Geo.spineEdge(side, rects, run),
+                           y: run.a, h: run.len })
+            }
+        }
+        if (moved) _model.touched()
+        if (JSON.stringify(out) !== JSON.stringify(spines)) spines = out
     }
+    // Logical px, at each monitor's own scale: the strip the pile tries to
+    // give every window (a glyph and a readable name), and the least that
+    // still gets a spine (a few letters).
+    readonly property int spineMinSpan:  150
+    readonly property int spineMinGlyph: 44
 
-    // The stash's depth order, front first: the smallest, so no window
-    // disappears behind a bigger one; equal sizes by arrival (`rec.z`),
-    // newest in front. Keyboard focus doesn't count: a stash keeps it after
-    // it tucks, and one in use is out, so already in front.
+    // The stash's depth order, front first: the pile's, the window lowest
+    // down in front (a pile on another side or monitor never overlaps this
+    // one, so one order serves them all); equal heights by arrival
+    // (`rec.z`), newest in front. Keyboard focus doesn't count: a stash
+    // keeps it after it tucks, and one in use is out, so already in front.
     function _frontOrder(addrs) {
-        function area(k) { var r = records[k].rest; return r.w * r.h }
         return addrs.slice().sort(function(p, q) {
-            return area(p) - area(q) || (records[q].z || 0) - (records[p].z || 0)
+            return (records[q].rest.y - records[p].rest.y) || (records[q].z || 0) - (records[p].z || 0)
         })
     }
     // Behind the stage, in that order: each goes to the bottom in turn,
@@ -1297,15 +1297,15 @@ QtObject {
     function _bottomOps(addrs) {
         return _frontOrder(addrs).map(function(k) { return { hwnd: k, z: "bottom" } })
     }
-    // What is tucked goes behind the stage, and once nothing is out (and
-    // nothing is in the hand) the whole stash takes its depth order back,
-    // so a small window never stays buried behind a bigger one and
-    // hovering around never reshuffles which spines show. Windows that are
-    // gone are skipped by Backend, and the window in the hand is left be.
+    // Whatever isn't out goes back behind the stage in the pile's depth
+    // order, so a window that went back into the pile never stays over the
+    // strips of the windows below it (one only browsed past stays at rest,
+    // and above them it would cover exactly what you aim at next). What is
+    // out stays on top. Windows that are gone are skipped by Backend, and
+    // the window in the hand is left be.
     function _lowerOps() {
-        var all = !_anyOut() && !dragging
         return _bottomOps(Object.keys(records).filter(function(k) {
-            return !_underFullscreen(k) && !(dragging && k === dragAddr) && (all || records[k].pose === "tucked")
+            return !_underFullscreen(k) && !(dragging && k === dragAddr) && !_isOut(records[k].pose)
         }))
     }
     property Timer _lowerT: Timer {
@@ -1338,7 +1338,7 @@ QtObject {
             _remember(_sizeKeys(c)[0], c.size, zones[rec.monitor])
         if (d.resized) {
             // Resized by hand: it stays where it is.
-            if (rec && c) _settle(st, d.addr)
+            if (rec && c) _settle(st, d.addr, true)
             return
         }
         if (d.maxd < clickSlop) return                                       // a click on the title bar
@@ -1363,7 +1363,7 @@ QtObject {
         }
         if (where.side === "left" || where.side === "right") {
             if (rec && rec.side === where.side && rec.monitor === where.zone.id) _settle(st, d.addr)
-            else _stashAt(st, d.addr, where.side, d.cx, d.cy, where.zone.id,
+            else _stashAt(st, d.addr, where.side, d.cy, where.zone.id,
                           { maximized: !!d.maximized0,
                             rect: d.maximized0 && c ? c.normal : { x: d.ax, y: d.ay, w: d.w0, h: d.h0 } })
         } else if (where.side === "focus" && rec) {

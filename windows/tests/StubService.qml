@@ -14,6 +14,7 @@ QtObject {
     property real defaultWidth: 0.30
     property real defaultHeight: 0.40
     property int minHeight: 120
+    property real jitter: 0
     property bool clickHold: false
     property bool stashAppWindows: true
     property bool shake: true

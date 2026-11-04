@@ -367,6 +367,21 @@ Item {
 
             SettingsCard {
                 width: parent.width
+                glyph: ""
+                title: "Stagger"
+                description: "How far each stash steps out from the line, by its own amount. 0 lines the pile up"
+                FluentSlider {
+                    objectName: "jitterSlider"
+                    anchors.verticalCenter: parent.verticalCenter
+                    from: Settings.SPEC.jitter[0]; to: Settings.SPEC.jitter[1]; stepSize: 0.05
+                    value: page.val("jitter")
+                    format: page.percent
+                    onMoved: (v) => page.put("jitter", v)
+                }
+            }
+
+            SettingsCard {
+                width: parent.width
                 glyph: ""
                 title: "Remembered sizes"
                 description: page.count(page.service.rememberedCount, "app", "apps")
