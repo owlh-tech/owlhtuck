@@ -91,12 +91,17 @@ Window {
             anchors.centerIn: parent
             columns: 2
             spacing: win.px(1.5)
+            // The accent colour, or Windows' own four colours (setting
+            // `startLogo`): red, green, blue, yellow, row by row.
             Repeater {
                 model: 4
                 Rectangle {
+                    required property int index
                     width: win.px(7); height: win.px(7)
                     radius: win.px(1)
-                    color: Theme.shell.accent
+                    color: win.service.startLogo === "colorful"
+                           ? ["#f25022", "#7fba00", "#00a4ef", "#ffb900"][index]
+                           : Theme.shell.accent
                 }
             }
         }

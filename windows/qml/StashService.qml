@@ -81,6 +81,7 @@ QtObject {
     // already runs is used instead). Only with "pocket" is Pocket made, so
     // its hotkey is taken only then.
     property string startButton: "pocket"
+    property string startLogo: "accent"
     // Process names (regular expressions, case-insensitive) never stashed,
     // as the user listed them. Windows' own shell (Settings.BUILTIN_EXCLUDE)
     // is left alone on top of these.

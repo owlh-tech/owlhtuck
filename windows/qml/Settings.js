@@ -27,14 +27,16 @@ var SPEC = {
     hideTaskbar:     "bool",
     rail:            "bool",
     railPosition:    ["top", "bottom"],
-    startButton:     ["palette", "start", "pocket"]
+    startButton:     ["palette", "start", "pocket"],
+    startLogo:       ["accent", "colorful"]   // the Start button's four squares
 }
 
 var DEFAULTS = {
     sides: "both", ratio: 0.16, innerEdges: "off", gutterMax: 420, stageMargin: 100,
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0,
     clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
-    hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket"
+    hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
+    startLogo: "accent"
 }
 
 // What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour

@@ -57,7 +57,7 @@ TestCase {
                  "Start at sign-in", "Keep a stash out after a click",
                  "Win+Alt+H / L takes all the app's windows", "Shake a window to stash the others",
                  "Animation time",
-                 "Rail", "Position", "Start button opens", "Hide the taskbar",
+                 "Rail", "Position", "Start button opens", "Start button colour", "Hide the taskbar",
                  "Apps left alone", "Steam", "Xbox Game Bar", "^game.*"])
         var head = _cards()[0]
         compare(head.description, "3 windows stashed")

@@ -514,6 +514,19 @@ Item {
             }
             SettingsCard {
                 width: parent.width
+                glyph: ""
+                title: "Start button colour"
+                FluentComboBox {
+                    objectName: "logoCombo"
+                    anchors.verticalCenter: parent.verticalCenter
+                    model: [{ text: "Accent", value: "accent" },
+                            { text: "Colourful", value: "colorful" }]
+                    currentValue: page.val("startLogo")
+                    onActivated: (v) => page.put("startLogo", v)
+                }
+            }
+            SettingsCard {
+                width: parent.width
                 glyph: ""
                 title: "Hide the taskbar"
                 description: "While stash mode is on"

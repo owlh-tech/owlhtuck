@@ -209,7 +209,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   `minHeight`, `jitter` (0 to 1: how far each stash steps out past the tuck
   line, by its own amount; 0 by default), `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
-  (pocket | palette | start; pocket by default), `innerEdges` (off |
+  (pocket | palette | start; pocket by default), `startLogo` (accent |
+  colorful: the Start button's squares in the accent colour or Windows' four
+  colours), `innerEdges` (off |
   contained), `disabledMonitors` (monitor device paths tuck is off on),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizeShares` (remembered
