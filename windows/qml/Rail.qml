@@ -357,18 +357,24 @@ Window {
             onClicked: win.clockClicked(win.x + right.x + clock.x + clock.width, win.panelEdge)
             Row {
                 id: clockRow
-                anchors.centerIn: parent
+                // Centred on whole pixels, and drawn by DirectWrite (hinted)
+                // rather than Qt's distance fields, which left the digits'
+                // stems uneven at this size.
+                x: Math.round((parent.width - width) / 2)
+                y: Math.round((parent.height - height) / 2)
                 spacing: win.px(8)
                 Text {
                     id: dateText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((clockRow.height - height) / 2)
+                    font.hintingPreference: Font.PreferNoHinting
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(12)
                     color: Theme.shell.winTextSecond
                 }
                 Text {
                     id: timeText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((clockRow.height - height) / 2)
+                    font.hintingPreference: Font.PreferNoHinting
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(12)
                     font.weight: Font.DemiBold

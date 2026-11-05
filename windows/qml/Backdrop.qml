@@ -148,26 +148,34 @@ Window {
         Rectangle {
             id: plate
             width: parent.width
-            height: Math.min(parent.height, sp.textLen)
+            height: Math.round(Math.min(parent.height, sp.textLen))
             radius: width / 2
             color: Theme.shell.plate
         }
 
+        // Laid out horizontally into a texture, then the texture is turned a
+        // quarter clockwise so it reads top to bottom. Turning the text
+        // itself rendered every glyph on its own pixel grid and left them
+        // blotchy; a quarter turn of a pixel-aligned texture is exact. The
+        // turn is about the top-left corner, then shifted back by the plate's
+        // width, so everything stays on whole pixels.
         Item {
             id: letters
-            width: plate.width; height: plate.height
+            width: plate.height; height: plate.width
+            layer.enabled: true
+            layer.smooth: false
+            transform: [
+                Rotation { angle: 90 },
+                Translate { x: plate.width }
+            ]
             Row {
                 id: row
-                // Laid out horizontally, then turned a quarter clockwise so
-                // it reads top to bottom.
-                width: letters.height; height: letters.width
-                anchors.centerIn: parent
-                rotation: 90
+                width: letters.width; height: letters.height
                 spacing: win.px(6)
                 leftPadding: sp.padEnd
                 Text {
                     id: nameText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((row.height - height) / 2)
                     text: sp.name
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(Theme.sizeCaption)
@@ -178,7 +186,7 @@ Window {
                 }
                 Text {
                     id: titleText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((row.height - height) / 2)
                     visible: width > win.px(24)
                     text: sp.title
                     font.family: Theme.fontSans
