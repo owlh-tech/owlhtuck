@@ -18,16 +18,22 @@ Window {
     property rect anchorRect: Qt.rect(0, 0, 0, 0)   // the status group, on screen
     property real anchorRight: 0
     property real anchorEdge: 0          // the rail's edge it opens from
+    // The monitor whose rail opened it: a click on another rail's button
+    // moves it there instead of closing it.
+    property string monitor: ""
     property real minX: 0
     property string page: ""            // "" | wifi | outputs
     property string joining: ""         // the network whose password is asked for
     property string failed: ""          // the network that did not take its password
 
-    function px(v) { return service.px(v) }
-    function toggle(right, edge) {
-        if (open) { close(); return }
+    // At the scale of the monitor it opened on.
+    function px(v) { return service.zonePx(service.zoneById(monitor), v) }
+    function toggle(right, edge, monitorId) {
+        // Open from another rail: closed there first, then opened here.
+        if (open) { var same = monitorId === monitor; close(); if (same) return }
         anchorRight = right
         anchorEdge = edge
+        monitor = monitorId
         page = ""
         joining = ""
         failed = ""
@@ -50,11 +56,15 @@ Window {
     // A row that was asking gave its keys back; Esc still closes.
     onJoiningChanged: if (!joining) keys.forceActiveFocus()
 
-    // The primary monitor's work area: the panel stays inside it.
+    // The work area of the monitor whose rail opened it (the primary's
+    // until one has): the panel stays inside it.
     readonly property var work: {
-        var ms = Backend.monitors
-        for (var i = 0; i < ms.length; i++) if (ms[i].primary) return ms[i].work
-        return null
+        var ms = Backend.monitors, primary = null
+        for (var i = 0; i < ms.length; i++) {
+            if (ms[i].id === monitor) return ms[i].work
+            if (ms[i].primary) primary = ms[i].work
+        }
+        return primary
     }
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint

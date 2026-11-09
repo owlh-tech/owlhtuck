@@ -22,18 +22,28 @@ void sendUnassignedKey()
 
 } // namespace
 
-QRect primaryWorkArea()
+QRect primaryWorkArea() { return workArea(nullptr); }
+
+qreal primaryScale() { return scale(nullptr); }
+
+// A monitor handle outlives its monitor (unplugged since): then the primary.
+QRect workArea(HMONITOR m)
 {
     MONITORINFO mi{ sizeof(mi) };
-    if (!GetMonitorInfoW(primary(), &mi)) return QRect(0, 0, 1920, 1080);
+    if (!m || !GetMonitorInfoW(m, &mi)) {
+        mi = { sizeof(mi) };
+        if (!GetMonitorInfoW(primary(), &mi)) return QRect(0, 0, 1920, 1080);
+    }
     const RECT &r = mi.rcWork;
     return QRect(r.left, r.top, r.right - r.left, r.bottom - r.top);
 }
 
-qreal primaryScale()
+qreal scale(HMONITOR m)
 {
+    MONITORINFO mi{ sizeof(mi) };
+    if (!m || !GetMonitorInfoW(m, &mi)) m = primary();
     UINT dx = 96, dy = 96;
-    if (FAILED(GetDpiForMonitor(primary(), MDT_EFFECTIVE_DPI, &dx, &dy))) return 1.0;
+    if (FAILED(GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &dx, &dy))) return 1.0;
     return dx / 96.0;
 }
 

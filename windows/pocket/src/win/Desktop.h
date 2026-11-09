@@ -10,6 +10,9 @@ namespace Desktop {
 
 QRect primaryWorkArea();     // physical px
 qreal primaryScale();        // the primary monitor's DPI / 96
+// The same for a given monitor; the primary's when it is null or gone.
+QRect workArea(HMONITOR m);
+qreal scale(HMONITOR m);
 bool lightOn();              // Windows mode (Personalization > Colors), the taskbar's and Start's: light or dark
 // The accent as Fluent draws it in that mode: AccentLight2 in dark mode
 // (#60cdff if unknown), AccentDark1 in light mode (#005fb8 if unknown).

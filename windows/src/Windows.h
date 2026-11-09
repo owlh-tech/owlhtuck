@@ -1,9 +1,11 @@
 #pragma once
 
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QString>
 #include <QVariant>
+#include <utility>
 #include <windows.h>
 
 // Win32 windows: enumeration, eligibility, rects and batched moves. Nothing
@@ -27,9 +29,15 @@ public:
     // one a maximized or minimized window comes back to).
     QVariantMap snapshot(const QSet<HWND> &stashes);
 
-    // [{ id, name, x, y, w, h, work: {x, y, w, h}, base: {x, y, w, h}, dpi,
-    //    primary }]. `base` is the work area without our own AppBars.
+    // [{ id, name, key, label, x, y, w, h, work: {x, y, w, h},
+    //    base: {x, y, w, h}, dpi, primary }]. `base` is the work area without
+    // our own gutters. `id` (and `name`) is the GDI device name
+    // (`\\.\DISPLAY1`), which can change when monitors come and go; `key`
+    // stays the same for the same monitor (its device path), and `label` is
+    // its name for people ("DELL U3419W", or "Display N").
     QVariantList monitors() const;
+    // A monitor changed: `key` and `label` are looked up again.
+    void forgetMonitorNames() { m_names.clear(); }
 
     // One batch. Each op is a map with `hwnd` and any of:
     //   show: true        restore from minimized/maximized first, no activation
@@ -48,8 +56,11 @@ public:
 
     bool focus(HWND h);
 
-    // Our AppBars, so `base` can add their space back.
-    void setAppBarRects(const RECT &left, const RECT &right) { m_barL = left; m_barR = right; }
+    // Our gutters' AppBars, by monitor id: (left, right). So each monitor's
+    // `base` can add its own back.
+    void setAppBarRects(const QMap<QString, std::pair<RECT, RECT>> &bars) { m_bars = bars; }
+    // The monitor with that GDI device name, or null.
+    static HMONITOR monitorById(const QString &id);
     // Our bottom-layer overlays, pushed back down after every restack.
     void setBackdrops(const QList<HWND> &hs) { m_backdrops = hs; }
 
@@ -83,6 +94,12 @@ private:
     QHash<DWORD, Proc> m_procs;
     QHash<HWND, RECT> m_margins;        // last frame margins seen in the normal state
     QHash<HWND, QString> m_appIds;      // the AppUserModelIDs windows have named
-    RECT m_barL{}, m_barR{};
+    QMap<QString, std::pair<RECT, RECT>> m_bars;
+    // GDI device name -> { key, label }. Asked for every snapshot, and the
+    // lookup goes through the display configuration, so it is kept until a
+    // display changes (or a monitor turns up that it doesn't know).
+    struct Names { QString key, label; };
+    mutable QHash<QString, Names> m_names;
+    void loadMonitorNames() const;
     QList<HWND> m_backdrops;
 };

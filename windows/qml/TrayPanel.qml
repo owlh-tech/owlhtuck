@@ -14,12 +14,18 @@ Window {
     property rect anchorRect: Qt.rect(0, 0, 0, 0)   // the chevron, on screen
     property real anchorCenter: 0
     property real anchorEdge: 0          // the rail's edge it opens from
+    // The monitor whose rail opened it: a click on another rail's button
+    // moves it there instead of closing it.
+    property string monitor: ""
 
-    function px(v) { return service.px(v) }
-    function toggle(center, edge) {
-        if (open) { close(); return }
+    // At the scale of the monitor it opened on.
+    function px(v) { return service.zonePx(service.zoneById(monitor), v) }
+    function toggle(center, edge, monitorId) {
+        // Open from another rail: closed there first, then opened here.
+        if (open) { var same = monitorId === monitor; close(); if (same) return }
         anchorCenter = center
         anchorEdge = edge
+        monitor = monitorId
         Tray.prune()
         open = Tray.count > 0
     }
@@ -28,11 +34,15 @@ Window {
         hoverTip.addr = ""
     }
 
-    // The primary monitor's work area: the flyout stays inside it.
+    // The work area of the monitor whose rail opened it (the primary's
+    // until one has): the flyout stays inside it.
     readonly property var work: {
-        var ms = Backend.monitors
-        for (var i = 0; i < ms.length; i++) if (ms[i].primary) return ms[i].work
-        return null
+        var ms = Backend.monitors, primary = null
+        for (var i = 0; i < ms.length; i++) {
+            if (ms[i].id === monitor) return ms[i].work
+            if (ms[i].primary) primary = ms[i].work
+        }
+        return primary
     }
 
     readonly property int cell: px(40)

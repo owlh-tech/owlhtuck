@@ -29,10 +29,12 @@
 class Hooks
 {
 public:
-    struct Zone { int x0, x1, y0, y1, uy, fl, fr; bool left, right; };
+    // One per monitor that stashes, each with its own sides and its own
+    // judgement of an arriving window (byCenter: the monitor is wide).
+    struct Zone { int x0, x1, y0, y1, uy, fl, fr; bool left, right; bool byCenter = true; };
     struct Tracking {
         bool enabled = false;
-        bool byCenter = true;          // wide screens judge an arriving window by its centre
+        bool byCenter = true;          // wide screens judge an arriving window by its centre (outside every zone)
         bool shake = true;             // a stage window shaken while dragged stashes the others
         double scale = 1.0;            // primary DPI / 96
         std::vector<Zone> zones;
@@ -56,7 +58,7 @@ public:
         std::function<void(HWND)> foreground, minimized, maximized;
         std::function<void(HWND, const QString &)> title;
         std::function<void()> windows;                            // a top-level window came, went or changed state
-        std::function<void(const QString &)> fullscreen;          // monitor with a fullscreen foreground, or ""
+        std::function<void(const QString &)> fullscreen;          // monitors showing a fullscreen window, joined by '|', or ""
         std::function<void()> taskbarShown;                       // Explorer showed a taskbar
         std::function<void(HWND)> flyoutShown;                    // Quick Settings appeared
         std::function<void(int, int)> anyPress;                   // every left press (closes popovers)

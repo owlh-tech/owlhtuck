@@ -43,7 +43,6 @@ set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(tuck-win
     URI TuckWin
     VERSION 1.0
-    NO_RESOURCE_TARGET_PATH
     QML_FILES
         qml/Main.qml
         qml/StashService.qml
@@ -55,6 +54,7 @@ qt_add_qml_module(tuck-win
         qml/Ghost.qml
         qml/StashPreview.qml
         qml/Rail.qml
+        qml/WindowList.qml
         qml/Calendar.qml
         qml/StatusPanel.qml
         qml/TrayPanel.qml
@@ -63,6 +63,7 @@ qt_add_qml_module(tuck-win
         qml/SettingsCard.qml
         qml/SettingsExpander.qml
         qml/SettingsHeader.qml
+        qml/MonitorPicker.qml
         qml/FluentToggle.qml
         qml/FluentSlider.qml
         qml/FluentComboBox.qml

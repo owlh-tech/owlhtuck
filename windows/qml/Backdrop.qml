@@ -5,19 +5,21 @@ import QtQuick.Window
 // One per monitor, under every window (Backend keeps it at the bottom of the
 // z-order), click-through and never activated. It draws what tuck draws on
 // its Bottom layer:
-//   · the hairline around the stage, on the primary: its sides step inward
-//     by the gutter widths, and it brightens for a moment when a drag
-//     crosses into or out of a gutter (tuck's bar/Hairline.qml)
-//   · the spines on compact screens: a deeply tucked window shows only a
-//     strip at the screen edge, and its spine is the app's name and title
-//     running down just past that strip (tuck's bar/StashSpines.qml)
+//   · the hairline around the stage, on every monitor tuck runs on: its
+//     sides step inward by that monitor's own gutter widths, and it
+//     brightens for a moment when a drag crosses into or out of a gutter
+//     (tuck's bar/Hairline.qml)
+//   · the spines: a stash in its pile shows only a strip, and its spine is
+//     the app's name and title running down beside that strip, between the
+//     window and the hairline (tuck's bar/StashSpines.qml)
+// A monitor tuck is switched off on has no zone, and its backdrop hides.
+// Everything is drawn at this monitor's own scale (zone.scale).
 Window {
     id: win
     required property var service
     required property var mon
 
     readonly property var zone: { service.zones; return service.zoneById(mon.id) }
-    readonly property bool primary: !!mon.primary
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
@@ -29,7 +31,9 @@ Window {
 
     Component.onCompleted: Backend.initOverlay(win, true)
 
-    function px(v) { return service.px(v) }
+    function px(v) { return zone ? service.zonePx(zone, v) : service.px(v) }
+    readonly property int spineW: zone ? zone.spineW : service.spineW
+    readonly property int castGap: zone ? zone.castGap : service.castGap
     readonly property real ox: mon.x
     readonly property real oy: mon.y
 
@@ -38,7 +42,7 @@ Window {
     // confirmation that letting go here will stash (or unstash).
     property bool flash: false
     property int crossings: service.crossings
-    onCrossingsChanged: { flash = true; flashT.restart() }
+    onCrossingsChanged: if (service.crossingMonitor === mon.id) { flash = true; flashT.restart() }
     Timer { id: flashT; interval: Theme.durSlow; onTriggered: win.flash = false }
 
     readonly property var hair: zone ? service.hairline(zone) : null
@@ -46,7 +50,7 @@ Window {
     readonly property int stageBottom: hair ? hair.y + hair.h - oy : 0
 
     Rectangle {
-        visible: win.primary && win.zone !== null
+        visible: win.zone !== null
         x: win.zone ? win.zone.fl - win.ox : 0
         width: win.zone ? win.zone.fr - win.zone.fl : 0
         y: win.stageTop
@@ -61,7 +65,7 @@ Window {
     }
 
     // ── Spines ─────────────────────────────────────────────────────
-    // StashGeometry.tidy decides every spine's run; this only draws it.
+    // StashService._pile decides every spine's run; this only draws it.
     // Keyed by address so a spine keeps its delegate (and its animations)
     // while its run or title changes.
     ListModel { id: rows }
@@ -108,9 +112,9 @@ Window {
         readonly property var bez: Theme.stashCurve
         readonly property int dur: win.service.motionMs
 
-        x: (onLeft ? edge + win.service.castGap : edge - win.service.castGap - win.service.spineW) - win.ox
+        x: (onLeft ? edge + win.castGap : edge - win.castGap - win.spineW) - win.ox
         y: sy - win.oy
-        width: win.service.spineW
+        width: win.spineW
         height: sh
         Behavior on y      { NumberAnimation { duration: sp.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: sp.bez } }
         Behavior on height { NumberAnimation { duration: sp.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: sp.bez } }
@@ -144,26 +148,34 @@ Window {
         Rectangle {
             id: plate
             width: parent.width
-            height: Math.min(parent.height, sp.textLen)
+            height: Math.round(Math.min(parent.height, sp.textLen))
             radius: width / 2
             color: Theme.shell.plate
         }
 
+        // Laid out horizontally into a texture, then the texture is turned a
+        // quarter clockwise so it reads top to bottom. Turning the text
+        // itself rendered every glyph on its own pixel grid and left them
+        // blotchy; a quarter turn of a pixel-aligned texture is exact. The
+        // turn is about the top-left corner, then shifted back by the plate's
+        // width, so everything stays on whole pixels.
         Item {
             id: letters
-            width: plate.width; height: plate.height
+            width: plate.height; height: plate.width
+            layer.enabled: true
+            layer.smooth: false
+            transform: [
+                Rotation { angle: 90 },
+                Translate { x: plate.width }
+            ]
             Row {
                 id: row
-                // Laid out horizontally, then turned a quarter clockwise so
-                // it reads top to bottom.
-                width: letters.height; height: letters.width
-                anchors.centerIn: parent
-                rotation: 90
+                width: letters.width; height: letters.height
                 spacing: win.px(6)
                 leftPadding: sp.padEnd
                 Text {
                     id: nameText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((row.height - height) / 2)
                     text: sp.name
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(Theme.sizeCaption)
@@ -174,7 +186,7 @@ Window {
                 }
                 Text {
                     id: titleText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((row.height - height) / 2)
                     visible: width > win.px(24)
                     text: sp.title
                     font.family: Theme.fontSans

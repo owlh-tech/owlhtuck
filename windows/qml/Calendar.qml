@@ -11,12 +11,17 @@ Window {
     property rect anchorRect: Qt.rect(0, 0, 0, 0)   // the clock, on screen
     property real anchorRight: 0
     property real anchorEdge: 0          // the rail's edge it opens from
+    // The monitor whose rail opened it: a click on another rail's button
+    // moves it there instead of closing it.
+    property string monitor: ""
 
-    function px(v) { return service.px(v) }
-    function toggle(right, edge) {
-        if (open) { open = false; return }
+    // At the scale of the monitor it opened on.
+    function px(v) { return service.zonePx(service.zoneById(monitor), v) }
+    function toggle(right, edge, monitorId) {
+        if (open && monitorId === monitor) { open = false; return }
         anchorRight = right
         anchorEdge = edge
+        monitor = monitorId
         // Today first: the month on show follows it, and the app may have
         // been running since another month.
         today = new Date()
@@ -24,11 +29,15 @@ Window {
         open = true
     }
 
-    // The primary monitor's work area: the calendar stays inside it.
+    // The work area of the monitor whose rail opened it (the primary's
+    // until one has): the calendar stays inside it.
     readonly property var work: {
-        var ms = Backend.monitors
-        for (var i = 0; i < ms.length; i++) if (ms[i].primary) return ms[i].work
-        return null
+        var ms = Backend.monitors, primary = null
+        for (var i = 0; i < ms.length; i++) {
+            if (ms[i].id === monitor) return ms[i].work
+            if (ms[i].primary) primary = ms[i].work
+        }
+        return primary
     }
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus

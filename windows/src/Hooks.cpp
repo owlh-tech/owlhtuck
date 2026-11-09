@@ -1,7 +1,10 @@
 #include "Hooks.h"
 #include "Windows.h"
 
+#include <QStringList>
 #include <algorithm>
+#include <dwmapi.h>
+#include <vector>
 #include <cstdlib>
 
 namespace {
@@ -431,7 +434,11 @@ void Hooks::dragTick()
     bool byCenter, shake;
     {
         std::lock_guard<std::mutex> g(m_mx);
-        byCenter = m_t.byCenter && !D.stashed;
+        // Wide or compact is the monitor's own: the one the cursor is on.
+        byCenter = m_t.byCenter;
+        for (auto &z : m_t.zones)
+            if (p.x >= z.x0 && p.x < z.x1 && p.y >= z.y0 && p.y < z.y1) { byCenter = z.byCenter; break; }
+        byCenter = byCenter && !D.stashed;
         shake = m_t.shake && !D.stashed;
     }
     // A window from the stage shaken: the others go to the stash. Title-bar
@@ -579,24 +586,42 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     }
 }
 
-// A foreground window that covers its whole monitor (and isn't maximized,
-// which also overhangs it) is fullscreen. Reported on change only.
+// Every monitor whose front window covers it whole (and isn't maximized,
+// which also overhangs it) shows something fullscreen, focused or not: a
+// video stays fullscreen on one monitor while you work on another. The
+// windows are walked front to back; on each monitor the first one that
+// counts decides. A small always-on-top window (a picture-in-picture, a
+// widget) in front doesn't, nor do ours (the rails are topmost). Reported
+// on change only, as the monitors' names joined by '|'.
 void Hooks::checkFullscreen()
 {
-    HWND fg = GetForegroundWindow();
-    QString mon;
-    RECT wr;
-    if (fg && !IsZoomed(fg) && !IsIconic(fg) && !Windows::isShellWindow(fg) && GetWindowRect(fg, &wr)) {
+    struct Ctx { DWORD self; std::vector<HMONITOR> decided; QStringList full; } c{ GetCurrentProcessId(), {}, {} };
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto *c = reinterpret_cast<Ctx *>(lp);
+        if (!IsWindowVisible(h) || IsIconic(h) || Windows::isShellWindow(h)) return TRUE;
+        DWORD pid = 0, cloaked = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (pid == c->self) return TRUE;
+        DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+        RECT wr;
+        if (cloaked || !GetWindowRect(h, &wr) || wr.right - wr.left < 8 || wr.bottom - wr.top < 8) return TRUE;
+        HMONITOR hm = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        if (std::find(c->decided.begin(), c->decided.end(), hm) != c->decided.end()) return TRUE;
         MONITORINFOEXW mi{};
         mi.cbSize = sizeof(mi);
-        if (GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mi)
-            && wr.left <= mi.rcMonitor.left && wr.top <= mi.rcMonitor.top
-            && wr.right >= mi.rcMonitor.right && wr.bottom >= mi.rcMonitor.bottom)
-            mon = QString::fromWCharArray(mi.szDevice);
-    }
-    if (mon == m_fsMon) return;
-    m_fsMon = mon;
-    if (m_ev.fullscreen) m_ev.fullscreen(mon);
+        if (!GetMonitorInfoW(hm, &mi)) return TRUE;
+        const bool covers = !IsZoomed(h) && wr.left <= mi.rcMonitor.left && wr.top <= mi.rcMonitor.top
+                         && wr.right >= mi.rcMonitor.right && wr.bottom >= mi.rcMonitor.bottom;
+        if (!covers && (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOPMOST)) return TRUE;
+        c->decided.push_back(hm);
+        if (covers) c->full << QString::fromWCharArray(mi.szDevice);
+        return TRUE;
+    }, LPARAM(&c));
+    c.full.sort();
+    const QString mons = c.full.join(u'|');
+    if (mons == m_fsMon) return;
+    m_fsMon = mons;
+    if (m_ev.fullscreen) m_ev.fullscreen(mons);
 }
 
 // ── Lookups ────────────────────────────────────────────────────────────

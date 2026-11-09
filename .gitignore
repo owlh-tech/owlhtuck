@@ -4,3 +4,6 @@
 .build/
 .swiftpm/
 *.xcodeproj
+
+# windows installer output
+windows/dist/

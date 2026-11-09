@@ -2,20 +2,27 @@ import QtQuick
 import QtQuick.Window
 
 // The rail: tuck's top rail, as a Windows cousin (at the top of the stage,
-// or its bottom: `railPosition`). Same shape (a floating
+// or its bottom: `railPosition`). One per monitor tuck runs on, across that
+// monitor's stage (Main.qml makes them). Same shape (a floating
 // strip across the stage that narrows with the hairline when the gutters
 // change), Windows 11's materials (the native surface beneath, Segoe UI
 // Variable and Fluent icons, Fluent's quiet hover fills). It takes over what
 // the hidden taskbar held that matters day to day:
 //   left    Start (Command Palette, Windows' Start or Pocket: setting
 //           `startButton`)
-//   middle  every open window, in the order they opened; a click puts one on
-//           the stage, filling it, whether it was stashed, minimized or behind
+//   middle  every program with a window on this monitor, one icon each, in
+//           the order they opened; a click puts its window on this
+//           monitor's stage, filling it, whether it was stashed, minimized
+//           or behind (with several, the one used last, or the next);
+//           hovering lists its windows here by title
 //   right   network, sound and battery (opens the status panel; the wheel
 //           sets the volume), then the date and time (opens the calendar)
 Window {
     id: win
     required property var service
+    // The monitor this rail is on (its runtime id, as `zones` and the
+    // snapshot's clients name it).
+    required property string monitorId
     // `edge`: the rail's side its panels open from (its bottom, or its top
     // when it sits at the bottom of the screen).
     signal clockClicked(real right, real edge)
@@ -28,7 +35,8 @@ Window {
     readonly property rect statusRect: Qt.rect(win.x + status.x + right.x, win.y + status.y + right.y, status.width, status.height)
     readonly property rect trayRect: Qt.rect(win.x + tray.x + right.x, win.y + tray.y + right.y, tray.width, tray.height)
 
-    function px(v) { return service.px(v) }
+    // At its own monitor's scale, as the strip reserved for it (setTopBars).
+    function px(v) { return service.zonePx(zone, v) }
     // The app icons' size: 20 px scaled, moved to the nearest size icons are
     // drawn at (125% gives 24 rather than 25, 175% 36 rather than 35), so the
     // app's own pixels land on the screen's instead of a rescale of them.
@@ -39,16 +47,16 @@ Window {
         return Math.abs(best - want) <= Math.max(1, want / 16) ? best : want
     }
 
-    readonly property var zone: { service.zones; return service.zoneById(service.primaryId) }
-    property var bar: Backend.topBar()
+    readonly property var zone: { service.zones; return service.zoneById(monitorId) }
+    property var bar: Backend.topBar(monitorId)
     Connections {
         target: Backend
-        function onMonitorsChanged() { win.bar = Backend.topBar() }
+        function onMonitorsChanged() { win.bar = Backend.topBar(win.monitorId) }
     }
 
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
     color: "transparent"
-    visible: service.enabled && service.rail && zone !== null && bar.h > 0 && service.fullscreenMonitor !== service.primaryId
+    visible: service.enabled && service.rail && zone !== null && bar.h > 0 && !service.isFullscreen(monitorId)
 
     // Across the stage, hairline to hairline, moving with it.
     x: zone ? zone.fl : 0
@@ -77,29 +85,42 @@ Window {
         id: start
         anchors { left: parent.left; leftMargin: win.px(4); verticalCenter: parent.verticalCenter }
         width: win.px(36)
-        onClicked: Backend.openShell(service.startButton)
+        // Pocket opens on this rail's monitor (the others ignore it).
+        onClicked: Backend.openShell(service.startButton, win.monitorId)
         Grid {
             anchors.centerIn: parent
             columns: 2
             spacing: win.px(1.5)
+            // The accent colour, or Windows' own four colours (setting
+            // `startLogo`): red, green, blue, yellow, row by row.
             Repeater {
                 model: 4
                 Rectangle {
+                    required property int index
                     width: win.px(7); height: win.px(7)
                     radius: win.px(1)
-                    color: Theme.shell.accent
+                    color: win.service.startLogo === "colorful"
+                           ? ["#f25022", "#7fba00", "#00a4ef", "#ffb900"][index]
+                           : Theme.shell.accent
                 }
             }
         }
     }
 
-    // ── Middle: the open windows ───────────────────────────────────
-    // A window's place in the row is kept from when it first showed up, so
-    // focusing one doesn't shuffle them. Only windows that came or went are
-    // added or removed, so the other buttons (and their icons) stay as they
-    // are.
+    // ── Middle: the open programs ──────────────────────────────────
+    // One button per program (groupKey), its windows on this monitor behind
+    // it: a program with windows on two monitors shows on both rails, each
+    // with its own. A window that moves here counts as new. A program's
+    // place in the row is kept from when its first window showed up, and a
+    // window's place among its program's from when it did, so focusing one
+    // doesn't shuffle them. Only programs that came or went are added or
+    // removed, so the other buttons (and their icons) stay as they are.
     ListModel { id: taskModel }
     property var taskInfo: ({})
+    property var winOrder: []            // every window, in the order it showed up
+    property var groups: ({})            // key: its windows, in that order
+    property var lastFront: ({})         // window: when it was last in front
+    property int frontStamp: 0
     property string activeAddr: ""
 
     function refreshTasks() {
@@ -107,23 +128,82 @@ Window {
         var snap = Backend.snapshot(), info = {}, fresh = []
         for (var i = 0; i < snap.clients.length; i++) {
             var c = snap.clients[i]
-            if (c.cloaked || !c.exe || service.excluded(c.exe)) continue
-            info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized }
+            if (c.cloaked || !c.exe || c.monitor !== monitorId || service.excluded(c.exe)) continue
+            info[c.addr] = { exe: c.exe, app: c.app, minimized: c.minimized, title: c.title, key: groupKey(c) }
             fresh.push(c.addr)
+        }
+        var order = [], known = {}
+        for (var w = 0; w < winOrder.length; w++)
+            if (info[winOrder[w]] !== undefined) { order.push(winOrder[w]); known[winOrder[w]] = true }
+        // New windows come in on top of the z-order; walk it bottom up so
+        // several at once (a fresh start) keep their stacking as their order.
+        for (var j = fresh.length - 1; j >= 0; j--) if (!known[fresh[j]]) order.push(fresh[j])
+
+        var g = {}, keys = []
+        for (var o = 0; o < order.length; o++) {
+            var key = info[order[o]].key
+            if (!g[key]) { g[key] = []; keys.push(key) }
+            g[key].push(order[o])
         }
         var kept = {}
         for (var k = taskModel.count - 1; k >= 0; k--) {
-            var a = taskModel.get(k).addr
-            if (info[a] === undefined) taskModel.remove(k)
-            else kept[a] = true
+            var mk = taskModel.get(k).key
+            if (g[mk] === undefined) taskModel.remove(k)
+            else kept[mk] = true
         }
-        // New windows come in on top of the z-order; walk it bottom up so
-        // several at once (a fresh start) keep their stacking as their order.
-        for (var j = fresh.length - 1; j >= 0; j--) if (!kept[fresh[j]]) taskModel.append({ addr: fresh[j] })
+        for (var n = 0; n < keys.length; n++) if (!kept[keys[n]]) taskModel.append({ key: keys[n] })
+
+        var fronts = {}
+        for (var a in lastFront) if (info[a] !== undefined) fronts[a] = lastFront[a]
+        if (snap.active && info[snap.active] !== undefined && snap.active !== activeAddr) fronts[snap.active] = ++frontStamp
+
+        winOrder = order
+        groups = g
         taskInfo = info
+        lastFront = fronts
         activeAddr = snap.active
+        windowList.sync()
     }
-    onVisibleChanged: refreshTasks()
+    onVisibleChanged: { if (!visible) windowList.dismiss(); refreshTasks() }
+
+    // A click on a program: its one window; with several, the one used last,
+    // or, when one of them is in front already, the next (so clicks go round
+    // them all).
+    function openGroup(key) {
+        var ws = groups[key] || []
+        if (!ws.length) return
+        var at = ws.indexOf(activeAddr), pick = ws[0]
+        if (at >= 0) pick = ws[(at + 1) % ws.length]
+        else for (var i = 1; i < ws.length; i++) if ((lastFront[ws[i]] || 0) > (lastFront[pick] || 0)) pick = ws[i]
+        service.present(pick, monitorId)
+    }
+
+    // One program, for the window list: its exe, so a browser's profiles
+    // (each its own app id) count as one. Where one exe stands for several
+    // apps the app id tells them apart: a browser's web apps (`_crx_`) and
+    // Store apps (`package!app`, all under one frame host).
+    function groupKey(c) {
+        var id = c.appId || ""
+        return id.indexOf("_crx_") >= 0 || id.indexOf("!") >= 0 ? id : c.exe
+    }
+
+    // A program's windows, in order, by title (the program's name when a
+    // window has none).
+    function windowsOf(key) {
+        var ws = groups[key] || [], out = []
+        for (var i = 0; i < ws.length; i++) {
+            var t = taskInfo[ws[i]]
+            if (t) out.push({ addr: ws[i], title: t.title || t.app || t.exe })
+        }
+        return out
+    }
+
+    // Hovering a program's icon lists its windows by title.
+    WindowList {
+        id: windowList
+        service: win.service
+        rail: win
+    }
     Connections {
         target: Backend
         function onWindowsChanged() { win.refreshTasks() }
@@ -145,11 +225,15 @@ Window {
             model: taskModel
             RailButton {
                 id: task
-                required property string addr
+                required property string key
+                readonly property var windows: win.groups[key] || []
+                // The icon is the program's first window's.
+                readonly property string addr: windows.length ? windows[0] : ""
                 readonly property var info: win.taskInfo[addr] || ({})
-                readonly property bool active: win.activeAddr === addr
+                readonly property bool active: windows.indexOf(win.activeAddr) >= 0
                 width: tasks.slot
-                onClicked: service.present(addr)
+                onClicked: { windowList.dismiss(); win.openGroup(key) }
+                onHoveredChanged: hovered ? windowList.point(task, key) : windowList.leave(key)
 
                 // At its own size, one image pixel to a screen pixel. Asked
                 // again a moment after the window shows up (some set their
@@ -278,18 +362,24 @@ Window {
             onClicked: win.clockClicked(win.x + right.x + clock.x + clock.width, win.panelEdge)
             Row {
                 id: clockRow
-                anchors.centerIn: parent
+                // Centred on whole pixels, and drawn by DirectWrite (hinted)
+                // rather than Qt's distance fields, which left the digits'
+                // stems uneven at this size.
+                x: Math.round((parent.width - width) / 2)
+                y: Math.round((parent.height - height) / 2)
                 spacing: win.px(8)
                 Text {
                     id: dateText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((clockRow.height - height) / 2)
+                    font.hintingPreference: Font.PreferNoHinting
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(12)
                     color: Theme.shell.winTextSecond
                 }
                 Text {
                     id: timeText
-                    anchors.verticalCenter: parent.verticalCenter
+                    y: Math.round((clockRow.height - height) / 2)
+                    font.hintingPreference: Font.PreferNoHinting
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(12)
                     font.weight: Font.DemiBold
@@ -341,6 +431,7 @@ Window {
         signal clicked()
         signal wheel(int steps)
         readonly property bool down: area.pressed
+        readonly property bool hovered: area.containsMouse
         height: win.px(32)
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         Rectangle {

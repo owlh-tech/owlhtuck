@@ -14,6 +14,7 @@ QtObject {
     property real defaultWidth: 0.30
     property real defaultHeight: 0.40
     property int minHeight: 120
+    property real jitter: 0
     property bool clickHold: false
     property bool stashAppWindows: true
     property bool shake: true
@@ -22,6 +23,9 @@ QtObject {
     property bool rail: true
     property string railPosition: "top"
     property string startButton: "pocket"
+    property string startLogo: "accent"
+    property string innerEdges: "off"
+    property var disabledMonitors: []
     property var exclude: ["steam\\.exe", "xboxgamebar\\.exe", "^game.*"]
     property int count: 3
     property int rememberedCount: 7
@@ -39,11 +43,21 @@ QtObject {
         svc[key] = v
         return true
     }
+    // A plain setting, or the monitors without tuck (a list of keys, kept
+    // apart like `exclude`). innerEdges too while Settings.js doesn't
+    // list it.
+    function _valid(k, v) {
+        if (k === "disabledMonitors")
+            return Array.isArray(v) ? v.filter(function(x) { return typeof x === "string" }) : undefined
+        if (k === "innerEdges" && !Settings.SPEC.hasOwnProperty(k))
+            return v === "off" || v === "contained" ? v : undefined
+        return Settings.valid(k, v)
+    }
     function setValues(values) {
         _log("setValues", values)
         var any = false
         for (var k in values) {
-            var v = Settings.valid(k, values[k])
+            var v = _valid(k, values[k])
             if (v === undefined || svc[k] === v) continue
             svc[k] = v
             any = true

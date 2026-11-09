@@ -42,8 +42,9 @@ public:
     // mode is on (Pocket offers Stash left / right only then).
     void setWanted(bool on, bool motion, bool stashing);
     // The Start button. Holds the user's click, so whichever Pocket opens
-    // may take the focus.
-    void toggle();
+    // may take the focus. Ours opens on `monitor` (that rail's), or on the
+    // primary without one; a standalone opens where it always does.
+    void toggle(HMONITOR monitor = nullptr);
 
     void showWindow(HWND h) override;
     void stashWindow(HWND h, bool left) override;

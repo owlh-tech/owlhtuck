@@ -291,11 +291,12 @@ void Pocket::forceLight(std::optional<bool> light)
 }
 
 // Read at every open: the monitor, its scale, the mode, the accent and the
-// transparency switch can all have changed while Pocket was closed.
+// transparency switch can all have changed while Pocket was closed. The
+// monitor is the one it opened on last (Desktop falls back to the primary).
 void Pocket::place()
 {
-    m_area = Desktop::primaryWorkArea();
-    m_scale = Desktop::primaryScale();
+    m_area = Desktop::workArea(m_monitor);
+    m_scale = Desktop::scale(m_monitor);
     m_light = m_forcedLight.value_or(Desktop::lightOn());
     DrawMode::setLight(m_light);
     m_accent = Desktop::accentColor(m_light);
@@ -350,17 +351,29 @@ void Pocket::setPointerAwake(bool awake)
 
 void Pocket::toggle()
 {
+    toggleOn(nullptr);
+}
+
+void Pocket::toggleOn(HMONITOR monitor)
+{
     if (m_open) hide();
-    else show();
+    else showOn(monitor);
 }
 
 void Pocket::show()
+{
+    showOn(nullptr);
+}
+
+// Already open, it stays where it is: only a closed Pocket picks its monitor.
+void Pocket::showOn(HMONITOR monitor)
 {
     if (!m_window) return;
     if (m_open) {
         if (!m_passive) Desktop::takeFocus(HWND(m_window->winId()));
         return;
     }
+    m_monitor = monitor;
     place();
     pocket::Surface::refreshAll();
     refreshWindows();
