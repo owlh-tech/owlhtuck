@@ -138,6 +138,22 @@ public struct Model: Codable, Equatable {
         return (floor(z.screen.w * fw), max(s.minStashHeight, floor(z.screen.h * fh)))
     }
 
+    /// Fönstrets titel ändrades. Tom titel ignoreras: det är oftast en läsning som misslyckades.
+    /// Returnerar true om något ändrades.
+    public mutating func setTitle(id: Int, _ title: String) -> Bool {
+        guard !title.isEmpty, let i = records.firstIndex(where: { $0.id == id }), records[i].title != title else { return false }
+        records[i].title = title
+        return true
+    }
+
+    /// Rutor på en sida som inte längre har ränna (sparade från en körning med annan skärmlayout)
+    /// flyttar till den andra sidan.
+    public mutating func moveOffMissingSides(zones: [String: Zones]) {
+        for i in records.indices {
+            if let z = zones[records[i].screen], !z.has(records[i].side), let p = z.pick(records[i].side) { records[i].side = p }
+        }
+    }
+
     /// Lägger om stapeln per skärm och sida. Ordning = djup (ankomst).
     public mutating func restack(zones: [String: Zones], settings s: Settings) {
         for (sid, z) in zones {

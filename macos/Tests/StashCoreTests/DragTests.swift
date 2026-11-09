@@ -16,6 +16,35 @@ final class DragTests: XCTestCase {
         XCTAssertEqual(dropTarget(px: 2006, py: 500, zones: z, stashed: true, travel: 500, minTravel: 80, edge: 50), .side(.right))
     }
 
+    func testSeamEdgeDoesNotSnap() {
+        let z = Zones(screen: Rect(x: 0, y: 0, w: 2056, h: 1290), settings: Settings(), seamRight: true)
+        XCTAssertEqual(dropTarget(px: 2030, py: 500, zones: z, stashed: false, travel: 500, minTravel: 80, edge: 50), .none)
+    }
+
+    func testRecordsLeaveASideThatIsGone() {
+        var m = Model()
+        let s = Settings()
+        let screen = Rect(x: 0, y: 0, w: 2000, h: 1200)
+        let both = Zones(screenID: "s1", screen: screen, settings: s)
+        m.stash(id: 1, side: .right, frame: Rect(x: 300, y: 300, w: 600, h: 300), app: "A", bundleID: nil, title: "",
+                centerY: nil, zones: both, settings: s)
+        m.moveOffMissingSides(zones: ["s1": Zones(screenID: "s1", screen: screen, settings: s, seamRight: true)])
+        XCTAssertEqual(m.record(1)?.side, .left)
+    }
+
+    func testTitleFollowsTheWindow() {
+        var m = Model()
+        let s = Settings()
+        let z = Zones(screenID: "s1", screen: Rect(x: 0, y: 0, w: 2000, h: 1200), settings: s)
+        m.stash(id: 1, side: .left, frame: Rect(x: 300, y: 300, w: 600, h: 300), app: "A", bundleID: nil, title: "Gammal",
+                centerY: nil, zones: z, settings: s)
+        XCTAssertTrue(m.setTitle(id: 1, "Ny"))
+        XCTAssertEqual(m.record(1)?.title, "Ny")
+        XCTAssertFalse(m.setTitle(id: 1, "Ny"))
+        XCTAssertFalse(m.setTitle(id: 1, ""))
+        XCTAssertEqual(m.record(1)?.title, "Ny")
+    }
+
     func testStageOnlyForStashAfterTravel() {
         XCTAssertEqual(dropTarget(px: 1000, py: 500, zones: z, stashed: false, travel: 500, minTravel: 80, edge: 50), .none)
         XCTAssertEqual(dropTarget(px: 1000, py: 500, zones: z, stashed: true, travel: 50, minTravel: 80, edge: 50), .none)

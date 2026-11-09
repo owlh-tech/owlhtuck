@@ -58,10 +58,12 @@ public struct Settings: Codable, Equatable {
 }
 
 /// Scen, rännor och remsbredd för en skärm. Ren funktion av skärmram och inställningar.
-/// En kant mot en grannskärm är ränna ändå; rutan parkeras då över på grannskärmen.
+/// En kant mot en grannskärm (`seamLeft`, `seamRight`) får ingen ränna: en tuckad ruta hänger utanför
+/// kanten, och där hade den synts på grannskärmen.
 public struct Zones: Equatable {
     public let screenID: String
     public let screen: Rect
+    public let full: Rect                 // hela skärmen, med menyrad och Dock
     public let compact: Bool
     public let gutter: Double
     public let strip: Double
@@ -71,15 +73,17 @@ public struct Zones: Equatable {
     public let right: Bool
     public let stage: Rect
 
-    public init(screenID: String = "main", screen: Rect, settings s: Settings) {
+    public init(screenID: String = "main", screen: Rect, full: Rect? = nil, settings s: Settings,
+                seamLeft: Bool = false, seamRight: Bool = false) {
         self.screenID = screenID
         self.screen = screen
+        self.full = full ?? screen
         compact = screen.w <= s.compactMaxWidth
         gutter = compact ? s.stageMargin : min(max(floor(screen.w * s.gutterFraction), s.gutterMin), s.gutterMax)
         strip = compact ? s.stripPx : floor(gutter * s.stripFractionWide)
         recessMax = min(floor(gutter * s.recessFraction), s.recessMaxPx)
         narrowVisible = s.narrowVisible
-        var l = s.leftEnabled, r = s.rightEnabled
+        var l = s.leftEnabled && !seamLeft, r = s.rightEnabled && !seamRight
         var n = (l ? 1 : 0) + (r ? 1 : 0)
         if n == 2 && screen.w - 2 * gutter < s.minStageWidth { l = false; n = 1 }
         left = l; right = r
@@ -91,6 +95,8 @@ public struct Zones: Equatable {
     public func visible(id: Int) -> Double { strip - recess(id: id, max: recessMax) }
 
     public func has(_ side: Side) -> Bool { side == .left ? left : right }
+    /// False på en skärm med grannar på båda sidor, eller grannen på den enda påslagna sidan.
+    public var hasGutter: Bool { left || right }
     /// Närmaste tillåtna sida, eller nil om skärmen saknar rännor.
     public func pick(_ side: Side) -> Side? { has(side) ? side : (left ? .left : (right ? .right : nil)) }
     public func gutterRect(_ side: Side) -> Rect {
@@ -103,6 +109,25 @@ public struct Zones: Equatable {
         let sx = b.w / a.w, sy = b.h / a.h
         return Rect(x: floor(b.x + (r.x - a.x) * sx), y: floor(b.y + (r.y - a.y) * sy), w: floor(r.w * sx), h: floor(r.h * sy))
     }
+}
+
+// MARK: Flera skärmar
+
+/// Vilka sidor av skärmen `s` som möter en annan skärm. Hela skärmramar: Dockens yta ska inte räknas bort.
+public func seams(of s: Rect, among all: [Rect]) -> (left: Bool, right: Bool) {
+    func beside(_ o: Rect) -> Bool { o != s && o.y < s.maxY && s.y < o.maxY }
+    return (all.contains { beside($0) && abs($0.maxX - s.x) <= 1 },
+            all.contains { beside($0) && abs($0.x - s.maxX) <= 1 })
+}
+
+/// Ramen ett fönster läggs tillbaka i när dess stash ligger på `screen`. Ligger ramen före stash kvar
+/// där är den rätt som den är. Ligger den på en annan skärm (stashen drogs dit) tar den samma andel av
+/// `screen`; finns den inte på någon skärm (de har flyttats om) läggs den inom `screen`.
+public func homeFrame(_ pre: Rect, on screen: Rect, among all: [Rect]) -> Rect {
+    let cx = pre.x + pre.w / 2, cy = pre.midY
+    if screen.contains(cx, cy) { return pre }
+    if let from = all.first(where: { $0.contains(cx, cy) }) { return Zones.map(pre, from: from, to: screen) }
+    return clamp(Rect(x: pre.x, y: pre.y, w: min(pre.w, screen.w), h: min(pre.h, screen.h)), into: screen)
 }
 
 // MARK: Placering
@@ -136,6 +161,14 @@ public func clamp(_ r: Rect, into screen: Rect) -> Rect {
 public func clipVertically(_ r: Rect, to screen: Rect) -> Rect {
     let y0 = max(r.y, screen.y), y1 = min(r.maxY, screen.maxY)
     return Rect(x: r.x, y: y0, w: r.w, h: max(y1 - y0, 0))
+}
+
+/// Var ett fönster som skulle fylla `area` hamnar i den storlek det faktiskt tog. Fönster med fast
+/// storlek centreras, per led. `slop`: appar som avrundar till sin egen cellstorlek räknas som att de
+/// fyller. Ett fönster större än ytan ligger kvar mot hörnet.
+public func fitted(_ got: Rect, in area: Rect, slop: Double = 32) -> Rect {
+    Rect(x: area.w - got.w > slop ? floor(area.x + (area.w - got.w) / 2) : area.x,
+         y: area.h - got.h > slop ? floor(area.y + (area.h - got.h) / 2) : area.y, w: got.w, h: got.h)
 }
 
 /// Startramen när ett fönster ska glida från `cur` till `target` som en låda: redan i målets

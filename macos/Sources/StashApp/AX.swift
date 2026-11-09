@@ -347,9 +347,14 @@ enum Screen {
         return String(s.hash)
     }
 
-    /// Alla skärmar: id och synlig ram (minus menyrad och Dock) i Quartz-koordinater.
-    static func all() -> [(id: String, frame: Rect)] {
-        NSScreen.screens.map { (id(of: $0), quartz($0.visibleFrame)) }
+    /// Alla skärmar: id, synlig ram (minus menyrad och Dock) och hela ramen i Quartz-koordinater.
+    static func all() -> [(id: String, frame: Rect, full: Rect)] {
+        NSScreen.screens.map { (id(of: $0), quartz($0.visibleFrame), quartz($0.frame)) }
+    }
+
+    /// Skärmen pekaren är på, menyrad och Dock inräknade.
+    static func at(_ p: CGPoint) -> (id: String, frame: Rect, full: Rect)? {
+        all().first { $0.full.contains(p.x, p.y) }
     }
 
     /// Alla skärmar för inställningarna: id, namn och hela ramen (Quartz), i macOS ordning.
@@ -485,20 +490,30 @@ final class NewWindowWatcher {
 final class WindowWatcher {
     private var observers: [pid_t: AXObserver] = [:]
     private var watched = Set<AXWindow>()
+    private let notifications: [String]
     var onChange: () -> Void = {}
+    var onTitle: () -> Void = {}
+
+    /// Stashade fönster: stängs, minimeras, byter titel.
+    static let stashes = [kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification, kAXTitleChangedNotification]
+    /// Fönster som minimerats som stash: tas upp igen, eller stängs i Docken.
+    static let minimized = [kAXUIElementDestroyedNotification, kAXWindowDeminiaturizedNotification]
+
+    init(_ notifications: [String]) { self.notifications = notifications }
 
     func watch(_ w: AXWindow) {
         guard !watched.contains(w) else { return }
         if observers[w.pid] == nil {
             var obs: AXObserver?
-            guard AXObserverCreate(w.pid, { _, _, _, refcon in
-                Unmanaged<WindowWatcher>.fromOpaque(refcon!).takeUnretainedValue().onChange()
+            guard AXObserverCreate(w.pid, { _, _, note, refcon in
+                let me = Unmanaged<WindowWatcher>.fromOpaque(refcon!).takeUnretainedValue()
+                if (note as String) == kAXTitleChangedNotification { me.onTitle() } else { me.onChange() }
             }, &obs) == .success, let obs else { return }
             CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
             observers[w.pid] = obs
         }
         guard let obs = observers[w.pid] else { return }
-        for n in [kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification] {
+        for n in notifications {
             AXObserverAddNotification(obs, w.element, n as CFString, Unmanaged.passUnretained(self).toOpaque())
         }
         watched.insert(w)

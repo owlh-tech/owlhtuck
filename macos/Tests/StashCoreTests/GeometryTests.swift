@@ -92,6 +92,82 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(r.x, 1980); XCTAssertEqual(r.h, stage.h)
     }
 
+    // MARK: Flera skärmar
+
+    let portrait = Rect(x: 0, y: 0, w: 1440, h: 2560)
+    let beside = Rect(x: 1440, y: 500, w: 2560, h: 1440)
+
+    func testSeamsFacingANeighbour() {
+        let a = seams(of: portrait, among: [portrait, beside]), b = seams(of: beside, among: [portrait, beside])
+        XCTAssertEqual([a.left, a.right], [false, true])
+        XCTAssertEqual([b.left, b.right], [true, false])
+    }
+
+    func testNoSeamWithoutVerticalOverlap() {
+        let diagonal = Rect(x: 1440, y: 2560, w: 2560, h: 1440)
+        XCTAssertFalse(seams(of: portrait, among: [portrait, diagonal]).right)
+    }
+
+    func testScreenAboveIsNoSeam() {
+        let above = Rect(x: 0, y: -1440, w: 2560, h: 1440)
+        let s = seams(of: portrait, among: [portrait, above])
+        XCTAssertFalse(s.left); XCTAssertFalse(s.right)
+    }
+
+    func testSeamHasNoGutterAndStageReachesIt() {
+        let z = Zones(screen: beside, settings: Settings(), seamLeft: true)
+        XCTAssertFalse(z.left); XCTAssertTrue(z.right)
+        XCTAssertEqual(z.stage, Rect(x: beside.x, y: beside.y, w: beside.w - z.gutter, h: beside.h))
+        XCTAssertEqual(z.pick(.left), .right)
+    }
+
+    func testScreenBetweenTwoHasNoGutter() {
+        let z = Zones(screen: beside, settings: Settings(), seamLeft: true, seamRight: true)
+        XCTAssertFalse(z.hasGutter)
+        XCTAssertEqual(z.stage, beside)
+    }
+
+    func testHomeFrameStaysOnItsScreen() {
+        let pre = Rect(x: 100, y: 100, w: 800, h: 600)
+        XCTAssertEqual(homeFrame(pre, on: portrait, among: [portrait, beside]), pre)
+    }
+
+    func testHomeFrameFollowsStashToOtherScreen() {
+        let pre = Rect(x: 1440, y: 500, w: 1280, h: 720)     // halva skärmen till höger
+        let f = homeFrame(pre, on: portrait, among: [portrait, beside])
+        XCTAssertEqual(f, Rect(x: 0, y: 0, w: 720, h: 1280))
+    }
+
+    func testHomeFrameFromNowhereLandsOnScreen() {
+        let f = homeFrame(Rect(x: 9000, y: 9000, w: 3000, h: 600), on: portrait, among: [portrait, beside])
+        XCTAssertEqual(f, Rect(x: 0, y: 1960, w: 1440, h: 600))
+    }
+
+    // MARK: Fönster som inte fyller
+
+    let stage = Rect(x: 100, y: 40, w: 1800, h: 1200)
+
+    func testFittedKeepsAWindowThatFills() {
+        XCTAssertEqual(fitted(stage, in: stage), stage)
+    }
+
+    func testFittedIgnoresCellRounding() {
+        let got = Rect(x: 100, y: 40, w: 1792, h: 1188)
+        XCTAssertEqual(fitted(got, in: stage), Rect(x: 100, y: 40, w: 1792, h: 1188))
+    }
+
+    func testFittedCentresAFixedSizeWindow() {
+        XCTAssertEqual(fitted(Rect(x: 100, y: 40, w: 600, h: 400), in: stage), Rect(x: 700, y: 440, w: 600, h: 400))
+    }
+
+    func testFittedCentresPerAxis() {
+        XCTAssertEqual(fitted(Rect(x: 100, y: 40, w: 700, h: 1200), in: stage), Rect(x: 650, y: 40, w: 700, h: 1200))
+    }
+
+    func testFittedLeavesAnOversizedWindowInTheCorner() {
+        XCTAssertEqual(fitted(Rect(x: 100, y: 40, w: 2000, h: 1300), in: stage), Rect(x: 100, y: 40, w: 2000, h: 1300))
+    }
+
     func testUncoveredRun() {
         let (len, y) = uncoveredRun(y: 0, h: 500, covering: [(y: 150, h: 500)])
         XCTAssertEqual(len, 150); XCTAssertEqual(y, 0)
