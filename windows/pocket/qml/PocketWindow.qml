@@ -38,6 +38,7 @@ Window {
     property int powerCurrent: 0
     property point powerAt              // the power button's bottom right, window px
     readonly property bool confirming: !!pocket.confirming.title
+    readonly property bool renaming: start.renaming >= 0   // a tile's name field has the keys
     // A folder selected while browsing: Tab goes into it, Shift+Tab is
     // for its actions.
     readonly property bool onBrowsedFolder: searching && pocket.browsing && current >= 0
@@ -152,6 +153,8 @@ Window {
         var a = actionList[i]
         actionsOpen = false
         if (!a) return
+        // Rename edits the tile in place; the start page takes it from here.
+        if (a.id === "rename") { start.beginRename(actionsIndex); return }
         // A moved tile stays selected.
         if (actionsOn === "pins" && a.id === "moveLeft") start.index = Math.max(0, start.index - 1)
         if (actionsOn === "pins" && a.id === "moveRight") start.index = Math.min(start.pinCount - 1, start.index + 1)
@@ -318,8 +321,13 @@ Window {
         else if (k === Qt.Key_Left) start.moveLeft()
         else if (k === Qt.Key_Right) start.moveRight()
         else if (k === Qt.Key_Tab) openActions()
+        else if (k === Qt.Key_F2 && start.zone === "pins") start.beginRename(start.index)
         else return
         e.accepted = true
+    }
+    function endRename() {
+        start.renaming = -1
+        input.forceActiveFocus()
     }
 
     // Takes the pointer everywhere, and is solid when the surface is, for
@@ -415,6 +423,8 @@ Window {
             onActivated: (list, index) => win.openItem(list, index)
             onOpenAllApps: { win.allApps = true; appsView.current = win.pocket.apps.first() }
             onPowerMenu: (x, y) => { win.powerAt = Qt.point(x, y); win.powerCurrent = 0; win.powerOpen = true }
+            onRenamed: (index, name) => { win.endRename(); win.pocket.renamePin(index, name) }
+            onRenameEnded: win.endRename()
         }
 
         AllApps {
@@ -618,9 +628,12 @@ Window {
         Row {
             anchors { left: parent.left; leftMargin: win.px(16); verticalCenter: parent.verticalCenter }
             spacing: win.px(16)
-            Hint { key: win.mode === "emoji" && !win.actionsOpen ? "←→↑↓" : "↑↓"; does: "move" }
-            Hint { key: "Enter"; does: win.actionsOpen ? "run" : win.mode !== "" ? "copy" : "open" }
-            Hint { key: "Tab"; does: win.actionsOpen ? "back" : win.onBrowsedFolder ? "into folder" : "actions" }
+            Hint { visible: win.renaming; key: "Enter"; does: "save name" }
+            Hint { visible: win.renaming; key: "Esc"; does: "cancel" }
+            Hint { visible: win.renaming; key: "Empty"; does: "back to its own name" }
+            Hint { visible: !win.renaming; key: win.mode === "emoji" && !win.actionsOpen ? "←→↑↓" : "↑↓"; does: "move" }
+            Hint { visible: !win.renaming; key: "Enter"; does: win.actionsOpen ? "run" : win.mode !== "" ? "copy" : "open" }
+            Hint { visible: !win.renaming; key: "Tab"; does: win.actionsOpen ? "back" : win.onBrowsedFolder ? "into folder" : "actions" }
             Hint { visible: win.onBrowsedFolder && !win.actionsOpen; key: "Shift+Tab"; does: "actions" }
             Hint { visible: win.searching && win.mode === "" && !win.actionsOpen; key: "\\"; does: "after a folder browses it" }
         }

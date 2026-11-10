@@ -19,6 +19,7 @@ class History;
 class HotkeyWin;
 namespace Instance { class CommandWindow; }
 class ItemModel;
+class PageTitles;
 class Pins;
 class PreviewHost;
 class QAbstractNativeEventFilter;
@@ -141,6 +142,10 @@ public:
     // Ctrl+C with nothing selected in the box: the top hit's result or path.
     Q_INVOKABLE bool copyTopHit();
     Q_INVOKABLE void refreshStats();
+    // The tile at index on the start page gets a name of the user's own;
+    // "" goes back to its own name, which pinOwnTitle() gives.
+    Q_INVOKABLE void renamePin(int index, const QString &name);
+    Q_INVOKABLE QString pinOwnTitle(int index) const;
 
     bool isOpen() const { return m_open; }
     qreal scale() const { return m_scale; }
@@ -194,7 +199,8 @@ private:
     QList<ItemModel::Row> rankRows(const QString &query) const;
     QList<ItemModel::Row> emojiRows(const QString &filter) const;
     QList<ItemModel::Row> clipRows(const QString &filter);
-    Item withFavicon(Item item) const;   // a Url's cached site icon in place of the globe
+    Item withFavicon(Item item) const;
+    void fetchSite(const Item &item);    // a pinned site's icon and, once, its page title   // a Url's cached site icon in place of the globe
     void applyResults(const QList<ItemModel::Row> &rows, bool browsing, const QStringList &crumbs, bool keep,
                       const QString &mode = QString(), const QString &note = QString());
     ItemModel *model(const QString &list) const;
@@ -215,6 +221,7 @@ private:
     RecentFiles *m_recentFiles;
     RatesFeed *m_rates;
     Favicons *m_favicons;
+    PageTitles *m_titles;
     ClipboardHistory *m_clips;
     ItemModel *m_results;
     ItemModel *m_pins;

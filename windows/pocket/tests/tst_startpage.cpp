@@ -108,6 +108,27 @@ private slots:
         QCOMPARE(zone(), QStringLiteral("pins"));
         QCOMPARE(index(), 0);
     }
+
+    // Rename edits one tile and selects it; reopening (reset) or the tiles
+    // changing under it ends it.
+    void renameSelectsTheTileAndEnds()
+    {
+        auto renaming = [this] { return m_page->property("renaming").toInt(); };
+        QCOMPARE(renaming(), -1);
+        QVERIFY(QMetaObject::invokeMethod(m_page.get(), "beginRename", Q_ARG(QVariant, 99)));
+        QCOMPARE(renaming(), -1);
+        call("moveUp");                    // All apps
+        QVERIFY(QMetaObject::invokeMethod(m_page.get(), "beginRename", Q_ARG(QVariant, 3)));
+        QCOMPARE(renaming(), 3);
+        QCOMPARE(zone(), QStringLiteral("pins"));
+        QCOMPARE(index(), 3);
+        call("reset");
+        QCOMPARE(renaming(), -1);
+        QVERIFY(QMetaObject::invokeMethod(m_page.get(), "beginRename", Q_ARG(QVariant, 2)));
+        QSignalSpy ended(m_page.get(), SIGNAL(renameEnded()));
+        m_pins.setItems(items(11, QStringLiteral("pin")));
+        QCOMPARE(ended.size(), 1);
+    }
 };
 
 QTEST_MAIN(TestStartPage)

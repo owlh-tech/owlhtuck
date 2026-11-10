@@ -53,6 +53,19 @@ int main(int argc, char **argv)
                 win->grabWindow().save(shots + u'/' + QString::fromLatin1(q).replace(u' ', u'_').replace(u':', u'c') + u"_.png");
             }
         }
+        // With shots: the first pinned tile with its name field open.
+        const QString shots = qEnvironmentVariable("POCKET_BENCH_SHOTS");
+        if (!shots.isEmpty()) {
+            QMetaObject::invokeMethod(&pocket, "queryRequested", Q_ARG(QString, QString()));
+            frame();
+            for (QObject *o : win->findChildren<QObject *>())
+                if (o->property("renaming").isValid() && o->metaObject()->indexOfMethod("beginRename(QVariant)") >= 0) {
+                    QMetaObject::invokeMethod(o, "beginRename", Q_ARG(QVariant, 0));
+                    break;
+                }
+            frame();
+            win->grabWindow().save(shots + u"/rename_.png");
+        }
         std::fflush(stdout);
         pocket.hide();
         QTimer::singleShot(300, &app, &QApplication::quit);

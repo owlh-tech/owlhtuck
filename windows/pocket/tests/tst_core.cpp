@@ -99,6 +99,12 @@ private slots:
         QVERIFY(ids(ItemKind::App, { true, false, false }).contains(QStringLiteral("unpin")));
         QVERIFY(!ids(ItemKind::App, { true, false, false }).contains(QStringLiteral("moveLeft")));
         QVERIFY(ids(ItemKind::Folder, { true, false, true }).contains(QStringLiteral("moveLeft")));
+        // Rename only on a pinned tile; Reset name only once renamed.
+        QVERIFY(ids(ItemKind::Url, { true, false, true }).contains(QStringLiteral("rename")));
+        QVERIFY(!ids(ItemKind::Url, { true, false, true }).contains(QStringLiteral("resetName")));
+        QVERIFY(ids(ItemKind::Url, { true, false, true, true }).contains(QStringLiteral("resetName")));
+        QVERIFY(!ids(ItemKind::Url, { true, false, false }).contains(QStringLiteral("rename")));
+        QVERIFY(!ids(ItemKind::App, {}).contains(QStringLiteral("rename")));
         QVERIFY(!ids(ItemKind::Calculation, {}).contains(QStringLiteral("pin")));
         QVERIFY(ids(ItemKind::App, {}).contains(QStringLiteral("location")));
         Item packaged;

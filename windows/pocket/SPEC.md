@@ -170,6 +170,15 @@ From top to bottom:
    folder opens inside Pocket: Enter or a click browses it in the box, and
    Open in Explorer is in its actions.
 
+   Any tile can be renamed: **F2**, or Rename in its actions, turns its name
+   into a field in place (nothing else moves). Enter saves, Esc gives up, and
+   an empty name goes back to the item's own; Reset name in the actions does
+   that too. The name is the user's, kept apart from the item, so an app
+   that renames itself or a refreshed pin never loses it. A renamed pin shows
+   its name in search as well, and still matches by its own name. A pinned
+   site is named by its page's title (looked up once, when it is pinned),
+   not its address; the address still finds it.
+
 The start page has no preview pane. It was tuned in the mockup to feel calm:
 no tags or paths on rows, no stats bars outside the card, generous spacing.
 Keep it that way.
@@ -212,11 +221,11 @@ query decides what wins.
 | Paths | anything starting with `C:\`, `~\`, `~`, `\\server\` or `/` forms of those | Becomes inline browsing (see below). |
 | Apps | names, plus words from the app's description | Everything in `shell:AppsFolder`: classic shortcuts and packaged (Store/MSIX) apps alike. |
 | Windows | titles of open top-level windows, and their app names | The same filter as wintuck's rail (visible, not tool windows, not cloaked). |
-| Pins | everything pinned | Pinned folders also match by their path. |
+| Pins | everything pinned | Pinned folders also match by their path, renamed pins by their own name, pinned sites by their address. |
 | Recent | files and folders | Windows' list in `%APPDATA%\Microsoft\Windows\Recent` (`.lnk` files, resolved) merged with Pocket's own history. |
 | Settings | Windows Settings pages | A bundled list of `ms-settings:` URIs with names and keywords (`bluetooth`, `display`, `night light`, ...). |
 | System | Lock, Sleep, Restart, Shut down, Sign out, Empty Recycle Bin | Restart, Shut down, Sign out and Empty Recycle Bin ask first, inside Pocket. Lock runs at once. |
-| Web addresses | `github.com`, `https://x.y/z`, `www.svt.se`, `localhost:3000` | "Open github.com" in the default browser. The top hit when the query is unmistakably an address; a bare `name.md` or `setup.py`, which may be a file, goes in the Web section instead. Pinning one fetches the site's icon (from the site itself, cached on disk); opening one does too. Nothing is fetched while typing. |
+| Web addresses | `github.com`, `https://x.y/z`, `www.svt.se`, `localhost:3000` | "Open github.com" in the default browser. The top hit when the query is unmistakably an address; a bare `name.md` or `setup.py`, which may be a file, goes in the Web section instead. Pinning one fetches the site's icon (from the site itself, cached on disk); opening one does too. Pinning one also reads the page's title once, to name its tile. Nothing is fetched while typing. |
 | Web | always last | "Search the web for ..." in the default browser. |
 
 ### Results view
@@ -344,6 +353,7 @@ actions there. Up and Down move, Enter runs, and Esc, Tab or Left goes back.
 | Calculation | Copy result, Copy expression |
 | Conversion | Copy result |
 | Web address | Open, Copy link, Pin / Unpin |
+| Pinned tile (start page) | also Rename, Reset name (once renamed), Move left / Move right |
 | Emoji | Copy |
 | Clipboard entry | Copy (makes it the clipboard's content), Remove from history |
 | Web | Search |
@@ -475,7 +485,7 @@ wintuck header.
   - `recentCount` (5)
   - `autostart` (false)
 - State: `%LOCALAPPDATA%\pocket\`
-  - `pins.json`
+  - `pins.json` (each pin's item, and its `name` when the user gave it one)
   - `history.json` (launches, for ranking and Recent; capped, oldest trimmed)
   - `rates.json` (currency cache)
   - `pocket.log`

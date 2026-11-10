@@ -57,7 +57,8 @@ struct Item
     //   System:      "confirm" (bool: asks first)
     //   App:         "packaged" (bool), "path" (QString, a classic shortcut's target)
     //   File/Folder: "when" (QDateTime, from Windows' Recent list)
-    //   Url:         "host" (QString), "strong" (bool: unmistakably an address, so the top hit)
+    //   Url:         "host" (QString), "strong" (bool: unmistakably an address, so the top hit),
+    //                "titled" (bool, pinned: its page title was looked up; see Pins::setPageTitle)
     //   Emoji:       "group" (QString, the Unicode group: "Smileys & Emotion" ...)
     //   Clip:        "format" (QString: text | link | image | html | files), "text" (QString, the
     //                full text, capped), "image" (QString, path of a PNG copy), "when" (QDateTime),

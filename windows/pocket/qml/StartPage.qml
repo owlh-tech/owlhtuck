@@ -9,6 +9,9 @@ import QtQuick
 // screen: zone "recent" (the list, top right), "allApps" (the button on the
 // Pinned header), "pins" (the grid; Up/Down by row, Left/Right by tile).
 // It opens on the first tile, the one nearest the box.
+//
+// Rename (F2, or the actions) edits a tile's name in place: the field takes
+// the focus from the search box until Enter saves or Esc gives up.
 Item {
     id: page
     required property var pocket
@@ -17,16 +20,26 @@ Item {
     signal activated(string list, int index)
     signal openAllApps()
     signal powerMenu(real x, real y)
+    signal renamed(int index, string name)   // Enter in a tile's name field
+    signal renameEnded()                     // Esc, or the tiles changed under it
 
     property string zone: "pins"
     property int index: 0
+    property int renaming: -1            // the tile whose name is being edited
     readonly property int columns: 8
     readonly property int tileHeight: px(84)
     readonly property int pinCount: pocket.pins.count
     readonly property int recentCount: pocket.recent.count
     readonly property int pinRows: Math.ceil(pinCount / columns)
 
+    function beginRename(i) {
+        if (i < 0 || i >= pinCount) return
+        zone = "pins"
+        index = i
+        renaming = i
+    }
     function reset() {
+        renaming = -1
         if (pinCount > 0) { zone = "pins"; index = 0 }
         else if (recentCount > 0) { zone = "recent"; index = recentCount - 1 }
         else { zone = "allApps"; index = 0 }
@@ -58,7 +71,10 @@ Item {
         if (zone === "allApps") openAllApps()
         else if (zone === "pins" || zone === "recent") activated(zone, index)
     }
-    onPinCountChanged: if (zone === "pins" && index >= pinCount) { if (pinCount > 0) index = pinCount - 1; else reset() }
+    onPinCountChanged: {
+        if (renaming >= 0) renameEnded()
+        if (zone === "pins" && index >= pinCount) { if (pinCount > 0) index = pinCount - 1; else reset() }
+    }
     onRecentCountChanged: if (zone === "recent" && index >= recentCount) { if (recentCount > 0) index = recentCount - 1; else reset() }
 
     component SectionTitle: Text {
@@ -193,8 +209,10 @@ Item {
                         size: page.iconSize(32)
                         source: tile.icon
                     }
+                    readonly property bool editing: page.renaming === tile.index
                     Text {
                         textFormat: Text.PlainText
+                        visible: !tile.editing
                         anchors { left: parent.left; right: parent.right; top: tileIcon.bottom; topMargin: page.px(8); leftMargin: page.px(6); rightMargin: page.px(6) }
                         horizontalAlignment: Text.AlignHCenter
                         text: tile.title
@@ -203,11 +221,58 @@ Item {
                         font.pixelSize: page.px(12)
                         color: Theme.text
                     }
+                    // The name field while renaming: the same place and size
+                    // as the name, so nothing moves.
+                    Rectangle {
+                        visible: tile.editing
+                        anchors { fill: nameEdit; leftMargin: -page.px(4); rightMargin: -page.px(4); topMargin: -page.px(2); bottomMargin: -page.px(2) }
+                        radius: page.px(Theme.radiusControl)
+                        color: Theme.searchFill
+                        border.width: Math.max(1, page.px(1))
+                        border.color: page.pocket.accent
+                    }
+                    TextInput {
+                        id: nameEdit
+                        visible: tile.editing
+                        anchors { left: parent.left; right: parent.right; top: tileIcon.bottom; topMargin: page.px(8); leftMargin: page.px(6); rightMargin: page.px(6) }
+                        horizontalAlignment: TextInput.AlignHCenter
+                        clip: true
+                        selectByMouse: true
+                        activeFocusOnTab: false
+                        font.family: Theme.fontText
+                        font.pixelSize: page.px(12)
+                        color: Theme.text
+                        selectionColor: page.pocket.accent
+                        selectedTextColor: Theme.onAccent
+                        onVisibleChanged: if (visible) { text = tile.title; selectAll(); forceActiveFocus() }
+                        Keys.onPressed: (e) => {
+                            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) page.renamed(tile.index, text)
+                            else if (e.key === Qt.Key_Escape) page.renameEnded()
+                            else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab || e.key === Qt.Key_Up || e.key === Qt.Key_Down) {}
+                            else return
+                            e.accepted = true
+                        }
+                        // Emptied: the name it goes back to.
+                        Text {
+                            textFormat: Text.PlainText
+                            anchors.fill: parent
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: nameEdit.text.length === 0
+                            text: tile.editing ? page.pocket.pinOwnTitle(tile.index) : ""
+                            elide: Text.ElideRight
+                            font: nameEdit.font
+                            color: Theme.textThird
+                        }
+                    }
                     MouseArea {
                         id: tileMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: { page.zone = "pins"; page.index = tile.index; page.activated("pins", tile.index) }
+                        enabled: !tile.editing
+                        onClicked: {
+                            if (page.renaming >= 0) page.renameEnded()
+                            page.zone = "pins"; page.index = tile.index; page.activated("pins", tile.index)
+                        }
                     }
                 }
             }

@@ -57,6 +57,7 @@ set to.
 | Enter | the default action |
 | Tab | the actions; on a folder while browsing, go into it |
 | Shift+Tab | the actions, always (also on a folder while browsing) |
+| F2 | on a pinned tile, rename it (Enter saves, Esc cancels, empty goes back to its own name) |
 | `\` | on a selected folder, browse it |
 | Backspace after `\` | up one folder |
 | Esc | leave the actions, else clear the box, else close |

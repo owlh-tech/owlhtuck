@@ -50,6 +50,7 @@ target_link_libraries(pocket-core PUBLIC Qt6::Gui)
 target_sources(pocket-core PRIVATE
     src/core/Url.h src/core/Url.cpp
     src/core/Favicons.h src/core/Favicons.cpp
+    src/core/PageTitles.h src/core/PageTitles.cpp
 )
 
 # core: emoji

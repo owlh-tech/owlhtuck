@@ -71,7 +71,7 @@ class History : public QObject {
 signals: void changed();
 };
 
-// Pins.h: pins.json. The user's order.
+// Pins.h: pins.json. The user's order, and a name of the user's own per pin.
 class Pins : public QObject {
     explicit Pins(const QString &path, QObject *parent = nullptr);
     QList<Item> items() const;
@@ -79,7 +79,18 @@ class Pins : public QObject {
     void pin(const Item &item);          // appends
     void unpin(const QString &key);
     void move(const QString &key, int to);
+    QString name(const QString &key) const;                     // the user's own name, "" for none
+    void rename(const QString &key, const QString &name);       // "" goes back to the item's own title
+    void setPageTitle(const QString &key, const QString &title); // a pinned site's <title>
+    Item shown(Item item) const;         // with the user's name (a site: its page title) as its title
+    Item plain(Item item) const;         // its own title back, for history
 signals: void changed();
+};
+
+// PageTitles.h: a web page's <title>, fetched once when a site is pinned.
+class PageTitles : public QObject {
+    void fetch(const QString &url);
+signals: void done(const QString &url, const QString &title, bool answered);
 };
 
 // Ranker.h

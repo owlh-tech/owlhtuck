@@ -1,5 +1,7 @@
 #include "core/Favicons.h"
 #include "core/History.h"
+#include "core/Matcher.h"
+#include "core/PageTitles.h"
 #include "core/Pins.h"
 #include "core/Ranker.h"
 #include "core/Url.h"
@@ -141,6 +143,100 @@ class TestUrl : public QObject
     QString pinsPath() const { return m_dir.filePath(QStringLiteral("pins.json")); }
 
 private slots:
+    // Page titles: the parse
+
+    void titleIsReadAndCleaned()
+    {
+        QCOMPARE(pageTitle("<html><head><title>Hello</title></head></html>"), QStringLiteral("Hello"));
+        QCOMPARE(pageTitle("<TITLE data-x=\"1\">\n  Pull requests \xC2\xB7 owlhtuck\n</TITLE>"),
+                 QStringLiteral("Pull requests \u00B7 owlhtuck"));
+        QCOMPARE(pageTitle("<title>A &amp; B &#8212; C &#x2019;s &middot; &unknown; &lt;x&gt;</title>"),
+                 QStringLiteral("A & B \u2014 C \u2019s \u00B7 &unknown; <x>"));
+        QCOMPARE(pageTitle("<html><body>no title</body></html>"), QString());
+        QCOMPARE(pageTitle("<title></title>"), QString());
+        QCOMPARE(pageTitle(QByteArray("<title>") + QByteArray(500, 'a') + "</title>").size(), 200);
+    }
+    void titleFollowsCharset()
+    {
+        // "Blåbär" in Latin-1, said by the header or by the page itself.
+        const QByteArray latin1 = "<title>Bl\xE5" "b\xE4" "r</title>";
+        QCOMPARE(pageTitle(latin1, "text/html; charset=ISO-8859-1"), QStringLiteral("Bl\u00E5b\u00E4r"));
+        QCOMPARE(pageTitle("<meta charset=\"iso-8859-1\">" + latin1), QStringLiteral("Bl\u00E5b\u00E4r"));
+        QCOMPARE(pageTitle("<title>Bl\xC3\xA5" "b\xC3\xA4" "r</title>"), QStringLiteral("Bl\u00E5b\u00E4r"));
+    }
+
+    // Page titles: the fetch, against a local server
+
+    void fetchesPageTitle()
+    {
+        TestServer server;
+        server.routes.insert(QStringLiteral("/board"), {200, "text/html; charset=utf-8", "<title>Sprint board</title>"});
+        server.routes.insert(QStringLiteral("/file.pdf"), {200, "application/pdf", "<title>not html</title>"});
+        PageTitles titles;
+        QSignalSpy done(&titles, &PageTitles::done);
+        const QString base = QStringLiteral("http://") + server.host();
+        titles.fetch(base + QStringLiteral("/board"));
+        titles.fetch(base + QStringLiteral("/board"));   // already in flight: nothing more
+        QVERIFY(done.wait(10000));
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(done[0][0].toString(), base + QStringLiteral("/board"));
+        QCOMPARE(done[0][1].toString(), QStringLiteral("Sprint board"));
+        QVERIFY(done[0][2].toBool());
+        // An error page or something that is not HTML: answered, no title.
+        done.clear();
+        titles.fetch(base + QStringLiteral("/missing"));
+        QVERIFY(done.wait(10000));
+        QCOMPARE(done[0][1].toString(), QString());
+        QVERIFY(done[0][2].toBool());
+        done.clear();
+        titles.fetch(base + QStringLiteral("/file.pdf"));
+        QVERIFY(done.wait(10000));
+        QCOMPARE(done[0][1].toString(), QString());
+    }
+    void unreachablePageIsNotAnswered()
+    {
+        quint16 port;
+        {
+            QTcpServer s;
+            s.listen(QHostAddress::LocalHost);
+            port = s.serverPort();
+        }
+        PageTitles titles;
+        QSignalSpy done(&titles, &PageTitles::done);
+        titles.fetch(QStringLiteral("http://127.0.0.1:%1/").arg(port));
+        QVERIFY(done.wait(10000));
+        QVERIFY(!done[0][2].toBool());
+    }
+
+    // Page titles: a pinned site takes its title, and its address still finds it
+
+    void pinnedSiteTakesPageTitle()
+    {
+        Pins pins(pinsPath());
+        const Item site = *urlItem(QStringLiteral("github.com/oliwer/owlhtuck/pulls"));
+        pins.pin(site);
+        pins.setPageTitle(site.key, QStringLiteral("Pull requests"));
+        QCOMPARE(pins.items()[0].title, QStringLiteral("Pull requests"));
+        QVERIFY(pins.items()[0].data.value(QStringLiteral("titled")).toBool());
+        QVERIFY(pins.items()[0].keywords.contains(site.title));
+        // Typed again, the address shows under the pin's title.
+        QCOMPARE(pins.shown(site).title, QStringLiteral("Pull requests"));
+        QVERIFY(pins.shown(site).keywords.contains(site.title));
+        // A name of the user's own wins, and pinning again keeps the title.
+        pins.rename(site.key, QStringLiteral("PRs"));
+        QCOMPARE(pins.shown(site).title, QStringLiteral("PRs"));
+        pins.pin(site);
+        QCOMPARE(pins.items()[0].title, QStringLiteral("Pull requests"));
+        QCOMPARE(pins.name(site.key), QStringLiteral("PRs"));
+        // Matching finds it by the address too.
+        QVERIFY(matchItem(QStringLiteral("github"), pins.shown(site)).tier > 0);
+        // No title: only marked as looked up.
+        pins.unpin(site.key);
+        pins.pin(site);
+        pins.setPageTitle(site.key, QString());
+        QCOMPARE(pins.items()[0].title, site.title);
+        QVERIFY(pins.items()[0].data.value(QStringLiteral("titled")).toBool());
+    }
     void cleanup()
     {
         QFile::remove(historyPath());

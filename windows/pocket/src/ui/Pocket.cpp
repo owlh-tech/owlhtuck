@@ -10,6 +10,7 @@
 #include "core/Matcher.h"
 #include "core/Hotkey.h"
 #include "core/Paths.h"
+#include "core/PageTitles.h"
 #include "core/Pins.h"
 #include "core/Ranker.h"
 #include "core/RatesFeed.h"
@@ -145,6 +146,7 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     , m_recentFiles(new RecentFiles(this))
     , m_rates(new RatesFeed(stateDir() + QStringLiteral("/rates.json"), this))
     , m_favicons(new Favicons(stateDir() + QStringLiteral("/favicons"), this))
+    , m_titles(new PageTitles(this))
     , m_clips(new ClipboardHistory(stateDir() + QStringLiteral("/clips"), this))
     , m_results(new ItemModel(this))
     , m_pins(new ItemModel(this))
@@ -182,9 +184,14 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     connect(m_clips, &ClipboardHistory::activated, this, [](bool ok) {
         if (!ok) qWarning() << "pocket: the clipboard entry could not be made current";
     });
-    // Pinned sites from before their icon was fetched.
+    // A pinned site's page title names its tile; one that could not be
+    // reached is asked again at the next start.
+    connect(m_titles, &PageTitles::done, this, [this](const QString &url, const QString &title, bool answered) {
+        if (answered) m_pinStore->setPageTitle(QStringLiteral("url:") + url, title);
+    });
+    // Pinned sites from before their icon was fetched, or their title looked up.
     for (const Item &it : m_pinStore->items())
-        if (it.kind == ItemKind::Url) m_favicons->fetch(it.data.value(QStringLiteral("host")).toString());
+        if (it.kind == ItemKind::Url) fetchSite(it);
     m_recentFiles->refresh();      // Apps starts itself
     m_rates->refreshIfStale();
     // The first of each is the slow one (tables, caches): pay for it now
@@ -473,7 +480,7 @@ void Pocket::refreshStats()
 void Pocket::rebuildStart()
 {
     QList<Item> pins = m_pinStore->items();
-    for (Item &it : pins) it = withFavicon(it);
+    for (Item &it : pins) it = m_pinStore->shown(withFavicon(it));
     m_pins->setItems(pins);
 
     // Recent: Windows' list and Pocket's own history, one row per file,
@@ -529,10 +536,11 @@ QList<Item> Pocket::candidates() const
 {
     QList<Item> out;
     QSet<QString> seen;
+    // A pinned item shows under the user's name for it wherever it comes from.
     auto take = [&](const Item &it) {
         if (seen.contains(it.key)) return;
         seen.insert(it.key);
-        out.append(it);
+        out.append(m_pinStore->shown(it));
     };
     for (const Item &it : m_appIndex->items()) take(it);
     for (const Item &it : m_windows) take(it);
@@ -596,7 +604,7 @@ QList<ItemModel::Row> Pocket::rankRows(const QString &query) const
     QList<Item> parsed;
     if (auto c = calcItem(query)) parsed.append(*c);
     else if (auto c = conversionItem(query, m_rates->rates(), m_settings->homeCurrency())) parsed.append(*c);
-    if (auto u = urlItem(query)) parsed.append(withFavicon(*u));
+    if (auto u = urlItem(query)) parsed.append(m_pinStore->shown(withFavicon(*u)));
     Item web;
     web.kind = ItemKind::Web;
     web.key = QStringLiteral("web:");
@@ -616,6 +624,29 @@ QList<ItemModel::Row> Pocket::rankRows(const QString &query) const
         for (const Ranked &x : list) rows.append(ItemModel::Row{ x.item, false, false, x.match.spans });
     }
     return rows;
+}
+
+// A pinned site's icon and, once, its page title.
+void Pocket::fetchSite(const Item &item)
+{
+    m_favicons->fetch(item.data.value(QStringLiteral("host")).toString());
+    const auto pins = m_pinStore->items();
+    for (const Item &p : pins)
+        if (p.key == item.key && !p.data.value(QStringLiteral("titled")).toBool()) m_titles->fetch(p.target);
+}
+
+void Pocket::renamePin(int index, const QString &name)
+{
+    if (const Item *it = itemAt(QStringLiteral("pins"), index)) m_pinStore->rename(it->key, name);
+}
+
+QString Pocket::pinOwnTitle(int index) const
+{
+    const Item *it = itemAt(QStringLiteral("pins"), index);
+    if (!it) return {};
+    for (const Item &p : m_pinStore->items())
+        if (p.key == it->key) return p.title;
+    return {};
 }
 
 Item Pocket::withFavicon(Item item) const
@@ -792,7 +823,8 @@ QVariantList Pocket::actions(const QString &list, int index) const
     QVariantList out;
     const Item *it = itemAt(list, index);
     if (!it) return out;
-    ActionContext ctx{ m_pinStore->contains(it->key), m_host && m_host->canStash(), list == u"pins" };
+    ActionContext ctx{ m_pinStore->contains(it->key), m_host && m_host->canStash(), list == u"pins",
+                       !m_pinStore->name(it->key).isEmpty() };
     for (const Action &a : actionsFor(*it, ctx))
         out.append(QVariantMap{ { QStringLiteral("id"), a.id }, { QStringLiteral("label"), a.label },
                                 { QStringLiteral("glyph"), a.glyph } });
@@ -857,7 +889,7 @@ void Pocket::run(const QString &list, int index, const QString &actionId)
 
 void Pocket::record(const Item &item)
 {
-    m_history->record(item, m_query.trimmed());
+    m_history->record(m_pinStore->plain(item), m_query.trimmed());
 }
 
 // True when Pocket should close: something was opened or copied.
@@ -943,12 +975,17 @@ bool Pocket::runItem(const Item &item, const QString &id)
         m_clips->remove(t);      // the list follows once it has gone
         return false;
     } else if (id == u"pin") {
-        m_pinStore->pin(item);
-        if (item.kind == ItemKind::Url) m_favicons->fetch(item.data.value(QStringLiteral("host")).toString());
+        m_pinStore->pin(m_pinStore->plain(item));
+        if (item.kind == ItemKind::Url) fetchSite(item);
         return false;
     } else if (id == u"unpin") {
         m_pinStore->unpin(item.key);
         return false;
+    } else if (id == u"resetName") {
+        m_pinStore->rename(item.key, QString());
+        return false;
+    } else if (id == u"rename") {
+        return false;            // the start page edits the tile's name (renamePin)
     } else if (id == u"moveLeft" || id == u"moveRight") {
         const QList<Item> pins = m_pinStore->items();
         int at = 0;

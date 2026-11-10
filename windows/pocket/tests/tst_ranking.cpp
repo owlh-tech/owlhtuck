@@ -451,6 +451,58 @@ private slots:
         QVERIFY(items[0].data.value(QStringLiteral("packaged")).toBool());
         QVERIFY(p.contains(QStringLiteral("app:C")));
     }
+    void pinsRenameKeepsOwnTitleAndPersists()
+    {
+        {
+            Pins p(pinsPath());
+            p.pin(app(QStringLiteral("Visual Studio Code")));
+            QSignalSpy spy(&p, &Pins::changed);
+            p.rename(QStringLiteral("app:Visual Studio Code"), QStringLiteral("  Code  "));
+            QCOMPARE(spy.count(), 1);
+            p.rename(QStringLiteral("app:Visual Studio Code"), QStringLiteral("Code"));   // the same: nothing
+            QCOMPARE(spy.count(), 1);
+            QCOMPARE(p.name(QStringLiteral("app:Visual Studio Code")), QStringLiteral("Code"));
+            QCOMPARE(p.items()[0].title, QStringLiteral("Visual Studio Code"));
+        }
+        Pins p(pinsPath());
+        QCOMPARE(p.name(QStringLiteral("app:Visual Studio Code")), QStringLiteral("Code"));
+        const Item shown = p.shown(app(QStringLiteral("Visual Studio Code")));
+        QCOMPARE(shown.title, QStringLiteral("Code"));
+        QVERIFY(shown.keywords.contains(QStringLiteral("Visual Studio Code")));
+        QCOMPARE(p.plain(shown).title, QStringLiteral("Visual Studio Code"));
+        // Not pinned: as it came.
+        QCOMPARE(p.shown(app(QStringLiteral("B"))).title, QStringLiteral("B"));
+    }
+    void pinsRenameBackToOwnName()
+    {
+        Pins p(pinsPath());
+        p.pin(app(QStringLiteral("A")));
+        p.rename(QStringLiteral("app:A"), QStringLiteral("Mine"));
+        p.rename(QStringLiteral("app:A"), QString());
+        QVERIFY(p.name(QStringLiteral("app:A")).isEmpty());
+        p.rename(QStringLiteral("app:A"), QStringLiteral("Mine"));
+        p.rename(QStringLiteral("app:A"), QStringLiteral("A"));   // its own title: no name
+        QVERIFY(p.name(QStringLiteral("app:A")).isEmpty());
+        p.rename(QStringLiteral("app:Nope"), QStringLiteral("x"));   // not pinned: nothing
+        QVERIFY(p.name(QStringLiteral("app:Nope")).isEmpty());
+    }
+    void pinsNameSurvivesRepinButNotUnpin()
+    {
+        Pins p(pinsPath());
+        p.pin(app(QStringLiteral("A")));
+        p.rename(QStringLiteral("app:A"), QStringLiteral("Mine"));
+        // Pinning again (from a row that shows the name) refreshes the item
+        // but keeps both the name and the item's own title.
+        Item again = p.shown(app(QStringLiteral("A")));
+        again.subtitle = QStringLiteral("updated");
+        p.pin(again);
+        QCOMPARE(p.name(QStringLiteral("app:A")), QStringLiteral("Mine"));
+        QCOMPARE(p.items()[0].title, QStringLiteral("A"));
+        QCOMPARE(p.items()[0].subtitle, QStringLiteral("updated"));
+        p.unpin(QStringLiteral("app:A"));
+        p.pin(app(QStringLiteral("A")));
+        QVERIFY(p.name(QStringLiteral("app:A")).isEmpty());
+    }
     void pinsNoDuplicates()
     {
         Pins p(pinsPath());

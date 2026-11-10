@@ -9,11 +9,15 @@ Action a(const char *id, const char *label, const char *glyph)
     return { QString::fromLatin1(id), QString::fromLatin1(label), QString::fromLatin1(glyph) };
 }
 
-// Pin or Unpin, and on the start page the two moves that order the tiles.
+// Pin or Unpin, and on the start page Rename (Reset name once renamed) and
+// the two moves that order the tiles.
 void pinning(QList<Action> &list, const ActionContext &ctx)
 {
     list << (ctx.pinned ? a("unpin", "Unpin", "E77A") : a("pin", "Pin", "E718"));
-    if (ctx.pinned && ctx.onStartPage) list << a("moveLeft", "Move left", "E72B") << a("moveRight", "Move right", "E72A");
+    if (!ctx.pinned || !ctx.onStartPage) return;
+    list << a("rename", "Rename", "E8AC");
+    if (ctx.renamed) list << a("resetName", "Reset name", "E7A7");
+    list << a("moveLeft", "Move left", "E72B") << a("moveRight", "Move right", "E72A");
 }
 
 } // namespace
