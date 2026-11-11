@@ -210,52 +210,85 @@ enum AX {
         return false
     }
 
+    /// Så länge en app får på sig att svara. Apples standard är 6 s, och allt körs på huvudtråden.
+    private static let normalTimeout: Float = 1.0
+    /// Frågor om vad som ligger under pekaren, ställda vid varje tryck: en app som hänger får inte hålla upp musen.
+    private static let pointerTimeout: Float = 0.05
+
+    /// Tidsgräns satt på det systemomfattande elementet gäller alla AX-anrop i hela appen.
+    static func useNormalTimeout() { AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), normalTimeout) }
+
+    /// Kör `body` med den korta tidsgränsen och återställer sedan den vanliga. Utan återställningen
+    /// får varje senare anrop i appen 50 ms, och tröga appars fönster verkar försvinna.
+    private static func pointerQuery<T>(_ body: (AXUIElement) -> T) -> T {
+        let sys = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(sys, pointerTimeout)
+        defer { useNormalTimeout() }
+        return body(sys)
+    }
+
     /// Fönstret under punkten, vilket element man än träffar i det. Frågan får högst 50 ms.
     static func windowAt(_ p: CGPoint) -> AXWindow? {
-        let sys = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(sys, 0.05)
-        var el: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success, let el else { return nil }
-        AXUIElementSetMessagingTimeout(el, 0.05)
-        var pid: pid_t = 0
-        AXUIElementGetPid(el, &pid)
-        var roleV: CFTypeRef?
-        AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleV)
-        if roleV as? String == kAXWindowRole { return AXWindow(el, pid: pid) }
-        var win: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
-        return AXWindow(win as! AXUIElement, pid: pid)
+        pointerQuery { sys in
+            var el: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success, let el else { return nil }
+            var pid: pid_t = 0
+            AXUIElementGetPid(el, &pid)
+            var roleV: CFTypeRef?
+            AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleV)
+            if roleV as? String == kAXWindowRole { return AXWindow(el, pid: pid) }
+            var win: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
+            return AXWindow(win as! AXUIElement, pid: pid)
+        }
     }
 
     /// Fönstret vars titelrad (eller tomma flik-/verktygsrad) ligger under punkten, annars nil.
     /// Räknas: översta 52 px av fönstret utom de 6 px närmast kanten (där ändrar man storlek), och elementet där är inget man dubbelklickar i för
-    /// att göra något annat (text, knapp, flik). Varje fråga får högst 50 ms.
+    /// att göra något annat (knapp, flik, text i en webbsida). Varje fråga får högst 50 ms.
     static func titleBarWindow(at p: CGPoint) -> AXWindow? {
-        let sys = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(sys, 0.05)
-        var el: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success, let el else { return nil }
-        AXUIElementSetMessagingTimeout(el, 0.05)
-        var pid: pid_t = 0
-        AXUIElementGetPid(el, &pid)
-        var roleV: CFTypeRef?
-        AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleV)
-        let role = roleV as? String ?? ""
-        let chrome: Set<String> = [kAXWindowRole, kAXToolbarRole, kAXGroupRole, kAXTabGroupRole, kAXStaticTextRole,
-                                   kAXImageRole, kAXUnknownRole, "AXTitlebar"]
-        guard chrome.contains(role) else { return nil }
-        let w: AXWindow
-        if role == kAXWindowRole { w = AXWindow(el, pid: pid) }
-        else {
-            var win: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
-            w = AXWindow(win as! AXUIElement, pid: pid)
+        pointerQuery { sys in
+            var el: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success, let el else { return nil }
+            var pid: pid_t = 0
+            AXUIElementGetPid(el, &pid)
+            var roleV: CFTypeRef?
+            AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleV)
+            let role = roleV as? String ?? ""
+            let chrome: Set<String> = [kAXWindowRole, kAXToolbarRole, kAXGroupRole, kAXTabGroupRole, kAXStaticTextRole,
+                                       kAXImageRole, kAXUnknownRole, "AXTitlebar"]
+            guard chrome.contains(role) else { return nil }
+            let w: AXWindow
+            if role == kAXWindowRole { w = AXWindow(el, pid: pid) }
+            else {
+                var win: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
+                w = AXWindow(win as! AXUIElement, pid: pid)
+            }
+            guard let f = w.frame, p.y >= f.y, p.y - f.y < 52 else { return nil }
+            // Kanten och hörnen är till för att ändra storlek, inte för att flytta.
+            let grip = 6.0
+            guard p.y - f.y >= grip, p.x - f.x >= grip, f.maxX - p.x >= grip else { return nil }
+            // Titeltexten och ikonen i en vanlig titelrad räknas, men inte innehåll i en webbsida
+            // (Slack, VS Code, webbläsare): där markerar man ord med dubbelklick.
+            if role == kAXStaticTextRole || role == kAXImageRole, isInWebContent(el) { return nil }
+            return w
         }
-        guard let f = w.frame, p.y >= f.y, p.y - f.y < 52 else { return nil }
-        // Kanten och hörnen är till för att ändra storlek, inte för att flytta.
-        let grip = 6.0
-        guard p.y - f.y >= grip, p.x - f.x >= grip, f.maxX - p.x >= grip else { return nil }
-        return w
+    }
+
+    /// Ligger elementet i en webbsida? Kan det inte avgöras räknas det som ja: då går klicket till appen.
+    private static func isInWebContent(_ el: AXUIElement) -> Bool {
+        var cur = el
+        for _ in 0..<40 {
+            var parent: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(cur, kAXParentAttribute as CFString, &parent) == .success, let parent else { return true }
+            cur = parent as! AXUIElement
+            var role: CFTypeRef?
+            AXUIElementCopyAttributeValue(cur, kAXRoleAttribute as CFString, &role)
+            if role as? String == "AXWebArea" { return true }
+            if role as? String == kAXWindowRole { return false }
+        }
+        return true
     }
 
     /// Bundle-id för appikonen i Docken under punkten (Quartz-koordinater), annars nil.
@@ -263,19 +296,19 @@ enum AX {
         guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
         let dockPid = dock.processIdentifier
         // Frågan går till appen under punkten; en app som hänger får inte hålla upp oss.
-        let sys = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(sys, 0.05)
-        var el: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success,
-              let el else { return nil }
-        var pid: pid_t = 0
-        AXUIElementGetPid(el, &pid)
-        guard pid == dockPid else { return nil }
-        var sub: CFTypeRef?, url: CFTypeRef?
-        AXUIElementCopyAttributeValue(el, kAXSubroleAttribute as CFString, &sub)
-        guard (sub as? String) == "AXApplicationDockItem" else { return nil }
-        AXUIElementCopyAttributeValue(el, kAXURLAttribute as CFString, &url)
-        return (url as? URL).flatMap { Bundle(url: $0)?.bundleIdentifier }
+        return pointerQuery { sys in
+            var el: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &el) == .success,
+                  let el else { return nil }
+            var pid: pid_t = 0
+            AXUIElementGetPid(el, &pid)
+            guard pid == dockPid else { return nil }
+            var sub: CFTypeRef?, url: CFTypeRef?
+            AXUIElementCopyAttributeValue(el, kAXSubroleAttribute as CFString, &sub)
+            guard (sub as? String) == "AXApplicationDockItem" else { return nil }
+            AXUIElementCopyAttributeValue(el, kAXURLAttribute as CFString, &url)
+            return (url as? URL).flatMap { Bundle(url: $0)?.bundleIdentifier }
+        }
     }
 
     /// Miniatyren under punkten i Mission Control: titel och ram. Docken visar varje fönster som en
@@ -493,11 +526,15 @@ final class WindowWatcher {
     private let notifications: [String]
     var onChange: () -> Void = {}
     var onTitle: () -> Void = {}
+    /// Om satt: anropas med fönstret notisen gällde, i stället för `onChange`.
+    var onWindow: ((AXWindow) -> Void)?
 
     /// Stashade fönster: stängs, minimeras, byter titel.
     static let stashes = [kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification, kAXTitleChangedNotification]
     /// Fönster som minimerats som stash: tas upp igen, eller stängs i Docken.
     static let minimized = [kAXUIElementDestroyedNotification, kAXWindowDeminiaturizedNotification]
+    /// Huvudfönster: flyttas, ändrar storlek, stängs.
+    static let mains = [kAXUIElementDestroyedNotification, kAXMovedNotification, kAXResizedNotification]
 
     init(_ notifications: [String]) { self.notifications = notifications }
 
@@ -505,9 +542,14 @@ final class WindowWatcher {
         guard !watched.contains(w) else { return }
         if observers[w.pid] == nil {
             var obs: AXObserver?
-            guard AXObserverCreate(w.pid, { _, _, note, refcon in
+            guard AXObserverCreate(w.pid, { _, el, note, refcon in
                 let me = Unmanaged<WindowWatcher>.fromOpaque(refcon!).takeUnretainedValue()
-                if (note as String) == kAXTitleChangedNotification { me.onTitle() } else { me.onChange() }
+                if (note as String) == kAXTitleChangedNotification { me.onTitle(); return }
+                if let f = me.onWindow {
+                    var pid: pid_t = 0
+                    AXUIElementGetPid(el, &pid)
+                    f(AXWindow(el, pid: pid))
+                } else { me.onChange() }
             }, &obs) == .success, let obs else { return }
             CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
             observers[w.pid] = obs

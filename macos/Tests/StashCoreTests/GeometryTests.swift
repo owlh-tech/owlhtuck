@@ -168,6 +168,14 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(fitted(Rect(x: 100, y: 40, w: 2000, h: 1300), in: stage), Rect(x: 100, y: 40, w: 2000, h: 1300))
     }
 
+    func testSpillIntoGutter() {
+        XCTAssertFalse(spillsIntoGutter(stage, stage: stage))
+        XCTAssertFalse(spillsIntoGutter(Rect(x: 300, y: 0, w: 800, h: 600), stage: stage))
+        XCTAssertFalse(spillsIntoGutter(Rect(x: 95, y: 40, w: 1810, h: 1200), stage: stage))     // avrundning
+        XCTAssertTrue(spillsIntoGutter(Rect(x: 0, y: 40, w: 1000, h: 1200), stage: stage))       // vänster halva av skärmen
+        XCTAssertTrue(spillsIntoGutter(Rect(x: 100, y: 40, w: 1900, h: 1200), stage: stage))
+    }
+
     func testUncoveredRun() {
         let (len, y) = uncoveredRun(y: 0, h: 500, covering: [(y: 150, h: 500)])
         XCTAssertEqual(len, 150); XCTAssertEqual(y, 0)

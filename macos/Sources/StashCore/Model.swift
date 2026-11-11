@@ -26,6 +26,19 @@ public struct Record: Codable, Equatable {
         let a = w * h, b = o.w * o.h
         return a != b ? a < b : depth > o.depth
     }
+
+    /// Rutan som den ska tas in efter en omstart. Finns inte dess skärm längre flyttar den till
+    /// `fallback`, inom den skärmen. Nil om inte heller den finns: då går det inte att ta in den än.
+    public func placed(in zones: [String: Zones], fallback: String) -> Record? {
+        if zones[screen] != nil { return self }
+        guard let z = zones[fallback] else { return nil }
+        var r = self
+        r.screen = fallback
+        r.w = min(w, z.screen.w); r.h = min(h, z.screen.h)
+        r.side = z.pick(side) ?? side
+        r.y = min(max(y, z.screen.y - r.h / 2), z.screen.maxY - r.h / 2)
+        return r
+    }
 }
 
 /// Hela modellen. Ren: tar händelser och skärmzoner, ger mål-ramar. Inget AppKit.
