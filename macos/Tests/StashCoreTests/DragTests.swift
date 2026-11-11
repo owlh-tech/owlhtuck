@@ -32,6 +32,32 @@ final class DragTests: XCTestCase {
         XCTAssertEqual(m.record(1)?.side, .left)
     }
 
+    private func saved(on screen: String, side: Side = .right, y: Double = 900, w: Double = 1500, h: Double = 1000) -> Record {
+        Record(id: 1, screen: screen, side: side, y: y, w: w, h: h, depth: 1, app: "A", bundleID: nil, title: "",
+               pre: Rect(x: 5000, y: 0, w: 800, h: 600))
+    }
+
+    func testSavedStashOnGoneScreenMovesToARemainingOne() {
+        let s = Settings()
+        let z = Zones(screenID: "kvar", screen: Rect(x: 0, y: 0, w: 1200, h: 800), settings: s, seamRight: true)
+        let r = saved(on: "borta").placed(in: ["kvar": z], fallback: "kvar")
+        XCTAssertEqual(r?.screen, "kvar")
+        XCTAssertEqual(r?.side, .left)                 // höger sida finns inte där
+        XCTAssertEqual([r?.w, r?.h], [1200, 800])      // ryms på skärmen
+        XCTAssertEqual(r?.y, 400)                      // hänger över kanten högst till hälften
+        XCTAssertEqual(r?.pre, Rect(x: 5000, y: 0, w: 800, h: 600))
+    }
+
+    func testSavedStashOnLiveScreenIsUntouched() {
+        let z = Zones(screenID: "s1", screen: Rect(x: 0, y: 0, w: 1200, h: 800), settings: Settings())
+        let r = saved(on: "s1")
+        XCTAssertEqual(r.placed(in: ["s1": z], fallback: "s1"), r)
+    }
+
+    func testSavedStashWaitsWithoutAnyScreen() {
+        XCTAssertNil(saved(on: "borta").placed(in: [:], fallback: ""))
+    }
+
     func testTitleFollowsTheWindow() {
         var m = Model()
         let s = Settings()

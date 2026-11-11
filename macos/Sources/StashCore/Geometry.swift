@@ -186,6 +186,12 @@ public func recess(id: Int, max: Double) -> Double {
     return floor(Double(x % 1001) / 1000 * max)
 }
 
+/// Går ramen ut över scenens sidor, in i en ränna? Där ligger stasharnas remsor, och ett fönster
+/// med fokus täcker dem. Några px tillåts (appar avrundar storlekar till hela tecken eller rader).
+public func spillsIntoGutter(_ f: Rect, stage: Rect, slop: Double = 8) -> Bool {
+    f.x < stage.x - slop || f.maxX > stage.maxX + slop
+}
+
 public func place(side: Side, y: Double, w: Double, h: Double, out: Bool, visible: Double? = nil, zones z: Zones) -> Rect {
     let sf = z.screen
     if out {

@@ -35,8 +35,10 @@ final class MouseTap {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             pendingDrag = nil
+            swallowUp = false       // släppet kan ha gått förbi; annars äts nästa klicks släpp
             DispatchQueue.main.async { [onCancel] in onCancel() }
         case .leftMouseDown:
+            swallowUp = false       // ett nytt tryck: det förra släppet kommer inte
             let mods = event.flags.intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
             if mods == [.maskCommand, .maskAlternate], onSwapClick() { swallowUp = true; return nil }
             // vanligt klick: titta efter Dock-ikon efteråt, så tappen aldrig håller upp klicket
