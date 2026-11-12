@@ -333,6 +333,18 @@ Item {
                     }
                 }
             }
+            SettingsCard {
+                width: parent.width
+                glyph: ""
+                title: "Line around the stage"
+                description: "Stashes tuck behind it, drawn or not"
+                FluentToggle {
+                    objectName: "hairlineToggle"
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.val("hairline")
+                    onToggled: (on) => page.put("hairline", on)
+                }
+            }
 
             // ── Stashes ────────────────────────────────────────────
             SettingsHeader { width: parent.width; text: "Stashes" }

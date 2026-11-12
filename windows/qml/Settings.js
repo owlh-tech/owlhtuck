@@ -20,6 +20,7 @@ var SPEC = {
     defaultHeight:   [0.20, 0.90],     // ... and height
     minHeight:       [80, 240],        // logical px
     jitter:          [0, 1],           // how far each stash steps out past the tuck line, of 18 % of the gutter
+    hairline:        "bool",           // the line around the stage is drawn
     clickHold:       "bool",
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
@@ -36,7 +37,7 @@ var SPEC = {
 
 var DEFAULTS = {
     sides: "both", ratio: 0.16, innerEdges: "off", gutterMax: 420, stageMargin: 100,
-    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0,
+    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true,
     clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
     startLogo: "accent", pocketScreen: "cursor"
@@ -44,8 +45,8 @@ var DEFAULTS = {
 
 // What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour
 // sections, as the Mac's reset covers the same group. Not the mode, the
-// rail's settings, the exclude list, the monitors tuck runs on (and how
-// their inner edges behave) or remembered sizes.
+// hairline, the rail's settings, the exclude list, the monitors tuck runs
+// on (and how their inner edges behave) or remembered sizes.
 var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight", "jitter",
              "clickHold", "stashAppWindows", "shake", "motionMs"]
 

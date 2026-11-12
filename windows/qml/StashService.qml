@@ -70,6 +70,9 @@ QtObject {
     // The taskbar is hidden outright while the mode is on (a top bar such as
     // PowerToys' carries what it held). Off: Windows' own setting stands.
     property bool   hideTaskbar: false
+    // The hairline around the stage (Backdrop.qml) is drawn. Off: the stage
+    // has no outline, though stashes still tuck behind where it would be.
+    property bool   hairline:    true
     // The rail across the stage (Rail.qml), while the mode is on, at its top
     // or its bottom.
     property bool   rail:        true

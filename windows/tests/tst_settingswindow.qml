@@ -52,7 +52,7 @@ TestCase {
     function test_rows_in_order() {
         compare(_cards().map(function(c) { return c.title }),
                 ["Stash mode", "Sides", "Left gutter", "Right gutter",
-                 "Width", "Large screen", "At most (large screen)", "Small screen",
+                 "Width", "Large screen", "At most (large screen)", "Small screen", "Line around the stage",
                  "Default size", "Width", "Height", "Minimum height", "Stagger", "Remembered sizes",
                  "Start at sign-in", "Keep a stash out after a click",
                  "Win+Alt+H / L takes all the app's windows", "Shake a window to stash the others",
@@ -61,7 +61,7 @@ TestCase {
                  "Apps left alone", "Steam", "Xbox Game Bar", "^game.*"])
         var head = _cards()[0]
         compare(head.description, "3 windows stashed")
-        compare(_cards()[13].description, "7 apps")
+        compare(_cards()[14].description, "7 apps")
         verify(_button("Reset to defaults"))
     }
 
@@ -360,7 +360,7 @@ TestCase {
         compare(_called("resetDefaults").length, 0)
         mouseClick(forget)
         verify(!forget.enabled)
-        compare(_cards()[13].description, "0 apps")
+        compare(_cards()[14].description, "0 apps")
         mouseClick(findChild(page, "enabledToggle"))
         compare(_called("setEnabled"), [["setEnabled", false, undefined]])
         verify(!restore.enabled)

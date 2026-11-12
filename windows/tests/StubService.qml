@@ -20,6 +20,7 @@ QtObject {
     property bool shake: true
     property int motionMs: 500
     property bool hideTaskbar: false
+    property bool hairline: true
     property bool rail: true
     property string railPosition: "top"
     property string startButton: "pocket"

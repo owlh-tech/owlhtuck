@@ -12,6 +12,7 @@ import QtQuick.Window
 //   · the spines: a stash in its pile shows only a strip, and its spine is
 //     the app's name and title running down beside that strip, between the
 //     window and the hairline (tuck's bar/StashSpines.qml)
+// The hairline is left out with the setting `hairline` off.
 // A monitor tuck is switched off on has no zone, and its backdrop hides.
 // Everything is drawn at this monitor's own scale (zone.scale).
 Window {
@@ -50,7 +51,7 @@ Window {
     readonly property int stageBottom: hair ? hair.y + hair.h - oy : 0
 
     Rectangle {
-        visible: win.zone !== null
+        visible: win.zone !== null && win.service.hairline
         x: win.zone ? win.zone.fl - win.ox : 0
         width: win.zone ? win.zone.fr - win.zone.fl : 0
         y: win.stageTop

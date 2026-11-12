@@ -246,6 +246,7 @@ Item {
 
                 // The hairline, and a window filling the stage inside it.
                 Rectangle {
+                    visible: pv.values.hairline !== false
                     readonly property var r: pv.layout.hair
                     x: r.x * screenBox.k; y: r.y * screenBox.k
                     width: r.w * screenBox.k; height: r.h * screenBox.k
