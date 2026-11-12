@@ -33,8 +33,11 @@ Item {
     Accessible.role: Accessible.ComboBox
     Accessible.name: label.text
 
+    // Measured again when the font changes too (the scale: the settings
+    // window takes its monitor's DPI after it is made). advanceWidth() is a
+    // call, so reading `font` here is what ties the binding to it.
     readonly property real widest: {
-        var m = 0
+        var m = 0, f = metrics.font
         for (var i = 0; i < model.length; i++) m = Math.max(m, metrics.advanceWidth(model[i].text))
         return Math.ceil(m)
     }
@@ -70,6 +73,9 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -c.px(1) / 2
         x: c.px(12)
+        // Never over the chevron: elided if the box is ever narrower.
+        width: Math.max(0, c.width - c.px(12) - c.px(38))
+        elide: Text.ElideRight
         text: c.currentIndex >= 0 ? c.model[c.currentIndex].text : ""
         font.family: Theme.fontSans
         font.pixelSize: c.px(14)

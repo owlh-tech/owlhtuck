@@ -93,8 +93,10 @@ Item {
     }
 
     // The widest row, for the flyout's width.
+    // Measured again when the font changes (the scale), not only the items:
+    // reading `font` is what ties the binding to it.
     readonly property real contentW: {
-        var m = 0
+        var m = 0, f = metrics.font
         for (var i = 0; i < items.length; i++) {
             var iconW = items[i].icon || items[i].glyph ? px(16) + px(12) : 0
             m = Math.max(m, metrics.advanceWidth(items[i].text) + iconW + px(24))
@@ -238,6 +240,11 @@ Item {
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
+                                    // Elided if the flyout is held narrower
+                                    // than its widest row (a small window).
+                                    width: Math.max(0, Math.min(implicitWidth, row.width - menu.px(24)
+                                        - (row.modelData.icon || row.modelData.glyph ? menu.px(28) : 0)))
+                                    elide: Text.ElideRight
                                     text: row.modelData.text
                                     font.family: Theme.fontSans
                                     font.pixelSize: menu.px(14)

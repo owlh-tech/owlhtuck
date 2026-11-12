@@ -104,8 +104,10 @@ Window {
 
     // The widest title, so the list is as wide as it needs and no wider.
     FontMetrics { id: metrics; font.family: Theme.fontSans; font.pixelSize: list.px(14) }
+    // Measured again when the font changes (another monitor's scale):
+    // reading `font` is what ties the binding to it.
     readonly property real widest: {
-        var w = 0
+        var w = 0, f = metrics.font
         for (var i = 0; i < rows.length; i++) w = Math.max(w, metrics.advanceWidth(rows[i].title))
         return w
     }
