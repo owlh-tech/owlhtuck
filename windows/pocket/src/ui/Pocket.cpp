@@ -380,7 +380,7 @@ void Pocket::showOn(HMONITOR monitor)
         if (!m_passive) Desktop::takeFocus(HWND(m_window->winId()));
         return;
     }
-    m_monitor = monitor;
+    m_monitor = m_host ? m_host->monitorFor(monitor) : monitor;
     place();
     pocket::Surface::refreshAll();
     refreshWindows();

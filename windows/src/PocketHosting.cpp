@@ -58,6 +58,19 @@ void PocketHosting::drop()
     qInfo() << "pocket: no longer hosted";
 }
 
+// The Start button and the hotkey both come here; only "cursor" listens to
+// what was asked (a click on a rail is on that rail's monitor anyway).
+HMONITOR PocketHosting::monitorFor(HMONITOR asked)
+{
+    if (m_screen == u"primary") return nullptr;
+    if (m_screen == u"cursor" || m_screen.isEmpty()) {
+        if (asked) return asked;
+        POINT p{};
+        return GetCursorPos(&p) ? MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST) : nullptr;
+    }
+    return m_ev.monitorByKey ? m_ev.monitorByKey(m_screen) : nullptr;
+}
+
 void PocketHosting::showWindow(HWND h)
 {
     if (m_ev.show) m_ev.show(h);

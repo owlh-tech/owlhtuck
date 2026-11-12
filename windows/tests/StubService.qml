@@ -24,6 +24,7 @@ QtObject {
     property string railPosition: "top"
     property string startButton: "pocket"
     property string startLogo: "accent"
+    property string pocketScreen: "cursor"
     property string innerEdges: "off"
     property var disabledMonitors: []
     property var exclude: ["steam\\.exe", "xboxgamebar\\.exe", "^game.*"]

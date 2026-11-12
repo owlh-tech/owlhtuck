@@ -184,6 +184,29 @@ TestCase {
         compare(page.val("startButton"), "palette")
     }
 
+    // Only with Pocket on the Start button and more than one monitor: the
+    // pointer's, the primary, then each monitor by its key.
+    function test_pocket_screen_combo() {
+        var c = findChild(page, "pocketScreenCombo")
+        verify(!c.visible)
+        page.monitors = twoMonitors
+        waitForRendering(page)
+        verify(c.visible)
+        compare(c.model.length, 4)
+        compare(c.currentIndex, 0)
+        c.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        compare(page.val("pocketScreen"), "primary")
+        keyClick(Qt.Key_Down)
+        compare(page.val("pocketScreen"), twoMonitors[0].key || twoMonitors[0].id)
+        // A chosen monitor that's unplugged still shows as chosen.
+        page.monitors = [twoMonitors[1]]
+        compare(c.model.length, 4)
+        compare(c.currentIndex, 3)
+        page.put("startButton", "start")
+        verify(!c.visible)
+    }
+
     function test_rail_position_combo() {
         var c = findChild(page, "railCombo")
         compare(c.currentIndex, 0)

@@ -32,6 +32,9 @@ public:
     struct Events {
         std::function<void(HWND)> show;
         std::function<void(HWND, bool left)> stash;
+        // A monitor by its stable key (Windows::monitors' `key`); null when
+        // none connected has it.
+        std::function<HMONITOR(const QString &key)> monitorByKey;
     };
 
     explicit PocketHosting(Events ev);
@@ -41,14 +44,20 @@ public:
     // switch, which Pocket follows as well as Windows' own, and whether stash
     // mode is on (Pocket offers Stash left / right only then).
     void setWanted(bool on, bool motion, bool stashing);
+    // Where ours opens (`pocketScreen`): "cursor" (the monitor under the
+    // pointer; the Start button's own monitor when it was clicked),
+    // "primary", or a monitor's stable key (the primary while that one is
+    // not connected).
+    void setScreen(const QString &screen) { m_screen = screen; }
     // The Start button. Holds the user's click, so whichever Pocket opens
-    // may take the focus. Ours opens on `monitor` (that rail's), or on the
-    // primary without one; a standalone opens where it always does.
+    // may take the focus. Ours opens on `monitor` (that rail's) or where
+    // `screen` says (monitorFor); a standalone opens where it always does.
     void toggle(HMONITOR monitor = nullptr);
 
     void showWindow(HWND h) override;
     void stashWindow(HWND h, bool left) override;
     bool canStash() const override { return m_stashing; }
+    HMONITOR monitorFor(HMONITOR asked) override;
 
 private:
     bool ensure();
@@ -58,6 +67,7 @@ private:
     bool m_wanted = false;
     bool m_motion = true;
     bool m_stashing = false;
+    QString m_screen = QStringLiteral("cursor");
     // Declared in this order so the Pocket goes before its engine.
     std::unique_ptr<QQmlEngine> m_engine;
     std::unique_ptr<Pocket> m_pocket;

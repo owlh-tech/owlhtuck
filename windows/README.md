@@ -178,8 +178,12 @@ acrylic with them on. `rail: false` in the settings turns it off;
 ### Pocket
 
 With `startButton: "pocket"` (the default), tuck-win runs [Pocket](pocket) in its own
-process and the rail's Start button opens and closes it, on that rail's
-monitor (its hotkey opens it on the primary). Pocket keeps its
+process and the rail's Start button opens and closes it. Where it opens
+is `pocketScreen`, for the button and Pocket's hotkey alike: the monitor
+under the pointer (`cursor`, the default; a click on a rail is that rail's
+monitor), the `primary`, or one monitor by its key (the primary while that
+one isn't connected). The settings window offers it under the Start button
+with more than one monitor. A standalone `pocket.exe` ignores it. Pocket keeps its
 own settings (`%APPDATA%\pocket\settings.json`, its hotkey among them) and
 moves instantly when tuck-win's `motionMs` is 0. It is made only while the setting is
 `"pocket"`, so its hotkey is taken only then, and it goes again (hotkey and
@@ -211,7 +215,8 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
   (pocket | palette | start; pocket by default), `startLogo` (accent |
   colorful: the Start button's squares in the accent colour or Windows' four
-  colours), `innerEdges` (off |
+  colours), `pocketScreen` (cursor | primary | a monitor's key: where
+  Pocket opens), `innerEdges` (off |
   contained), `disabledMonitors` (monitor device paths tuck is off on),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizeShares` (remembered

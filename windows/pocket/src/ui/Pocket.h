@@ -38,6 +38,11 @@ struct PocketHost
     // Whether stashing can happen right now (wintuck's stash mode is on);
     // Pocket offers Stash left / right only then.
     virtual bool canStash() const { return true; }
+    // Which monitor an opening Pocket goes to. `asked` is what the opener
+    // named (a host's Start button: that rail's monitor; the hotkey or a
+    // command: null, the primary). A host with a setting of its own for
+    // this answers differently; null is the primary.
+    virtual HMONITOR monitorFor(HMONITOR asked) { return asked; }
 };
 
 // Pocket itself: the window, its hotkey, its settings, every source, the
@@ -92,10 +97,12 @@ public:
     explicit Pocket(QQmlEngine *engine, PocketHost *host = nullptr);
     ~Pocket() override;
 
-    // Opens on the primary (the hotkey, a command); closes if open.
+    // Opens on the primary (the hotkey, a command), or where the host's
+    // monitorFor says; closes if open.
     Q_INVOKABLE void toggle();
     // Opens on that monitor (a host's Start button on that monitor's rail;
-    // null or gone: the primary); closes if open.
+    // null or gone: the primary), or where the host's monitorFor says;
+    // closes if open.
     void toggleOn(HMONITOR monitor);
     Q_INVOKABLE void show();
     Q_INVOKABLE void hide();

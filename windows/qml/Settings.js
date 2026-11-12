@@ -28,7 +28,10 @@ var SPEC = {
     rail:            "bool",
     railPosition:    ["top", "bottom"],
     startButton:     ["palette", "start", "pocket"],
-    startLogo:       ["accent", "colorful"]   // the Start button's four squares
+    startLogo:       ["accent", "colorful"],  // the Start button's four squares
+    // Where Pocket opens: "cursor" (the pointer's monitor), "primary", or
+    // one monitor by its stable key (the primary while it isn't connected).
+    pocketScreen:    "screen"
 }
 
 var DEFAULTS = {
@@ -36,7 +39,7 @@ var DEFAULTS = {
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0,
     clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
-    startLogo: "accent"
+    startLogo: "accent", pocketScreen: "cursor"
 }
 
 // What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour
@@ -62,6 +65,7 @@ function valid(key, v) {
     var spec = SPEC.hasOwnProperty(key) ? SPEC[key] : undefined
     if (spec === undefined || v === undefined || v === null) return undefined
     if (spec === "bool") return _bool(v)
+    if (spec === "screen") return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined
     if (typeof spec[0] === "string") return spec.indexOf(v) >= 0 ? v : undefined
     if (typeof v === "string" && v.trim() === "") return undefined
     v = Number(v)

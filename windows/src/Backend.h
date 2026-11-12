@@ -119,6 +119,9 @@ public:
     // Pocket is hosted while `startButton` is "pocket" (PocketHosting.h);
     // `motion` is passed on to it.
     Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) { m_pocket.setWanted(on, motion, stashing); }
+    // Where Pocket opens: "cursor", "primary" or a monitor's key
+    // (PocketHosting::setScreen).
+    Q_INVOKABLE void setPocketScreen(const QString &screen) { m_pocket.setScreen(screen); }
     // A page of the Settings app ("" for its home, "sound", "bluetooth", ...).
     Q_INVOKABLE void openSettings(const QString &page);
     // The settings window (SettingsWindow.qml), before its first show: Mica
@@ -200,6 +203,13 @@ private:
         [this](HWND h) { emit stageWindow(Windows::hex(h)); },
         [this](HWND h, bool left) {
             emit command(left ? QStringLiteral("left") : QStringLiteral("right"), { Windows::hex(h) });
+        },
+        [this](const QString &key) -> HMONITOR {
+            for (const QVariant &v : m_win.monitors()) {
+                const QVariantMap m = v.toMap();
+                if (m.value("key").toString() == key) return Windows::monitorById(m.value("id").toString());
+            }
+            return nullptr;
         },
     } };
 };

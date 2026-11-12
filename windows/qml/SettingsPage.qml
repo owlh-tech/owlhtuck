@@ -68,6 +68,21 @@ Item {
     // for the per-monitor switch. A test sets them.
     property var monitors: backend ? backend.monitors : []
     readonly property bool multiMonitor: monitors.length > 1
+    // Where Pocket opens: the pointer's monitor, the primary, or each
+    // connected one by name (its stable key). A chosen monitor that isn't
+    // connected stays listed, so the choice still shows.
+    readonly property var pocketScreens: {
+        var out = [{ text: "Follow the pointer", value: "cursor" },
+                   { text: "Primary monitor", value: "primary" }]
+        var cur = val("pocketScreen"), seen = cur === "cursor" || cur === "primary"
+        for (var i = 0; i < monitors.length; i++) {
+            var m = monitors[i], key = m.key || m.id
+            if (key === cur) seen = true
+            out.push({ text: m.label || m.id, value: key })
+        }
+        if (!seen) out.push({ text: "A monitor not connected now", value: cur })
+        return out
+    }
     function _key(m) { return m.key || m.id }
     // Where tuck is on: every connected monitor not in disabledMonitors, or
     // the primary if that leaves none (the enabled ones were unplugged), as
@@ -510,6 +525,20 @@ Item {
                             { text: "Pocket", value: "pocket" }]
                     currentValue: page.val("startButton")
                     onActivated: (v) => page.put("startButton", v)
+                }
+            }
+            SettingsCard {
+                width: parent.width
+                visible: page.multiMonitor && page.val("startButton") === "pocket"
+                glyph: ""
+                title: "Pocket opens on"
+                description: "For the Start button and Pocket's hotkey alike"
+                FluentComboBox {
+                    objectName: "pocketScreenCombo"
+                    anchors.verticalCenter: parent.verticalCenter
+                    model: page.pocketScreens
+                    currentValue: page.val("pocketScreen")
+                    onActivated: (v) => page.put("pocketScreen", v)
                 }
             }
             SettingsCard {

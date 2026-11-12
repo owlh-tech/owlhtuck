@@ -82,6 +82,10 @@ QtObject {
     // its hotkey is taken only then.
     property string startButton: "pocket"
     property string startLogo: "accent"
+    // Where Pocket opens with more than one monitor: "cursor", "primary" or
+    // a monitor's stable key (Settings.js, PocketHosting::setScreen).
+    property string pocketScreen: "cursor"
+    onPocketScreenChanged: Backend.setPocketScreen(pocketScreen)
     // Process names (regular expressions, case-insensitive) never stashed,
     // as the user listed them. Windows' own shell (Settings.BUILTIN_EXCLUDE)
     // is left alone on top of these.
@@ -173,6 +177,7 @@ QtObject {
     property bool _pocketMotion: true
     function _hostPocket() {
         _pocketMotion = motionMs > 0
+        Backend.setPocketScreen(pocketScreen)
         Backend.hostPocket(startButton === "pocket", _pocketMotion, enabled)
     }
     function _tray() { Backend.setTrayState(enabled, count) }

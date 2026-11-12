@@ -36,6 +36,10 @@ TestCase {
         verify(S.valid("sides", "none") === undefined)
         compare(S.valid("ratio", 0.123), 0.123)
         compare(S.valid("minHeight", 99.6), 100)
+        compare(S.valid("pocketScreen", "primary"), "primary")
+        compare(S.valid("pocketScreen", " \\?\DISPLAY#X "), "\\?\DISPLAY#X")
+        verify(S.valid("pocketScreen", "") === undefined)
+        verify(S.valid("pocketScreen", 3) === undefined)
     }
 
     function test_defaults_cover_spec() {
