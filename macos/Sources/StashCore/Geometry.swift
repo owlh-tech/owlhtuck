@@ -8,6 +8,7 @@ public struct Rect: Equatable, Codable {
     public var maxY: Double { y + h }
     public var midY: Double { y + h / 2 }
     public func contains(_ px: Double, _ py: Double) -> Bool { px >= x && px < maxX && py >= y && py < maxY }
+    public func intersects(_ o: Rect) -> Bool { x < o.maxX && o.x < maxX && y < o.maxY && o.y < maxY }
     public func inset(by d: Double) -> Rect { Rect(x: x - d, y: y - d, w: w + 2 * d, h: h + 2 * d) }
     /// Samma plats inom en pixel. Accessibility rundar, så exakt jämförelse är meningslös.
     public func nearlyEquals(_ o: Rect) -> Bool {
@@ -52,6 +53,7 @@ public struct Settings: Codable, Equatable {
     public var focusSettle = 0.14
     public var stashAppSiblings = true
     public var badges = true
+    public var spineColors = true         // taggen får appens färg (ur ikonen) i stället för mörkgrå
     public var shake = true               // ett fönster som skakas under drag stashar de andra
     public var clickHold = false          // ett klick i en stash håller den ute tills man klickar någon annanstans
     public init() {}

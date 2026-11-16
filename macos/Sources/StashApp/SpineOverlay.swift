@@ -8,6 +8,40 @@ import StashCore
 /// ligger över fönstret (utfälld ruta, scenfönster) ligger då över taggen också.
 final class SpineOverlay {
     private var panels: [Int: NSPanel] = [:]
+    /// Appens färg per app (bundle-id, annars namn), räknad en gång ur ikonen. Nil: ikonen har ingen färg.
+    private var tints: [String: NSColor?] = [:]
+    static let plain = NSColor(white: 0.11, alpha: 0.92)
+
+    private func tint(for r: Record, icon: (Int) -> NSImage?) -> NSColor {
+        let key = r.bundleID ?? r.app
+        if let known = tints[key] { return known ?? Self.plain }
+        // Ingen ikon än (appen startar): försök igen nästa gång i stället för att minnas grått.
+        guard let image = icon(r.id) else { return Self.plain }
+        let c = Self.pixels(of: image).flatMap(dominantColor(rgba:)).map { spineFill($0) }
+            .map { NSColor(srgbRed: $0.r, green: $0.g, blue: $0.b, alpha: 0.94) }
+        tints[key] = .some(c)
+        return c ?? Self.plain
+    }
+
+    /// Ikonen nerskalad till 32 x 32, som RGBA utan förmultiplicerad alfa (det `dominantColor` vill ha).
+    private static func pixels(of image: NSImage) -> [UInt8]? {
+        let n = 32
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: n * 4, bitsPerPixel: 32),
+              let ctx = NSGraphicsContext(bitmapImageRep: rep), let data = rep.bitmapData else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = ctx
+        image.draw(in: NSRect(x: 0, y: 0, width: n, height: n), from: .zero, operation: .copy, fraction: 1)
+        ctx.flushGraphics()
+        NSGraphicsContext.restoreGraphicsState()
+        var px = Array(UnsafeBufferPointer(start: data, count: n * n * 4))
+        // Bitmappen är förmultiplicerad (det enda AppKit kan rita i): dela tillbaka färgen med alfa.
+        for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 0 && px[i + 3] < 255 {
+            for k in 0..<3 { px[i + k] = UInt8(min(255, Int(px[i + k]) * 255 / Int(px[i + 3]))) }
+        }
+        return px
+    }
 
     func clear() {
         panels.values.forEach { $0.orderOut(nil) }
@@ -15,7 +49,7 @@ final class SpineOverlay {
     }
 
     func render(records: [Record], model: Model, badges: [String: String], zones: [String: Zones], settings s: Settings,
-                windowIDs: [Int: CGWindowID], moving: Set<Int> = []) {
+                windowIDs: [Int: CGWindowID], moving: Set<Int> = [], icon: (Int) -> NSImage? = { _ in nil }) {
         // Taggar återanvänds: en tagg som inte ändrats rörs inte, annars blinkar och darrar den.
         var shown = Set<Int>()
         defer {
@@ -60,8 +94,9 @@ final class SpineOverlay {
             let panel = panels[r.id] ?? makePanel(rect)
             if panel.frame != rect { panel.setFrame(rect, display: false) }
             let old = panel.contentView as? CapsuleView
-            if old?.text != text || old?.badge != badge || old?.frame.size != rect.size {
-                panel.contentView = CapsuleView(frame: NSRect(origin: .zero, size: rect.size), text: text, badge: badge,
+            let fill = s.spineColors ? tint(for: r, icon: icon) : Self.plain
+            if old?.text != text || old?.badge != badge || old?.frame.size != rect.size || old?.fill != fill {
+                panel.contentView = CapsuleView(frame: NSRect(origin: .zero, size: rect.size), text: text, badge: badge, fill: fill,
                                                 badgeLeft: towardLeft, thickness: s.spineWidth, padX: padX, padY: padY)
             }
             if let wid = windowIDs[r.id] { panel.order(.above, relativeTo: Int(wid)) } else { panel.orderFrontRegardless() }
@@ -91,11 +126,12 @@ final class SpineOverlay {
 final class CapsuleView: NSView {
     let text: NSAttributedString
     let badge: String?
+    let fill: NSColor
     let badgeLeft: Bool
     let thickness: CGFloat, padX: CGFloat, padY: CGFloat
-    init(frame: NSRect, text: NSAttributedString, badge: String?, badgeLeft: Bool,
+    init(frame: NSRect, text: NSAttributedString, badge: String?, fill: NSColor, badgeLeft: Bool,
          thickness: CGFloat, padX: CGFloat, padY: CGFloat) {
-        self.text = text; self.badge = badge; self.badgeLeft = badgeLeft
+        self.text = text; self.badge = badge; self.fill = fill; self.badgeLeft = badgeLeft
         self.thickness = thickness; self.padX = padX; self.padY = padY
         super.init(frame: frame)
     }
@@ -113,7 +149,7 @@ final class CapsuleView: NSView {
         let over = badge.map { Self.badgeSize($0).width / 2 - 1 } ?? 0
         let cap = NSRect(x: badgeLeft ? over : 0, y: 0, width: thickness, height: bounds.height - over)
         let path = NSBezierPath(roundedRect: cap, xRadius: thickness / 2, yRadius: thickness / 2)
-        NSColor(white: 0.11, alpha: 0.92).setFill()
+        fill.setFill()
         path.fill()
         // AppKit har y uppåt. Rotera 90 grader medurs runt kapselns övre vänstra hörn så texten
         // löper nedåt längs kapseln.

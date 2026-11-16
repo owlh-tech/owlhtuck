@@ -68,6 +68,19 @@ public struct Model: Codable, Equatable {
         records.filter { $0.screen == r.screen && $0.side == r.side && $0.id != r.id && $0.isAbove(r) }
             .sorted { $1.isAbove($0) }
     }
+    /// De av `above(r)` som måste lyftas när `r` hamnat överst, nerifrån och upp. Bara ordning som
+    /// syns räknas: en ruta som inte överlappar `r`, eller någon som redan lyfts över den, ligger
+    /// rätt som den är. Varje lyft kostar ett fokusbyte, så de som inte behövs hoppas över.
+    public func toRaise(over r: Record, zones: [String: Zones]) -> [Record] {
+        guard let base = target(for: r, zones: zones) else { return above(r) }
+        var lifted = [base]
+        return above(r).filter { o in
+            guard let f = target(for: o, zones: zones) else { return true }
+            guard lifted.contains(where: f.intersects) else { return false }
+            lifted.append(f)
+            return true
+        }
+    }
     public func main(on screen: String) -> Main? { mains[screen] }
     public func isMain(_ id: Int) -> Bool { mains.values.contains { $0.id == id } }
 
@@ -133,11 +146,13 @@ public struct Model: Codable, Equatable {
 
     /// Rutan har en annan storlek än modellen. `remember`: storleken gavs för hand och blir appens
     /// i rännan. Annars (appen vägrade storleken) tas den bara av rutan, som på Windows: en apps
-    /// minsta storlek ska inte skriva över den storlek användaren gett.
-    public mutating func adoptSize(id: Int, real: Rect, zones: [String: Zones], remember: Bool = true) {
+    /// minsta storlek ska inte skriva över den storlek användaren gett. `tolerance`: mindre skillnad
+    /// än så räknas inte. En vägrad storlek tas med 1 px: annars skiljer sig modellen från fönstret
+    /// för alltid (Terminal rundar till hela tecken) och storleken sätts om vid varje omläggning.
+    public mutating func adoptSize(id: Int, real: Rect, zones: [String: Zones], remember: Bool = true, tolerance: Double = 8) {
         guard let i = records.firstIndex(where: { $0.id == id }) else { return }
         let r = records[i]
-        if abs(real.w - r.w) > 8 || abs(real.h - r.h) > 8 {
+        if abs(real.w - r.w) > tolerance || abs(real.h - r.h) > tolerance {
             records[i].w = real.w; records[i].h = real.h
             if remember, let z = zones[r.screen] { sizes[r.app] = [real.w / z.screen.w, real.h / z.screen.h] }
         }

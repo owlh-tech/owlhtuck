@@ -192,4 +192,19 @@ final class DragTests: XCTestCase {
         m.adoptSize(id: 1, real: Rect(x: 0, y: 0, w: 1000, h: 500), zones: ["s1": z])
         XCTAssertEqual(m.sizes["A"]?.first, 0.5)
     }
+
+    /// En app som rundar storleken några px (Terminal): med 1 px tolerans tar rutan den verkliga.
+    func testAdoptSizeTolerance() {
+        let s = Settings()
+        var m = Model()
+        let z = Zones(screenID: "s1", screen: Rect(x: 0, y: 0, w: 2000, h: 1000), settings: s)
+        m.stash(id: 1, side: .left, frame: Rect(x: 300, y: 300, w: 800, h: 600), app: "A", bundleID: nil, title: "",
+                centerY: nil, zones: z, settings: s)
+        let w = m.record(1)!.w, h = m.record(1)!.h
+        m.adoptSize(id: 1, real: Rect(x: 0, y: 0, w: w - 5, h: h), zones: ["s1": z], remember: false)
+        XCTAssertEqual(m.record(1)?.w, w)
+        m.adoptSize(id: 1, real: Rect(x: 0, y: 0, w: w - 5, h: h), zones: ["s1": z], remember: false, tolerance: 1)
+        XCTAssertEqual(m.record(1)?.w, w - 5)
+        XCTAssertNil(m.sizes["A"])
+    }
 }
