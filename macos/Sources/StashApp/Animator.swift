@@ -19,13 +19,15 @@ final class Animator {
     var moving: Set<Int> { Set(anims.keys) }
 
     func move(_ id: Int, _ w: AXWindow, from: Rect, to: Rect, done: @escaping () -> Void) {
-        guard duration > 0 else {         // animationstid 0: fönstret hoppar dit direkt
+        let start = at[id] ?? from        // avbruten mitt i: fortsätt därifrån den är
+        // Animationstid 0, eller redan på plats (bara storleken ändrades): sätt direkt. Annars
+        // skickas samma position till appen 120 gånger i sekunden utan att något rör sig.
+        guard duration > 0, abs(start.x - to.x) >= 1 || abs(start.y - to.y) >= 1 else {
             anims[id] = nil; at[id] = nil
             w.setPosition(to.x, to.y)
             done()
             return
         }
-        let start = at[id] ?? from        // avbruten mitt i: fortsätt därifrån den är
         anims[id] = Anim(w: w, from: start, to: to, start: CACurrentMediaTime(), done: done)
         guard clock == nil else { return }
         let t = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in self?.tick() }

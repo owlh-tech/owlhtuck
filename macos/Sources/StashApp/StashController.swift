@@ -8,7 +8,7 @@ final class StashController {
     /// UserDefaults, så att ett nytt fält i `Settings` inte gör de sparade ogiltiga.
     static let bools: [String: WritableKeyPath<Settings, Bool>] = [
         "clickHold": \.clickHold, "leftEnabled": \.leftEnabled, "rightEnabled": \.rightEnabled,
-        "badges": \.badges, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake]
+        "badges": \.badges, "spineColors": \.spineColors, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake]
     static let numbers: [String: WritableKeyPath<Settings, Double>] = [
         "gutterFraction": \.gutterFraction, "gutterMax": \.gutterMax, "stageMargin": \.stageMargin,
         "stripPx": \.stripPx, "dockWidthFraction": \.dockWidthFraction, "dockHeightFraction": \.dockHeightFraction,
@@ -39,6 +39,7 @@ final class StashController {
         animator.duration = new.animationDuration
         // Avstängt medan en ruta hålls kvar efter ett klick: släpp den, pekaren avgör.
         if old.clickHold && !new.clickHold, let o = model.out, o.pose == .held { handle(.release, target: o.id); dwell.reset() }
+        if new.spineColors != old.spineColors, enabled { renderSpines() }
         if new.badges != old.badges { if new.badges { pollBadges() } else { badges = [:] } }
         // Rännor och scen hänger på zonerna: bygg om dem (stashar på en avstängd sida flyttar över).
         if Zones(screen: Self.probe, settings: new) != Zones(screen: Self.probe, settings: old)
@@ -56,6 +57,8 @@ final class StashController {
     var userIgnoredApps: [String] = UserDefaults.standard.stringArray(forKey: "ignoredApps") ?? [] {
         didSet {
             UserDefaults.standard.set(userIgnoredApps, forKey: "ignoredApps")
+            // Även som huvud släpps appens fönster, annars läggs det tillbaka på scenen när det flyttas.
+            for (k, m) in model.mains where windows[m.id].map({ userIgnoredApps.contains($0.appName) }) == true { model.mains[k] = nil }
             for r in model.records where userIgnoredApps.contains(r.app) { unstash(r.id) }
         }
     }
@@ -107,7 +110,9 @@ final class StashController {
         sampler = Timer.scheduledTimer(withTimeInterval: settings.samplePeriod, repeats: true) { [weak self] _ in self?.sample() }
         badgeTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in self?.pollBadges() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
-                                                          object: nil, queue: .main) { [weak self] _ in self?.appActivated() }
+                                                          object: nil, queue: .main) { [weak self] note in
+            self?.appActivated((note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier)
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                object: nil, queue: .main) { [weak self] _ in self?.zonesChanged() }
         focusWatcher.onChange = { [weak self] in self?.focusChangedInApp() }
@@ -142,7 +147,7 @@ final class StashController {
     private func startMode() {
         enabled = true
         let focused = takeOver()
-        (focused ?? zoneAtPointer().flatMap { model.mains[$0.screenID] }.flatMap { windows[$0.id] })?.focus()
+        focus(focused ?? zoneAtPointer().flatMap { model.mains[$0.screenID] }.flatMap { windows[$0.id] })
         refresh()
     }
 
@@ -248,7 +253,7 @@ final class StashController {
                 from = Rect(x: cur.x, y: cur.y, w: got.w, h: got.h)
                 if abs(got.w - target.w) > 1 || abs(got.h - target.h) > 1 {
                     // appen vägrade storleken: anta den verkliga och lägg om
-                    model.adoptSize(id: r.id, real: got, zones: zones, remember: false)
+                    model.adoptSize(id: r.id, real: got, zones: zones, remember: false, tolerance: 1)
                     model.restack(zones: zones, settings: settings)
                     restackedInApply = true
                     if let r2 = model.record(r.id), let t2 = model.target(for: r2, zones: zones) { target = t2 }
@@ -266,7 +271,7 @@ final class StashController {
         for r in model.records { if let wid = windows[r.id]?.windowID { wids[r.id] = wid } }
         let shown = model.records.filter { wids[$0.id].map(onScreen.contains) ?? false }
         spines.render(records: shown, model: model, badges: badges, zones: zones, settings: settings, windowIDs: wids,
-                      moving: animator.moving)
+                      moving: animator.moving, icon: { [windows] id in windows[id]?.app?.icon })
     }
 
     private var restackedInApply = false
@@ -460,7 +465,7 @@ final class StashController {
             w.place(f)
         }
         real[id] = nil
-        if fill { w.focus() }
+        if fill { focus(w) }
         refresh()
     }
 
@@ -483,7 +488,7 @@ final class StashController {
         }
         // Bara modellen per fönster; en enda refresh på slutet (annars en full omläggning per fönster).
         let go = others.sorted { ($0.1.y, $0.1.x) < ($1.1.y, $1.1.x) }
-        for ((w, _), side) in zip(go, othersSides(go.map(\.1), on: z)) { stash(w, side: side, apply: false) }
+        for ((w, _), side) in zip(go, othersSides(go.map(\.1), on: z)) { stash(w, side: side, zones: z, apply: false) }
         guard place else { refresh(); return }
         // En stash som blir huvud minns ramen före stash, inte var den råkar ligga i rännan.
         var pre = keep.frame
@@ -493,7 +498,7 @@ final class StashController {
         }
         if model.mains[z.screenID]?.id != keepID { model.mains[z.screenID] = Main(id: keepID, pre: pre) }
         fill(keep, z.stage)
-        keep.focus()
+        focus(keep)
         refresh()
     }
 
@@ -528,7 +533,7 @@ final class StashController {
         real[id] = nil
         if let t = tile { real[t.id] = nil }
         place(id, w, at: tile?.frame ?? z.stage, animated: animated) { [weak self] in self?.refresh() }
-        w.focus()
+        focus(w)
         return true
     }
 
@@ -743,11 +748,15 @@ final class StashController {
               !onDisabledScreen(w), let z = zone(for: w) ?? zoneAtPointer() else { return }
         if let id = ids[w], isStashed(w) { swap(id, animated: animated); return }
         let id = id(for: w)
-        if model.mains[z.screenID]?.id == id, let f = w.frame, f.nearlyEquals(z.stage) { return }
+        // Redan huvud och där vi lade det. Ett fönster som inte kan fylla scenen (fast storlek,
+        // Terminal som rundar) har aldrig scenens ram: utan `filled` togs det om vid varje
+        // Dock-klick, nästa fönster på scenen stashades och ramen före skrevs över.
+        if model.mains[z.screenID]?.id == id, let f = w.frame,
+           f.nearlyEquals(z.stage) || filled[id]?.nearlyEquals(f) == true { return }
         stashStageWindow(on: z, excluding: w)
-        model.mains[z.screenID] = Main(id: id, pre: w.frame)
+        if model.mains[z.screenID]?.id != id { model.mains[z.screenID] = Main(id: id, pre: w.frame) }
         place(id, w, at: z.stage, animated: animated) { [weak self] in self?.refresh() }
-        w.focus()
+        focus(w)
     }
 
     private func stageWindow(on z: Zones, excluding skip: AXWindow? = nil) -> AXWindow? {
@@ -778,32 +787,80 @@ final class StashController {
 
     // MARK: Poser
 
-    private func focusMain(on screen: String) {
-        if let m = model.mains[screen], let w = windows[m.id] { w.focus() }
-        else if let z = zones[screen] { stageWindow(on: z)?.focus() }
+    private func mainWindow(on screen: String) -> AXWindow? {
+        if let m = model.mains[screen], let w = windows[m.id] { return w }
+        return zones[screen].flatMap { stageWindow(on: $0) }
     }
 
-    /// Efter återgång (eller ny stash) ligger rutan överst. De som ska ligga ovanpå den
-    /// (mindre, eller lika stora och senare) fokuseras nerifrån och upp, sedan scenen.
-    /// macOS har inget z-API utan fokus; det här är den enda fokusbursten.
+    /// Efter återgång (eller ny stash) ligger rutan överst. De som ska ligga ovanpå den (mindre,
+    /// eller lika stora och senare) och som överlappar fokuseras nerifrån och upp, sedan scenen,
+    /// sist inställningsfönster och frågor. macOS har inget z-API utan fokus; det här är den enda
+    /// fokusbursten.
     private func restackAfterReturn(_ prev: Record) {
-        for o in model.above(prev) { windows[o.id]?.focus() }
-        focusMain(on: prev.screen)
-        raiseTransient()
+        let raise = model.toRaise(over: prev, zones: zones).compactMap { windows[$0.id] }
+        focusInOrder(raise + [mainWindow(on: prev.screen)].compactMap { $0 } + transientWindows())
     }
 
-    /// Synliga inställningsfönster och frågor (dialoger, modala fönster) läggs överst igen, frågorna
-    /// sist så att de får fokus. Fokusbursten lägger annars huvudrutan över dem, och en fråga från
-    /// en stash som just fällts in (Finders "Ersätt?" efter ett drag) hamnar bakom allt.
-    private func raiseTransient() {
+    /// Synliga inställningsfönster och frågor (dialoger, modala fönster), frågorna sist så att de
+    /// får fokus. Fokusbursten lägger annars huvudrutan över dem, och en fråga från en stash som
+    /// just fällts in (Finders "Ersätt?" efter ett drag) hamnar bakom allt.
+    /// Bara appar med ett synligt fönster vi inte redan håller reda på frågas: en app vars enda
+    /// fönster är stashar och huvud har ingen fråga uppe.
+    private func transientWindows() -> [AXWindow] {
         let onScreen = AX.zOrder()
-        let ids = Set(onScreen.map(\.id))
+        let shown = Set(onScreen.map(\.id))
+        let known = Set(windows.values.compactMap(\.windowID))
         var found: [AXWindow] = []
-        for pid in Set(onScreen.map(\.pid)) where pid != getpid() {
+        for pid in Set(onScreen.filter({ !known.contains($0.id) }).map(\.pid)) where pid != getpid() {
             guard let app = NSRunningApplication(processIdentifier: pid) else { continue }
-            found += AX.windows(of: app).filter { ($0.isAuxiliary || $0.isDialog) && $0.windowID.map(ids.contains) == true }
+            found += AX.windows(of: app).filter { ($0.isAuxiliary || $0.isDialog) && $0.windowID.map(shown.contains) == true }
         }
-        for w in found.sorted(by: { !$0.isDialog && $1.isDialog }) { w.focus() }
+        return found.filter { !$0.isDialog } + found.filter(\.isDialog)
+    }
+
+    // MARK: Fokus i tur och ordning
+
+    /// Fönster som väntar på att lyftas, och appen vars aktivering nästa steg väntar på.
+    private var focusQueue: [AXWindow] = []
+    private var awaited: (pid: pid_t, since: Date)?
+
+    /// Ett eget fokus utanför kedjan: det som står kvar i en pågående kedja gäller inte längre.
+    private func focus(_ w: AXWindow?) {
+        focusQueue = []; awaited = nil
+        w?.focus()
+    }
+
+    /// Lyfter fönstren i ordning, det sista får fokus. Aktivering är asynkron och macOS lovar ingen
+    /// ordning mellan flera i rad: skickades alla på en gång kunde fokus hamna på en stash och
+    /// stapeln ligga fel. Därför väntar varje byte av app på att aktiveringen kommit fram.
+    private func focusInOrder(_ ws: [AXWindow]) {
+        focusQueue = ws
+        advanceFocus()
+    }
+
+    private func advanceFocus() {
+        awaited = nil
+        while !focusQueue.isEmpty {
+            let w = focusQueue.removeFirst()
+            w.raise()
+            // Appen är redan framme: lyftet räcker och ingen aktivering kommer att vänta på.
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == w.pid { continue }
+            if w.app?.activate() == true { awaited = (w.pid, Date()); return }
+        }
+    }
+
+    /// En aktivering kom. Sant om den var ett steg mitt i kedjan, som ingen annan ska agera på.
+    /// En annan app än den väntade betyder att någon annan (du, Docken) tog fokus: då släpps
+    /// resten, kedjan ska inte ta tillbaka det. Likaså en väntad som kommer långt efteråt: det
+    /// är inte vårt anrop som svarar, utan ett senare byte till samma app.
+    private func focusStep(_ pid: pid_t?) -> Bool {
+        guard let a = awaited else { return false }
+        guard pid == a.pid, Date().timeIntervalSince(a.since) < 1 else {
+            focusQueue = []; awaited = nil
+            return false
+        }
+        advanceFocus()
+        return awaited != nil
     }
 
     private func handle(_ ev: Event, target: Int? = nil) {
@@ -818,7 +875,7 @@ final class StashController {
         applyAll()
         let nowOut = model.out
         if nowOut?.id != clickedOut { clickedOut = nil }
-        if let n = nowOut, n.id != wasOut?.id { windows[n.id]?.focus() }
+        if let n = nowOut, n.id != wasOut?.id { focus(windows[n.id]) }
         else if let p = wasOut, nowOut == nil { restackAfterReturn(p) }
         renderSpines()
     }
@@ -827,13 +884,19 @@ final class StashController {
 
     private func classify() -> Hit {
         let (px, py) = Screen.mousePosition()
+        // En ögonblicksbild av fönsterlistan för hela provet, hämtad först när den behövs.
+        var snapshot: [[String: Any]]?
+        func list() -> [[String: Any]] {
+            if snapshot == nil { snapshot = AX.windowList() }
+            return snapshot!
+        }
         // Menyraden hör till appen i fokus, alltså den utfällda rutans: där fälls den inte in.
         if let o = model.out, Screen.inMenuBar(px, py) { return .stash(o.id) }
         if let o = model.out, let f = real[o.id], f.inset(by: settings.peekMargin).contains(px, py),
-           !(f.contains(px, py) && covered(o.id, px, py, ownApp: true)) { return .stash(o.id) }
+           !(f.contains(px, py) && covered(o.id, px, py, ownApp: true, in: list())) { return .stash(o.id) }
         // menyer, popovers och små fönster som den utfällda rutans app öppnat utanför rutan
         if let o = model.out, let w = windows[o.id], let wid = w.windowID,
-           AX.pointerOnApp(w.pid, inFrontOf: wid, at: px, py) { return .stash(o.id) }
+           AX.pointerOnApp(w.pid, inFrontOf: wid, at: px, py, in: list()) { return .stash(o.id) }
         // En skärm utan tuck räknas som scen: pekaren har lämnat rännorna, och en utfälld ruta ska fällas in.
         guard let z = zones.values.first(where: { $0.full.contains(px, py) }) else { return .stage }
         // Rutorna under pekaren. Vilken som syns avgörs av den verkliga z-ordningen (fokus), inte
@@ -842,8 +905,8 @@ final class StashController {
         let under = model.records.sorted(by: { $0.isAbove($1) })
             .filter { !$0.pose.isOut && $0.screen == z.screenID && z.strip > 0 && real[$0.id]?.contains(px, py) == true }
         // En meny eller popover (t.ex. scenfönstrets) som ligger över stashen: pekaren är i menyn.
-        if let first = under.first, !AX.popupAt(px, py) {
-            guard let top = AX.topWindow(at: px, py) else { return .stash(first.id) }
+        if let first = under.first, !AX.popupAt(px, py, in: list()) {
+            guard let top = AX.topWindow(at: px, py, in: list()) else { return .stash(first.id) }
             if let r = under.first(where: { windows[$0.id]?.windowID == top.id }) { return .stash(r.id) }
         }
         return z.stage.contains(px, py) ? .stage : .edge
@@ -852,8 +915,8 @@ final class StashController {
     /// Ligger ett annat fönster (Finder, en dialog) ovanpå stashen under pekaren? Då är pekaren i det
     /// fönstret, inte i rutan. `ownApp`: stashens egna menyer och popovers räknas som rutan.
     /// Utanför marginalen runt rutan finns inget fönster under: där räknas rutan som träffad.
-    private func covered(_ id: Int, _ px: Double, _ py: Double, ownApp: Bool) -> Bool {
-        guard let w = windows[id], let wid = w.windowID, let top = AX.topWindow(at: px, py) else { return false }
+    private func covered(_ id: Int, _ px: Double, _ py: Double, ownApp: Bool, in list: [[String: Any]]) -> Bool {
+        guard let w = windows[id], let wid = w.windowID, let top = AX.topWindow(at: px, py, in: list) else { return false }
         return top.id != wid && !(ownApp && top.pid == w.pid)
     }
 
@@ -930,8 +993,10 @@ final class StashController {
         makeMain(fw)
     }
 
-    private func appActivated() {
+    private func appActivated(_ pid: pid_t? = nil) {
         if let a = NSWorkspace.shared.frontmostApplication { focusWatcher.watch(a.processIdentifier) }
+        // Ett steg mitt i fokuskedjan: inget att agera på förrän den är klar.
+        if focusStep(pid) { focusSettle?.cancel(); return }
         guard enabled else { return }
         renderSpines()        // fönsterordningen ändrades: sortera om taggarna ovanför sina fönster
         focusSettle?.cancel()
@@ -959,7 +1024,7 @@ final class StashController {
     private func zonesChanged() {
         // Inga skärmar alls (alla somnade, KVM-byte): ingenstans att lägga något. Läget ligger kvar.
         guard !Screen.all().isEmpty else { return }
-        let old = zones
+        let old = zones, mainsBefore = model.mains
         zones = Self.buildZones(settings, skipping: disabledScreens)
         guard enabled else { return }
         let fallback = Screen.all().map(\.id).first { zones[$0] != nil } ?? ""
@@ -982,7 +1047,11 @@ final class StashController {
                 for w in loose { stash(w, over: z, to: big) }
             }
         }
-        for (sid, m) in model.mains { if let z = zones[sid], let w = windows[m.id] { fill(w, z.stage) } }
+        // Bara huvud vars scen ändrades eller som bytte skärm läggs om. Notisen kommer även när
+        // inget rört scenen (uppvakning, färgprofil), och då ska ett huvud man själv format få vara.
+        for (sid, m) in model.mains where old[sid]?.stage != zones[sid]?.stage || mainsBefore[sid] != m {
+            if let z = zones[sid], let w = windows[m.id] { fill(w, z.stage) }
+        }
         refresh()
     }
 

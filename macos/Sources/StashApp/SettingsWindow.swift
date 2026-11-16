@@ -145,6 +145,7 @@ struct GeneralPane: View {
 
             Section("Utseende") {
                 Toggle(isOn: $store.s.badges) { Row("Röda brickor på taggar", "app.badge", .red) }
+                Toggle(isOn: $store.s.spineColors) { Row("Appens färg på taggar", "paintpalette", .purple) }
                 NumberRow(title: "Animationstid", icon: "wind", color: .teal,
                           value: $store.s.animationDuration, range: 0...0.50, step: 0.01, unit: .ms)
             }

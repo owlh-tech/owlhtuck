@@ -26,10 +26,12 @@ final class AXWindow: Hashable {
         return v as? T
     }
     var title: String { attr(kAXTitleAttribute) ?? "" }
-    /// Fönstret är stängt. Andra fel (appen upptagen, skärmar som läggs om) är tillfälliga och räknas inte.
+    /// Fönstret är stängt. Andra fel (appen upptagen, skärmar som läggs om) är tillfälliga och räknas inte,
+    /// utom när processen är borta: en avslutad app svarar inte alltid med "ogiltigt element".
     var isGone: Bool {
         var v: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &v) == .invalidUIElement
+        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &v) == .invalidUIElement { return true }
+        return kill(pid, 0) == -1 && errno == ESRCH
     }
     var windowID: CGWindowID? {
         var id: CGWindowID = 0
@@ -77,9 +79,15 @@ final class AXWindow: Hashable {
 
     /// Fokusera: AXRaise + aktivera appen. Det enda sättet att lyfta ett fönster över andra appar.
     func focus() {
+        raise()
+        app?.activate()
+    }
+
+    /// Lyft inom appen och gör till appens huvudfönster, utan att aktivera appen. Räcker när appen
+    /// redan är aktiv; annars bestämmer det vilket fönster som kommer fram när den aktiveras.
+    func raise() {
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
-        app?.activate()
     }
 
     /// Är det här ett vanligt fönster, inte dialog, palett eller systemruta?
@@ -149,15 +157,20 @@ enum AX {
         }
     }
 
+    /// Fönsterlistan framifrån och bakåt, alla nivåer. Dyr: den som frågar flera gånger om samma
+    /// ögonblick (pekarsamplern) hämtar den en gång och skickar med den.
+    static func windowList() -> [[String: Any]] {
+        CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    }
+
     /// Fönster som syns just nu: inte minimerade, inte i gömda appar, inte på andra skrivbord.
     static func onScreenWindowIDs() -> Set<CGWindowID> { Set(zOrder().map(\.id)) }
 
     /// Översta vanliga fönstret (nivå 0) under punkten. Våra egna hoppas över, liksom högre nivåer:
     /// Docken lägger tillfälligt ett osynligt helskärmsfönster på nivå 20 (när den gömda Docken
     /// visas, Mission Control), och det skulle annars täcka alla stashar.
-    static func topWindow(at x: Double, _ y: Double) -> (id: CGWindowID, pid: pid_t)? {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return nil }
+    static func topWindow(at x: Double, _ y: Double, in list: [[String: Any]]? = nil) -> (id: CGWindowID, pid: pid_t)? {
+        let list = list ?? windowList()
         let me = ProcessInfo.processInfo.processIdentifier
         for d in list {
             guard let id = d[kCGWindowNumber as String] as? CGWindowID,
@@ -173,9 +186,8 @@ enum AX {
     /// Ligger en meny, popover eller panel över vanliga fönster under punkten? Räknas: alla
     /// fönster över nivå 0 som den aktiva appen äger, och alla popup-menyer (även menyradsextras).
     /// Dockens osynliga helskärmsfönster (nivå 20) räknas inte, se `topWindow`.
-    static func popupAt(_ x: Double, _ y: Double) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return false }
+    static func popupAt(_ x: Double, _ y: Double, in list: [[String: Any]]? = nil) -> Bool {
+        let list = list ?? windowList()
         let me = ProcessInfo.processInfo.processIdentifier
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
@@ -194,9 +206,9 @@ enum AX {
     /// Hör punkten till appen `pid`, i ett fönster som ligger framför `ref`? Gäller alla nivåer:
     /// menyer, popovers, paneler och nya små fönster (Visa info) som appen öppnar från den utfällda rutan.
     /// Det översta fönstret under punkten avgör; våra egna och osynliga hoppas över.
-    static func pointerOnApp(_ pid: pid_t, inFrontOf ref: CGWindowID, at x: Double, _ y: Double) -> Bool {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]] else { return false }
+    static func pointerOnApp(_ pid: pid_t, inFrontOf ref: CGWindowID, at x: Double, _ y: Double,
+                             in list: [[String: Any]]? = nil) -> Bool {
+        let list = list ?? windowList()
         let me = ProcessInfo.processInfo.processIdentifier
         for d in list {
             guard let id = d[kCGWindowNumber as String] as? CGWindowID,
@@ -439,16 +451,18 @@ final class FocusWatcher {
     func watch(_ pid: pid_t) {
         guard pid != self.pid else { return }
         stop()
-        self.pid = pid
         var obs: AXObserver?
         guard AXObserverCreate(pid, { _, _, _, refcon in
             Unmanaged<FocusWatcher>.fromOpaque(refcon!).takeUnretainedValue().onChange()
         }, &obs) == .success, let obs else { return }
         let app = AXUIElementCreateApplication(pid)
-        AXObserverAddNotification(obs, app, kAXFocusedWindowChangedNotification as CFString,
-                                  Unmanaged.passUnretained(self).toOpaque())
+        // En app som just startat svarar inte alltid än. Då minns vi inte dess pid, så att nästa
+        // aktivering försöker igen i stället för att tro att den redan bevakas.
+        guard AXObserverAddNotification(obs, app, kAXFocusedWindowChangedNotification as CFString,
+                                        Unmanaged.passUnretained(self).toOpaque()) == .success else { return }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
+        self.pid = pid
     }
 
     private func stop() {
@@ -477,17 +491,25 @@ final class MissionControlWatcher {
               dock.processIdentifier != pid else { return }
         if let o = observer { CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode) }
         observer = nil
-        pid = dock.processIdentifier
+        pid = 0
+        // Ny Dock: den gamla hann kanske aldrig säga att Mission Control stängde. Utan det här låg
+        // `isOpen` kvar för alltid, och varje klick räknades som ett val i Mission Control.
+        isOpen = false
+        let dockPid = dock.processIdentifier
         var obs: AXObserver?
-        guard AXObserverCreate(pid, { _, _, name, refcon in
+        guard AXObserverCreate(dockPid, { _, _, name, refcon in
             Unmanaged<MissionControlWatcher>.fromOpaque(refcon!).takeUnretainedValue().note(name as String)
         }, &obs) == .success, let obs else { return }
-        let app = AXUIElementCreateApplication(pid)
+        let app = AXUIElementCreateApplication(dockPid)
+        // Docken som just startat om svarar inte alltid än: pid sätts först när båda notiserna tagits
+        // emot, så att nästa klick försöker igen.
         for n in ["AXExposeShowAllWindows", "AXExposeExit"] {
-            AXObserverAddNotification(obs, app, n as CFString, Unmanaged.passUnretained(self).toOpaque())
+            guard AXObserverAddNotification(obs, app, n as CFString, Unmanaged.passUnretained(self).toOpaque()) == .success
+            else { return }
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
         observer = obs
+        pid = dockPid
     }
 }
 
