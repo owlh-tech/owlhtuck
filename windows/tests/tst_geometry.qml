@@ -50,7 +50,6 @@ TestCase {
         var z = r.zones["A"]
         verify(z.primary && z.leftOn && z.rightOn && !z.compact)
         verify(!z.innerLeft && !z.innerRight && !z.innerTop && !z.innerBottom)
-        verify(!z.containLeft && !z.containRight)
         compare(z.key, "A")                    // no key from Backend: its id
         compare(z.scale, 1)
         compare([z.fl, z.fr, z.GL, z.GR], [426, 3014, 420, 420])
@@ -59,25 +58,26 @@ TestCase {
         // A free top and bottom: a stash may hang off either by half.
         compare(Geo.restY(z, 600, -1000), -292)
         compare(Geo.restY(z, 600, 5000), 1092)
-        // The same with innerEdges "contained": nothing to contain.
-        compare(JSON.stringify(Geo.zonesFor([mon(3440)], opts({ innerEdges: "contained" })).zones),
-                JSON.stringify(r.zones))
     }
 
     function pair() { return [at("A", 0, 0, 3440, 1440, { primary: true }), at("B", 3440, 0, 3440, 1440)] }
 
-    // Side by side, "off": one gutter each, on the outer sides.
-    function test_side_by_side_off() {
+    // Side by side: each laid out as if it were alone, gutters and stage
+    // alike, but only the outer gutters take stashes.
+    function test_side_by_side() {
         var r = Geo.zonesFor(pair(), opts({}))
         var a = r.zones["A"], b = r.zones["B"]
         verify(a.innerRight && !a.innerLeft && b.innerLeft && !b.innerRight)
         verify(a.leftOn && !a.rightOn && !b.leftOn && b.rightOn)
-        compare([a.GL, a.GR, b.GL, b.GR], [420, 0, 0, 420])
-        compare(a.fr, 3440 - 6)
-        compare(b.fl, 3440 + 6)
+        compare([a.GL, a.GR, b.GL, b.GR], [420, 420, 420, 420])
+        // The same stage as on its own: clear of the seam.
+        var alone = Geo.zonesFor([mon(3440)], opts({})).zones["A"]
+        compare([a.fl, a.fr], [alone.fl, alone.fr])
+        compare([b.fl, b.fr], [3440 + alone.fl, 3440 + alone.fr])
         verify(a.primary && !b.primary)
         compare([a.key, b.key, b.label], ["kA", "kB", "B"])
-        // A drop is judged by each zone's own sides: B's left edge is stage.
+        // A drop is judged by each zone's own sides: the inner gutters are
+        // no side, so a drop there is on the stage.
         compare(Geo.classify(r.zones, 3440 + 100, 500).side, "focus")
         compare(Geo.classify(r.zones, 6880 - 50, 500).side, "right")
         compare(Geo.classify(r.zones, 50, 500).side, "left")
@@ -85,40 +85,34 @@ TestCase {
         compare(Geo.classify(r.zones, 9000, 500).side, "none")
     }
 
-    // Side by side, "contained": the inner gutters stay, and a stash there
-    // never crosses into the other monitor.
-    function test_side_by_side_contained() {
-        var r = Geo.zonesFor(pair(), opts({ innerEdges: "contained" }))
-        var a = r.zones["A"], b = r.zones["B"]
-        verify(a.leftOn && a.rightOn && b.leftOn && b.rightOn)
-        verify(a.containRight && !a.containLeft && b.containLeft && !b.containRight)
-        compare([a.GL, a.GR, b.GL, b.GR], [420, 420, 420, 420])
-        // A wide stash on A's inner side: its right edge at the gutter's
-        // outer limit at most, reaching further into the stage instead.
-        compare(Geo.pileX(a, "right", "x", 1500, 0), 3432 - 1500)
-        // The free side hangs it off the edge, on the tuck line.
-        compare(Geo.pileX(a, "left", "x", 1500, 0), a.tl - 1500)
-        // B's inner side is its left.
-        compare(Geo.pileX(b, "left", "x", 1500, 0), 3440 + 8)
-        // With jitter too, nothing crosses onto the neighbour.
-        for (var i = 0; i < 20; i++) verify(Geo.pileX(a, "right", "w" + i, 1200, 1) + 1200 <= 3432, "jitter " + i)
-        // Tucked, still not past the edge.
-        var rec = { addr: "x", side: "right", rest: { x: 1932, y: 100, w: 1500, h: 600 }, pose: "tucked" }
-        verify(Geo.place(rec, a, 0).x + 1500 <= 3432)
-        // Off: the inner side is no gutter at all.
-        verify(!Geo.zonesFor(pair(), opts({})).zones["A"].containRight)
+    // Stashing toward a side with no stashes: on to the nearest monitor
+    // that way whose gutter on that side takes them.
+    function test_side_zone() {
+        var ms = [at("A", 0, 0, 2560, 1440), at("B", 2560, 0, 3440, 1440, { primary: true }), at("C", 6000, 0, 2560, 1440)]
+        var zs = Geo.zonesFor(ms, opts({})).zones
+        compare(Geo.sideZone(zs, zs["B"], "left").id, "A")
+        compare(Geo.sideZone(zs, zs["B"], "right").id, "C")
+        compare(Geo.sideZone(zs, zs["C"], "left").id, "A")       // past B, which takes none
+        compare(Geo.sideZone(zs, zs["A"], "left").id, "A")       // its own
+        compare(Geo.sideZone(zs, zs["A"], "right").id, "C")
+        // Only the left side on: nothing to the right of C takes stashes.
+        var l = Geo.zonesFor(ms, opts({ sides: "left" })).zones
+        verify(Geo.sideZone(l, l["C"], "right") === null)
+        verify(Geo.sideZone(l, null, "left") === null)
+        // The same share of the other monitor's height.
+        var a = zs["A"], b = Geo.zonesFor([ms[0], at("D", 2560, 400, 1920, 1080)], opts({})).zones["D"]
+        compare(Geo.mapY(a, b, a.y0), b.y0)
+        compare(Geo.mapY(a, b, a.y1), b.y1)
+        compare(Geo.mapY(a, a, 123), 123)
     }
 
-    // Compact and contained: a stash tucks only as far as the edge allows.
-    function test_compact_contained() {
+    // Compact side by side: the inner side keeps its stage margin too.
+    function test_compact_side_by_side() {
         var ms = [at("A", 0, 0, 1920, 1200, { primary: true }), at("B", 1920, 0, 1920, 1200)]
-        var a = Geo.zonesFor(ms, opts({ innerEdges: "contained" })).zones["A"]
-        verify(a.compact && a.containRight)
-        compare(a.GR, 100)
-        compare(Geo.pileX(a, "right", "x", 800, 0), 1912 - 800)
-        compare(Geo.pileX(a, "left", "x", 800, 0), a.tl - 800)     // the free side tucks deep
-        compare(Geo.place({ addr: "x", side: "right", rest: { x: 0, y: 0, w: 800, h: 400 }, pose: "rest" }, a, 0).x,
-                1912 - 800)
+        var a = Geo.zonesFor(ms, opts({})).zones["A"]
+        verify(a.compact && a.leftOn && !a.rightOn)
+        compare([a.GL, a.GR], [100, 100])
+        compare(a.fr, 1920 - 6 - 100)
     }
 
     // Stacked: left and right are free, but no stash hangs over the shared
@@ -148,16 +142,16 @@ TestCase {
         verify(laid[0].y >= b.y0, "back off B's top")
     }
 
-    // Three in a row, "off": the middle one has neighbours both ways, so no
-    // gutters (it still has its stage); a switched-off neighbour still
-    // counts as one.
+    // Three in a row: the middle one has neighbours both ways, so it stashes
+    // nothing (its gutters and stage are as if it were alone); a
+    // switched-off neighbour still counts as one.
     function test_three_in_a_row() {
         var ms = [at("A", 0, 0, 2560, 1440), at("B", 2560, 0, 3440, 1440, { primary: true }), at("C", 6000, 0, 2560, 1440)]
         var r = Geo.zonesFor(ms, opts({}))
         var b = r.zones["B"]
         verify(!b.leftOn && !b.rightOn)
-        compare([b.GL, b.GR], [0, 0])
-        compare([b.fl, b.fr], [2566, 5994])
+        compare([b.GL, b.GR], [420, 420])
+        compare([b.fl, b.fr], [2560 + 6 + 420, 6000 - 6 - 420])
         verify(r.zones["A"].leftOn && !r.zones["A"].rightOn)
         verify(!r.zones["C"].leftOn && r.zones["C"].rightOn)
         compare(r.mainId, "B")
@@ -170,9 +164,7 @@ TestCase {
         compare(d.primaryId, "B")                                // still named, without a zone
         compare(d.mainId, "A")                                   // the first zone stands in
         verify(d.leftOn && !d.rightOn)
-        // Contained: every gutter is kept, the middle one's both contained.
-        var c = Geo.zonesFor(ms, opts({ innerEdges: "contained" })).zones["B"]
-        verify(c.leftOn && c.rightOn && c.containLeft && c.containRight)
+        compare(d.zones["A"].GR, 100)                            // still kept clear of B
     }
 
     // Each monitor judged on its own width: a wide primary and a laptop.
@@ -183,13 +175,14 @@ TestCase {
         verify(!a.compact && l.compact)
         verify(!r.compact)
         verify(a.innerLeft && l.innerRight)                       // overlapping only in part
-        compare([a.GL, a.GR, l.GL, l.GR], [0, 420, 100, 0])
+        compare([a.GL, a.GR, l.GL, l.GR], [420, 420, 100, 100])
+        verify(!a.leftOn && a.rightOn && l.leftOn && !l.rightOn)
         compare(l.unit, Math.round(0.16 * 1920))
         // A 4K screen at 150 % shows 2560 px: compact, its sizes at its scale.
         var k = Geo.zonesFor([ms[0], at("K", 3440, 0, 3840, 2160, { dpi: 144 })], opts({ dpi: 96 })).zones["K"]
         verify(k.compact)
         compare(k.scale, 1.5)
-        compare([k.GL, k.GR, k.inset], [0, 150, 9])
+        compare([k.GL, k.GR, k.inset], [150, 150, 9])
         compare(k.fr, 3440 + 3840 - 9 - 150)
         compare(a.scale, 1)
     }
@@ -210,13 +203,14 @@ TestCase {
         verify(Geo.zonesFor([], opts({})) === null)
     }
 
-    // Too narrow for both sides: the inner side goes (contained), else the left.
+    // Too narrow for both gutters: the inner one goes, else the left.
     function test_narrow_fallback() {
         var ms = [at("A", 0, 0, 1600, 1000, { primary: true }), at("B", 1600, 0, 1600, 1000)]
-        var o = opts({ compactMaxWidth: 1000, minFocusWidth: 1200, innerEdges: "contained" })
+        var o = opts({ compactMaxWidth: 1000, minFocusWidth: 1200 })
         var r = Geo.zonesFor(ms, o)
         verify(r.zones["A"].narrowFallback && r.zones["A"].leftOn && !r.zones["A"].rightOn)
         verify(r.zones["B"].narrowFallback && !r.zones["B"].leftOn && r.zones["B"].rightOn)
+        compare([r.zones["A"].GL, r.zones["A"].GR, r.zones["B"].GL, r.zones["B"].GR], [256, 0, 0, 256])
         var one = Geo.zonesFor([ms[0]], o).zones["A"]
         verify(one.narrowFallback && !one.leftOn && one.rightOn)
     }

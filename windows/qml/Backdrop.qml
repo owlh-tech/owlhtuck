@@ -46,7 +46,7 @@ Window {
     onCrossingsChanged: if (service.crossingMonitor === mon.id) { flash = true; flashT.restart() }
     Timer { id: flashT; interval: Theme.durSlow; onTriggered: win.flash = false }
 
-    readonly property var hair: zone ? service.hairline(zone) : null
+    readonly property var hair: zone ? service.hairlineRect(zone) : null
     readonly property int stageTop: hair ? hair.y - oy : 0
     readonly property int stageBottom: hair ? hair.y + hair.h - oy : 0
 

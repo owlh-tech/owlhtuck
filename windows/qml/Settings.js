@@ -6,14 +6,11 @@
 
 // The plain settings, as `set <key> <value>`, settings.json and the settings
 // window take them: a range for numbers, the choices for strings, or "bool".
-// `enabled`, `exclude`, `disabledMonitors` and the remembered sizes are
-// kept apart.
+// `enabled`, `exclude`, `disabledMonitors`, `borderColors` and the
+// remembered sizes are kept apart.
 var SPEC = {
     sides:           ["both", "left", "right"],
     ratio:           [0.10, 0.30],     // gutter width per side, of the usable width
-    // A monitor edge touching another monitor: no gutter there ("off"), or
-    // a gutter whose stashes stay on their own monitor ("contained").
-    innerEdges:      ["off", "contained"],
     gutterMax:       [160, 800],       // ... capped here on a wide screen (logical px)
     stageMargin:     [50, 150],        // compact screens: what each side keeps (logical px)
     defaultWidth:    [0.15, 0.50],     // a new app's stash, of the usable width
@@ -21,9 +18,11 @@ var SPEC = {
     minHeight:       [80, 240],        // logical px
     jitter:          [0, 1],           // how far each stash steps out past the tuck line, of 18 % of the gutter
     hairline:        "bool",           // the line around the stage is drawn
+    borders:         "bool",           // a stash's window border in its app's colour
     clickHold:       "bool",
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
+    openOnStage:     "bool",           // a new app window fills the stage under the pointer
     motionMs:        [0, 500],         // 0: windows jump
     hideTaskbar:     "bool",
     rail:            "bool",
@@ -36,19 +35,19 @@ var SPEC = {
 }
 
 var DEFAULTS = {
-    sides: "both", ratio: 0.16, innerEdges: "off", gutterMax: 420, stageMargin: 100,
-    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true,
-    clickHold: false, stashAppWindows: true, shake: true, motionMs: 500,
+    sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
+    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true, borders: true,
+    clickHold: false, stashAppWindows: true, shake: true, openOnStage: true, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
     startLogo: "accent", pocketScreen: "cursor"
 }
 
 // What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour
 // sections, as the Mac's reset covers the same group. Not the mode, the
-// hairline, the rail's settings, the exclude list, the monitors tuck runs
-// on (and how their inner edges behave) or remembered sizes.
+// hairline, the borders, the rail's settings, the exclude list, the monitors tuck runs
+// on or remembered sizes.
 var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight", "jitter",
-             "clickHold", "stashAppWindows", "shake", "motionMs"]
+             "clickHold", "stashAppWindows", "shake", "openOnStage", "motionMs"]
 
 // Fractions are kept as given; motionMs goes in steps of 10; other numbers
 // are whole.
@@ -136,6 +135,7 @@ function withMonitor(disabled, key, on) {
 // An older settings.json as today's. Safe to run on its own output.
 //   motion (bool)     -> motionMs: 0 when it was off, else 500
 //   gutterTint        dropped
+//   innerEdges        dropped (an inner edge's gutter never takes stashes)
 //   sizes {rw, rh}    handed back as legacySizes (gutter units: only the
 //                     service knows the screen to convert them with)
 //   exclude           without the built-ins, the rest once each
@@ -146,6 +146,7 @@ function migrate(d) {
     if (s.motionMs === undefined) s.motionMs = s.motion === undefined || s.motion === null || _bool(s.motion) ? 500 : 0
     delete s.motion
     delete s.gutterTint
+    delete s.innerEdges
     var legacy = null
     if (s.sizes !== undefined) {
         if (s.sizes && typeof s.sizes === "object") {
@@ -242,4 +243,45 @@ function candidates(clients, isExcluded, nameOf) {
     }
     out.sort(function(p, q) { return p.name.localeCompare(q.name) || p.exe.localeCompare(q.exe) })
     return out
+}
+
+// ── Border colours ────────────────────────────────────────────────────
+// `borderColors` in settings.json: program (lowercase exe) -> "#rrggbb", the
+// user's own colour for that app's stash border in place of its icon's.
+
+// What the settings window offers: strong enough for a 1 px line.
+var SWATCHES = ["#e74856", "#f7630c", "#ffb900", "#16c60c", "#00b7c3",
+                "#0078d4", "#8764b8", "#e3008c", "#c8c8c8", "#ffffff"]
+
+// A borderColors map from outside, with what isn't a program and a colour
+// left out; undefined if `v` isn't a map at all.
+function borderColors(v) {
+    if (v === undefined || v === null || typeof v !== "object" || Array.isArray(v)) return undefined
+    var out = {}
+    for (var k in v) {
+        var exe = ("" + k).trim().toLowerCase(), c = v[k]
+        if (exe === "" || typeof c !== "string" || !/^#[0-9a-f]{6}$/i.test(c.trim())) continue
+        out[exe] = c.trim().toLowerCase()
+    }
+    return out
+}
+
+// The settings window's rows: [{ exe, name, addr, color }], by name. `apps`
+// as runningApps gives it, for names and icons of the programs open now.
+function borderRows(map, apps) {
+    var out = []
+    for (var exe in (map || {})) {
+        var a = apps ? apps[exe] : undefined
+        out.push({ exe: exe, name: a ? a.name : appNameOf(exe), addr: a ? a.addr : "", color: map[exe] })
+    }
+    out.sort(function(p, q) { return p.name.localeCompare(q.name) || p.exe.localeCompare(q.exe) })
+    return out
+}
+
+// The colour a newly added app starts with: the first swatch nobody has yet.
+function nextSwatch(map) {
+    var used = {}
+    for (var k in (map || {})) used[map[k]] = true
+    for (var i = 0; i < SWATCHES.length; i++) if (!used[SWATCHES[i]]) return SWATCHES[i]
+    return SWATCHES[0]
 }

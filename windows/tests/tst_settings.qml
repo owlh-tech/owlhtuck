@@ -59,7 +59,7 @@ TestCase {
     // Reset covers the Gutters, Stashes and Behaviour sections only.
     function test_reset_keys() {
         compare(S.RESET.slice().sort(), ["clickHold", "defaultHeight", "defaultWidth", "gutterMax", "jitter", "minHeight",
-                                         "motionMs", "ratio", "shake", "sides", "stageMargin", "stashAppWindows"])
+                                         "motionMs", "openOnStage", "ratio", "shake", "sides", "stageMargin", "stashAppWindows"])
         for (var i = 0; i < S.RESET.length; i++) verify(S.DEFAULTS[S.RESET[i]] !== undefined, S.RESET[i])
     }
 
@@ -169,14 +169,28 @@ TestCase {
                        { exe: "code.exe", name: "Visual Studio Code", addr: "1" } ])
     }
 
-    // innerEdges is a plain setting; it stays out of Reset (the monitors
-    // and how their shared edges behave are not a Gutters default).
-    function test_inner_edges() {
-        compare(S.DEFAULTS.innerEdges, "off")
-        compare(S.valid("innerEdges", "contained"), "contained")
-        compare(S.valid("innerEdges", "off"), "off")
-        verify(S.valid("innerEdges", "on") === undefined)
-        verify(S.RESET.indexOf("innerEdges") < 0)
+    function test_border_colors() {
+        compare(S.borderColors(undefined), undefined)
+        compare(S.borderColors([]), undefined)
+        compare(S.borderColors({ "Code.exe": " #00FF00 ", "bad.exe": "red", "": "#123456", "n.exe": 5 }),
+                { "code.exe": "#00ff00" })
+        compare(S.borderRows({ "zed.exe": "#111111", "abc.exe": "#222222" }, { "zed.exe": { name: "Aardvark", addr: "1f" } }),
+                [{ exe: "zed.exe", name: "Aardvark", addr: "1f", color: "#111111" },
+                 { exe: "abc.exe", name: "Abc", addr: "", color: "#222222" }])
+        compare(S.nextSwatch({}), S.SWATCHES[0])
+        compare(S.nextSwatch({ "a.exe": S.SWATCHES[0] }), S.SWATCHES[1])
+        var all = {}
+        for (var i = 0; i < S.SWATCHES.length; i++) all["x" + i + ".exe"] = S.SWATCHES[i]
+        compare(S.nextSwatch(all), S.SWATCHES[0])
+    }
+
+    // innerEdges is gone (an inner edge's gutter never takes stashes): an
+    // older file's value is dropped, and it is no setting any more.
+    function test_inner_edges_gone() {
+        verify(S.DEFAULTS.innerEdges === undefined)
+        verify(S.valid("innerEdges", "contained") === undefined)
+        verify(S.migrate({ innerEdges: "contained", ratio: 0.2 }).settings.innerEdges === undefined)
+        compare(S.migrate({ innerEdges: "contained", ratio: 0.2 }).settings.ratio, 0.2)
     }
 
     // disabledMonitors is kept apart, like exclude: not a plain setting,

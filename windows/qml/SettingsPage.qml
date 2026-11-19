@@ -39,7 +39,7 @@ Item {
         return o
     }
     function put(key, v) {
-        v = _valid(key, v)
+        v = Settings.valid(key, v)
         if (v === undefined) return false
         var d = Object.assign({}, draft)
         if (v === service[key]) delete d[key]
@@ -55,15 +55,6 @@ Item {
         var v = Settings.sidesFor(l, r)
         return v !== null && put("sides", v)
     }
-    // Settings.valid, and the inner edges' two choices while Settings.js
-    // doesn't list them yet.
-    readonly property var innerEdgesChoices: ["off", "contained"]
-    function _valid(key, v) {
-        if (key === "innerEdges" && !Settings.SPEC.hasOwnProperty(key))
-            return innerEdgesChoices.indexOf(v) >= 0 ? v : undefined
-        return Settings.valid(key, v)
-    }
-
     // The monitors (Backend.monitors: id, key, label, x, y, w, h, primary),
     // for the per-monitor switch. A test sets them.
     property var monitors: backend ? backend.monitors : []
@@ -140,12 +131,14 @@ Item {
     property var _apps: ({})
     function refreshApps() { if (service.runningApps) _apps = service.runningApps() }
     readonly property var excludeRows: Settings.excludeRows(service.exclude, _apps)
+    readonly property var borderRows: Settings.borderRows(service.borderColors, _apps)
     function iconFor(addr, exe) { return addr ? "image://appicon/" + addr + "/" + exe + "/0" : "" }
 
     Component.onCompleted: refreshApps()
     Connections {
         target: page.service
         function onExcludeChanged() { page.refreshApps() }
+        function onBorderColorsChanged() { page.refreshApps() }
     }
 
     // Keyboard focus brings its control into view.
@@ -217,8 +210,7 @@ Item {
             }
 
             // ── Monitors ───────────────────────────────────────────
-            // With more than one connected: on which tuck runs, and what
-            // happens where two meet.
+            // With more than one connected: on which tuck runs.
             SettingsHeader { width: parent.width; visible: page.multiMonitor; text: "Monitors" }
 
             MonitorPicker {
@@ -231,21 +223,6 @@ Item {
                     ? "Click a monitor to turn tuck on or off there"
                     : "Tuck stays on at least one monitor. Turn another one on first."
                 onToggled: (key, on) => page.putMonitor(key, on)
-            }
-            SettingsCard {
-                width: parent.width
-                visible: page.multiMonitor
-                glyph: ""
-                title: "Inner edges"
-                description: "An inner edge is one that touches another monitor"
-                FluentComboBox {
-                    objectName: "innerEdgesCombo"
-                    anchors.verticalCenter: parent.verticalCenter
-                    model: [{ text: "No gutter", value: "off" },
-                            { text: "Gutter, stash kept on its monitor", value: "contained" }]
-                    currentValue: page.val("innerEdges")
-                    onActivated: (v) => page.put("innerEdges", v)
-                }
             }
 
             // ── Gutters ────────────────────────────────────────────
@@ -419,6 +396,117 @@ Item {
                     onClicked: page.service.forgetSizes()
                 }
             }
+            SettingsCard {
+                width: parent.width
+                glyph: ""
+                title: "Border in the app's colour"
+                description: "Taken from the app's icon"
+                FluentToggle {
+                    objectName: "bordersToggle"
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.val("borders")
+                    onToggled: (on) => page.put("borders", on)
+                }
+            }
+            // Applied at once, as the "Never stashed" list is.
+            SettingsExpander {
+                width: parent.width
+                glyph: ""
+                title: "Border colours"
+                description: "Your own colour for an app, in place of its icon's"
+                collapsible: false
+                trailing: FluentButton {
+                    id: addColour
+                    objectName: "addColourButton"
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                    text: "Add app"
+                    onClicked: {
+                        page.refreshApps()
+                        var c = page.service.borderCandidates()
+                        colourMenu.candidates = c
+                        colourMenu.items = c.map(function(a) {
+                            var icon = page.iconFor(a.addr, a.exe)
+                            return { text: a.name, icon: icon, glyph: icon ? "" : "" }
+                        })
+                        colourMenu.open(addColour, addColour.viaMouse)
+                    }
+                    FluentMenu {
+                        id: colourMenu
+                        objectName: "colourMenu"
+                        property var candidates: []
+                        emptyText: "No other apps have a window open"
+                        onPicked: (i) => page.service.setBorderColor(colourMenu.candidates[i].exe,
+                                                                     Settings.nextSwatch(page.service.borderColors))
+                    }
+                }
+
+                Repeater {
+                    model: page.borderRows
+                    SettingsCard {
+                        id: colourRow
+                        required property var modelData
+                        width: parent ? parent.width : 0
+                        sub: true
+                        title: modelData.name
+                        icon: page.iconFor(modelData.addr, modelData.exe)
+                        glyph: ""
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: page.px(12)
+                            Row {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: page.px(6)
+                                Repeater {
+                                    model: Settings.SWATCHES
+                                    Item {
+                                        id: swatch
+                                        required property string modelData
+                                        readonly property bool chosen: colourRow.modelData.color === modelData
+                                        objectName: "swatch_" + modelData
+                                        width: page.px(24); height: width
+                                        activeFocusOnTab: true
+                                        Accessible.role: Accessible.RadioButton
+                                        Accessible.name: modelData
+                                        Accessible.checked: chosen
+                                        Accessible.onPressAction: pick()
+                                        Keys.onSpacePressed: pick()
+                                        Keys.onReturnPressed: pick()
+                                        function pick() { page.service.setBorderColor(colourRow.modelData.exe, modelData) }
+                                        // The chosen one wears a ring.
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: width / 2
+                                            color: "transparent"
+                                            border.width: page.px(2)
+                                            border.color: Theme.app.winText
+                                            visible: swatch.chosen
+                                        }
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: parent.width - page.px(swatch.chosen ? 8 : 4); height: width
+                                            radius: width / 2
+                                            color: swatch.modelData
+                                            border.width: 1
+                                            border.color: Theme.app.controlStrokeSecondary
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: { ring.byMouse(); swatch.forceActiveFocus(); swatch.pick() }
+                                        }
+                                        FocusRing { id: ring; radius: 12 }
+                                    }
+                                }
+                            }
+                            FluentButton {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Remove"
+                                onClicked: page.service.setBorderColor(colourRow.modelData.exe, "")
+                            }
+                        }
+                    }
+                }
+            }
 
             // ── Behaviour ──────────────────────────────────────────
             SettingsHeader { width: parent.width; text: "Behaviour" }
@@ -453,6 +541,18 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     checked: page.val("stashAppWindows")
                     onToggled: (on) => page.put("stashAppWindows", on)
+                }
+            }
+            SettingsCard {
+                width: parent.width
+                glyph: ""
+                title: "Open new windows on the stage"
+                description: "Filling the stage of the monitor the pointer is on. Dialogs and popups open where their app puts them"
+                FluentToggle {
+                    objectName: "openOnStageToggle"
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.val("openOnStage")
+                    onToggled: (on) => page.put("openOnStage", on)
                 }
             }
             SettingsCard {
@@ -589,6 +689,7 @@ Item {
                 collapsible: false
                 trailing: FluentButton {
                     id: addApp
+                    objectName: "addAppButton"
                     anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                     text: "Add app"
                     onClicked: {

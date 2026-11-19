@@ -57,6 +57,9 @@ public:
         std::function<void(HWND, bool)> gone;                     // destroyed, or hidden
         std::function<void(HWND)> foreground, minimized, maximized;
         std::function<void(HWND, const QString &)> title;
+        // A top-level app window shown for the first time (not a dialog, a
+        // popup or a tool window), and where the pointer was then.
+        std::function<void(HWND, int, int)> opened;
         std::function<void()> windows;                            // a top-level window came, went or changed state
         std::function<void(const QString &)> fullscreen;          // monitors showing a fullscreen window, joined by '|', or ""
         std::function<void()> taskbarShown;                       // Explorer showed a taskbar
@@ -95,6 +98,8 @@ private:
     void unclip();
     std::pair<int, int> dragCentre(POINT p);
     void checkFullscreen();
+    void onShown(HWND h);
+    static bool isAppWindow(HWND h);
     void syncHotkeys();
     void rehookMouse();
 
@@ -159,5 +164,8 @@ private:
     ShakeDetector m_shake;
 
     std::unordered_set<HWND> m_zoomed;
+    // Top-level windows already seen shown (hook thread only): every one
+    // there at start, so only a window opened since counts as new.
+    std::unordered_set<HWND> m_known;
     QString m_fsMon;
 };

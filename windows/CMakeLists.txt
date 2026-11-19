@@ -34,6 +34,8 @@ qt_add_executable(tuck-win WIN32
     src/PocketHosting.h src/PocketHosting.cpp
     src/Autostart.h src/Autostart.cpp
     src/Mica.h src/Mica.cpp
+    src/BrandColor.h src/BrandColor.cpp
+    src/StashBorders.h src/StashBorders.cpp
     src/tuck-win.manifest
     src/tuck-win.rc
 )
@@ -94,3 +96,13 @@ qt_add_executable(swipe-tests tests/tst_swipe.cpp src/SwipeRecognizer.h src/Swip
 target_link_libraries(swipe-tests PRIVATE Qt6::Core Qt6::Test)
 qt_add_executable(shake-tests tests/tst_shake.cpp src/ShakeDetector.h src/ShakeDetector.cpp)
 target_link_libraries(shake-tests PRIVATE Qt6::Core Qt6::Test)
+
+# Border spike: the colour each open app's stash border would get, from its
+# icon. Read only; see tools/border-color-spike/main.cpp.
+qt_add_executable(border-color-spike tools/border-color-spike/main.cpp
+    src/BrandColor.h src/BrandColor.cpp
+    src/AppIcons.h src/AppIcons.cpp
+    src/Windows.h src/Windows.cpp)
+target_compile_definitions(border-color-spike PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(border-color-spike PRIVATE Qt6::Gui Qt6::Quick
+    user32 shell32 dwmapi shcore ole32 oleaut32 uuid version windowsapp)

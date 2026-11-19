@@ -18,15 +18,17 @@ QtObject {
     property bool clickHold: false
     property bool stashAppWindows: true
     property bool shake: true
+    property bool openOnStage: true
     property int motionMs: 500
     property bool hideTaskbar: false
     property bool hairline: true
+    property bool borders: true
+    property var borderColors: ({})
     property bool rail: true
     property string railPosition: "top"
     property string startButton: "pocket"
     property string startLogo: "accent"
     property string pocketScreen: "cursor"
-    property string innerEdges: "off"
     property var disabledMonitors: []
     property var exclude: ["steam\\.exe", "xboxgamebar\\.exe", "^game.*"]
     property int count: 3
@@ -46,13 +48,10 @@ QtObject {
         return true
     }
     // A plain setting, or the monitors without tuck (a list of keys, kept
-    // apart like `exclude`). innerEdges too while Settings.js doesn't
-    // list it.
+    // apart like `exclude`).
     function _valid(k, v) {
         if (k === "disabledMonitors")
             return Array.isArray(v) ? v.filter(function(x) { return typeof x === "string" }) : undefined
-        if (k === "innerEdges" && !Settings.SPEC.hasOwnProperty(k))
-            return v === "off" || v === "contained" ? v : undefined
         return Settings.valid(k, v)
     }
     function setValues(values) {
@@ -81,5 +80,14 @@ QtObject {
     function addExclude(exe) { _log("addExclude", exe); exclude = exclude.concat([Settings.excludeFor(exe)]); return true }
     function removeExclude(entry) { _log("removeExclude", entry); exclude = exclude.filter(function(x) { return x !== entry }); return true }
     function excludeCandidates() { return candidates }
+    function borderCandidates() { return candidates.filter(function(a) { return !svc.borderColors[a.exe] }) }
+    function setBorderColor(exe, color) {
+        _log("setBorderColor", exe, color)
+        var next = {}
+        for (var k in borderColors) if (k !== exe) next[k] = borderColors[k]
+        if (color) next[exe] = color
+        borderColors = next
+        return true
+    }
     function runningApps() { return { "xboxgamebar.exe": { name: "Xbox Game Bar", addr: "" } } }
 }

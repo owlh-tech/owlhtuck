@@ -52,6 +52,27 @@ Backend::Backend(QObject *parent) : QObject(parent)
 {
     qApp->installNativeEventFilter(this);
 
+    // Borders a crash left coloured go back to Windows' own; the stashes
+    // still stashed get theirs again with the service's first tracking.
+    StashBorders::restore(m_store.read(QStringLiteral("borders.json")).toStringList());
+    m_store.remove(QStringLiteral("borders.json"));
+    // An app that sets its own border colour (Windows Terminal and Claude, on
+    // every activation and deactivation) paints over a stash's, measured some
+    // 35 ms after the foreground changed. So for a while after each change
+    // the colours are set again every 10 ms: the app's own shows a frame at
+    // most, where one late pass left it up for 300 ms (a flash on every peek).
+    m_bordersT.setTimerType(Qt::PreciseTimer);
+    m_bordersT.setInterval(10);
+    connect(&m_bordersT, &QTimer::timeout, this, [this] {
+        m_borders.reassert();
+        if (m_bordersSince.elapsed() > 700) m_bordersT.stop();
+    });
+    connect(this, &Backend::foreground, this, [this] {
+        m_borders.reassert();
+        m_bordersSince.start();
+        m_bordersT.start();
+    });
+
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
@@ -109,6 +130,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.foreground = [=](HWND h) { post([=] { emit foreground(H(h)); }); };
     ev.minimized = [=](HWND h) { post([=] { emit minimized(H(h)); }); };
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
+    ev.opened = [=](HWND h, int x, int y) { post([=] { emit windowOpened(H(h), x, y); }); };
     ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };
     // At most one windowsChanged per beat, however busy the event stream;
     // the flag keeps the hook thread from posting once per event meanwhile.
@@ -144,6 +166,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
 
 Backend::~Backend()
 {
+    m_borders.clear();
     suppressSnap(false);
     suppressTaskbar(false);
     m_hooks.stop();
@@ -228,6 +251,13 @@ void Backend::setTracking(const QVariantMap &t)
         if (h) { m_stashes.insert(h); k.stashes.insert(h); }
     }
     m_hooks.setTracking(k);
+    StashBorders::Overrides own;
+    const QVariantMap colours = t.value("borderColors").toMap();
+    for (auto it = colours.cbegin(); it != colours.cend(); ++it) {
+        const QColor c = QColor::fromString(it.value().toString());
+        if (c.isValid()) own.insert(it.key().toLower(), c);
+    }
+    m_borders.sync(m_stashes, t.value("borders", true).toBool(), own);
 }
 
 void Backend::resetPointer() { m_hooks.resetPointer(); }

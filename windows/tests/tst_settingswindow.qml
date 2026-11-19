@@ -54,8 +54,10 @@ TestCase {
                 ["Stash mode", "Sides", "Left gutter", "Right gutter",
                  "Width", "Large screen", "At most (large screen)", "Small screen", "Line around the stage",
                  "Default size", "Width", "Height", "Minimum height", "Stagger", "Remembered sizes",
+                 "Border in the app's colour", "Border colours",
                  "Start at sign-in", "Keep a stash out after a click",
-                 "Win+Alt+H / L takes all the app's windows", "Shake a window to stash the others",
+                 "Win+Alt+H / L takes all the app's windows", "Open new windows on the stage",
+                 "Shake a window to stash the others",
                  "Animation time",
                  "Rail", "Position", "Start button opens", "Start button colour", "Hide the taskbar",
                  "Apps left alone", "Steam", "Xbox Game Bar", "^game.*"])
@@ -218,7 +220,7 @@ TestCase {
     }
 
     function test_never_stashed() {
-        var b = _button("Add app"), menu = findChild(page, "addMenu")
+        var b = findChild(page, "addAppButton"), menu = findChild(page, "addMenu")
         verify(b && menu)
         mouseClick(b)
         verify(menu.shown)
@@ -238,6 +240,33 @@ TestCase {
         compare(_cards().filter(function(c) { return c.title === "Steam" }).length, 0)
     }
 
+    function test_border_colours() {
+        var b = findChild(page, "addColourButton"), menu = findChild(page, "colourMenu")
+        verify(b && menu)
+        mouseClick(b)
+        verify(menu.shown)
+        compare(menu.items.map(function(i) { return i.text }), ["Visual Studio Code", "Notepad"])
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        // A new app starts on the first swatch nobody has.
+        compare(_called("setBorderColor"), [["setBorderColor", "code.exe", "#e74856"]])
+        verify(_cards().some(function(c) { return c.title === "Code" }))
+        waitForRendering(page)
+        var sw = findChild(page, "swatch_#0078d4")
+        verify(sw)
+        mouseClick(sw)
+        compare(svc.borderColors, { "code.exe": "#0078d4" })
+        waitForRendering(page)     // the row is made again with its new colour
+        verify(findChild(page, "swatch_#0078d4").chosen)
+        // Offered no more once it has a colour.
+        mouseClick(b)
+        compare(menu.items.map(function(i) { return i.text }), ["Notepad"])
+        keyClick(Qt.Key_Escape)
+        var remove = _all(page, function(c) { return c.accent !== undefined && c.text === "Remove" && c.visible })[0]
+        mouseClick(remove)
+        compare(svc.borderColors, {})
+    }
+
     // An ultrawide (the primary) with a 1080p to its right, as
     // Backend.monitors gives them.
     readonly property var twoMonitors: [
@@ -254,11 +283,11 @@ TestCase {
         verify(!p.visible)
         page.monitors = [twoMonitors[0]]
         verify(!p.visible)
-        compare(_cards().filter(function(c) { return c.title === "Inner edges" }).length, 0)
         page.monitors = twoMonitors
         waitForRendering(page)
         verify(p.visible)
-        compare(_cards().map(function(c) { return c.title }).slice(0, 3), ["Stash mode", "Inner edges", "Sides"])
+        // No card for inner edges: their gutters never take stashes.
+        compare(_cards().map(function(c) { return c.title }).slice(0, 2), ["Stash mode", "Sides"])
         // Drawn where they sit: the second to the right of the first, lower
         // down, and smaller.
         var t = _tiles()
@@ -326,27 +355,6 @@ TestCase {
         verify(page.putMonitor("k2", true))
         compare(page.val("disabledMonitors"), [])
         verify(t[0].on && t[1].on)
-    }
-
-    function test_inner_edges_combo() {
-        page.monitors = twoMonitors
-        waitForRendering(page)
-        var c = findChild(page, "innerEdgesCombo")
-        compare(c.currentIndex, 0)
-        c.forceActiveFocus()
-        keyClick(Qt.Key_Down)
-        compare(page.val("innerEdges"), "contained")
-        compare(svc.innerEdges, "off")
-        compare(page.pending, 1)
-        verify(!page.put("innerEdges", "both"), "not one of the choices")
-        mouseClick(findChild(page, "applyButton"))
-        compare(_called("setValues"), [["setValues", { innerEdges: "contained" }, undefined]])
-        compare(svc.innerEdges, "contained")
-        c.forceActiveFocus()
-        keyClick(Qt.Key_Up)
-        compare(page.val("innerEdges"), "off")
-        mouseClick(_button("Discard"))
-        compare(c.currentIndex, 1)
     }
 
     function test_buttons() {

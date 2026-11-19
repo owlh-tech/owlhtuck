@@ -27,17 +27,15 @@ rest by reading and by the owner on two screens.
 3. **Inner edges.** A monitor edge that touches another connected monitor
    (enabled or not; they share that edge with any vertical overlap for
    left/right, horizontal overlap for top/bottom) is an *inner edge*.
-   Setting `innerEdges`:
-   - `"off"` (default): no gutter on an inner left/right edge. Two monitors
-     side by side get one gutter each, on their outer sides. If neither side
-     of a monitor is left (it has neighbours both ways), it has no gutters
-     and stashes nothing, but still has its stage and rail.
-   - `"contained"`: the gutter stays, but a stash at that edge never crosses
-     it: at rest its outer edge sits at the monitor edge at most (the window
-     reaches further into the stage instead of hanging off). On a compact
-     monitor it tucks only as far as the edge allows.
-   In both modes, a stash never hangs off a top or bottom edge that touches
-   another monitor (spec 3.3's corner overhang only on free edges).
+   Each monitor is laid out as if it were the only one: the same gutters,
+   widths and stage. A gutter on an inner left/right edge is kept but takes
+   no stashes (it stays empty), so the stage and rail stay clear of the
+   seam and two monitors side by side stash on their outer sides only. One
+   with neighbours both ways stashes nothing, but still has its stage and
+   rail. (An `innerEdges` setting with a "contained" mode, stashes in an
+   inner gutter, was dropped on 2026-11-19.) A stash never hangs off a top
+   or bottom edge that touches another monitor (spec 3.3's corner overhang
+   only on free edges).
    The `sides` setting still applies on top of this, per monitor.
 4. **A rail on every enabled monitor**, the full rail: Start, programs,
    status, tray chevron, clock. A rail's middle shows only the programs whose
@@ -84,8 +82,9 @@ All sizes physical px, as today.
 
 - `service.zones`: id -> zone, **only enabled monitors**. Each zone keeps
   its fields and gains `key`, `label`, `primary` (bool), `compact` (bool),
-  `leftOn`, `rightOn` (bool: that monitor's gutters after `sides` and the
-  inner-edge rule), and `innerLeft`, `innerRight`, `innerTop`,
+  `leftOn`, `rightOn` (bool: whether that monitor's gutters take stashes,
+  after `sides` and the inner-edge rule; `GL` / `GR` are their widths, an
+  inner one included), and `innerLeft`, `innerRight`, `innerTop`,
   `innerBottom` (bool). Consumers use the zone's own flags, not global ones.
 - `service.zoneById(id)`, `service.primaryId`, `service.fullscreenMonitor`:
   as today. `primaryId` names the primary monitor even if it is disabled.
@@ -96,7 +95,6 @@ All sizes physical px, as today.
 - Settings (in `Settings.js`, saved in `settings.json`, settable with
   `set <key> <value>` and through the settings window exactly as `exclude`
   and the plain keys are today):
-  - `innerEdges`: `"off"` | `"contained"`, default `"off"`. A plain SPEC key.
   - `disabledMonitors`: array of monitor `key`s, default `[]`. Kept apart
     like `exclude` (not a plain SPEC key). `service.disabledMonitors` holds
     it. Not part of "Reset to defaults".

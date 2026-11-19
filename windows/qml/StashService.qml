@@ -64,6 +64,10 @@ QtObject {
     // A window from the stage shaken while dragged (by its title bar, or
     // anywhere with AltSnap) stashes every other one, as Win+Alt+Space.
     property bool   shake:       true
+    // A new app window (not a dialog or a popup) opens filling the stage of
+    // the monitor under the pointer; one that can't be resized, centred on
+    // it (Opening).
+    property bool   openOnStage: true
     // Windows travel to their places on one long ease-out of this many ms
     // (0: they jump).
     property int    motionMs:    500
@@ -73,6 +77,12 @@ QtObject {
     // The hairline around the stage (Backdrop.qml) is drawn. Off: the stage
     // has no outline, though stashes still tuck behind where it would be.
     property bool   hairline:    true
+    // A stash's window border in its app's own colour, from its icon
+    // (StashBorders.h). Off: Windows' own border.
+    property bool   borders:     true
+    // The user's own border colour per program (lowercase exe -> "#rrggbb"),
+    // in place of the one from its icon (Settings.borderColors).
+    property var    borderColors: ({})
     // The rail across the stage (Rail.qml), while the mode is on, at its top
     // or its bottom.
     property bool   rail:        true
@@ -93,9 +103,6 @@ QtObject {
     // as the user listed them. Windows' own shell (Settings.BUILTIN_EXCLUDE)
     // is left alone on top of these.
     property var    exclude:     []
-    // A monitor edge touching another monitor: "off" gives it no gutter,
-    // "contained" keeps one whose stashes stay on their own monitor.
-    property string innerEdges:  "off"
     // The monitors tuck leaves alone, by their stable `key` (so the choice
     // holds when one is plugged in again). Kept apart like `exclude`; the
     // last connected enabled monitor can't be switched off (setValue).
@@ -226,13 +233,13 @@ QtObject {
         var relayout = false
         for (var k in ch) if (_relayoutKeys.indexOf(k) >= 0) relayout = true
         if (ch.clickHold === false) released()
-        if (ch.shake !== undefined) _pushTracking()
+        if (ch.shake !== undefined || ch.borders !== undefined) _pushTracking()
         if (ch.hideTaskbar !== undefined) Backend.suppressTaskbar(ch.hideTaskbar)
         if (ch.rail !== undefined || ch.railPosition !== undefined) { _applyTopBar(); relayout = true }
         if (relayout) _relayoutSoon()
         return true
     }
-    readonly property var _relayoutKeys: ["ratio", "gutterMax", "sides", "minHeight", "stageMargin", "innerEdges",
+    readonly property var _relayoutKeys: ["ratio", "gutterMax", "sides", "minHeight", "stageMargin",
                                           "disabledMonitors", "jitter"]
 
     // The monitors tuck leaves alone (`set disabledMonitors <json or a,b>`,
@@ -311,6 +318,32 @@ QtObject {
         _save()
         return true
     }
+    // The settings window's border colours: `color` "" puts the app back on
+    // its icon's colour.
+    function setBorderColor(exe, color) {
+        exe = ("" + (exe || "")).toLowerCase()
+        if (!exe) return false
+        var one = {}
+        one[exe] = color
+        var v = Settings.borderColors(one)
+        var next = {}
+        for (var k in borderColors) if (k !== exe) next[k] = borderColors[k]
+        if (color) {
+            if (!v[exe]) return false
+            next[exe] = v[exe]
+        }
+        if (JSON.stringify(next) === JSON.stringify(borderColors)) return false
+        borderColors = next
+        _save()
+        _pushTracking()
+        return true
+    }
+    // What its "Add app" offers: as excludeCandidates, less the programs
+    // that have a colour already.
+    function borderCandidates() {
+        return excludeCandidates().filter(function(a) { return !root.borderColors[a.exe] })
+    }
+
     // What "Add app" offers: [{ exe, name, addr }], one per program with an
     // eligible window open now, not excluded already, sorted by name.
     function excludeCandidates() {
@@ -345,12 +378,17 @@ QtObject {
         return _onActive(function(st, a, c, rec) { _stashFocused(st, a, c, rec, side, hwnd) }, hwnd)
     }
     // `cy`: where it lands; by default its own height. The app's other
-    // windows always land at theirs.
+    // windows always land at theirs. A monitor whose gutter on that side
+    // takes no stashes (it touches another monitor) hands them on to the
+    // nearest one that way that does (Geo.sideZone): Win+Alt+H on the right
+    // of two monitors stashes into the left one's left gutter, at the same
+    // share of its height.
     function _stashFocused(st, a, c, rec, side, hwnd, cy) {
         var mon = rec ? rec.monitor : c.monitor, z = zones[mon]
-        if ((rec && rec.side === side) || !_sideOn(z, side)) return
+        var to = Geo.sideZone(zones, z, side)
+        if ((rec && rec.side === side && rec.monitor === (to && to.id)) || !to) return
         if (cy === undefined) cy = rec ? rec.rest.y + rec.rest.h / 2 : c.at[1] + c.size[1] / 2
-        _stashScattered(st, a, side, cy)
+        _stashAt(st, a, side, Geo.mapY(z, to, cy), to.id)
         if (hwnd || !stashAppWindows || !records[a] || records[a].side !== side) return
         var along = Geo.appWindows(st.clients, a, function(o) {
             return o.monitor === mon && !o.minimized && !o.cloaked && !records[o.addr]
@@ -358,7 +396,7 @@ QtObject {
         })
         for (var i = 0; i < along.length; i++) {
             var o = st.byAddr[along[i]]
-            _stashScattered(st, o.addr, side, o.at[1] + o.size[1] / 2)
+            _stashAt(st, o.addr, side, Geo.mapY(z, to, o.at[1] + o.size[1] / 2), to.id)
         }
     }
     // A 3-finger swipe, lifted (Touchpad.h): toward a side stashes the
@@ -533,7 +571,7 @@ QtObject {
             enabled: enabled, count: count, sides: sides, leftOn: leftOn, rightOn: rightOn,
             narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
             compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMons,
-            innerEdges: innerEdges, disabledMonitors: disabledMonitors,
+            disabledMonitors: disabledMonitors,
             zones: zones, spines: spines, records: records
         }
     }
@@ -729,7 +767,7 @@ QtObject {
             ratio: ratio, gutterMin: gutterMin, gutterMax: px(gutterMax),
             sides: sides, minFocusWidth: minFocusWidth, inset: inset,
             spinePad: spinePad, spineW: spineW, castGap: castGap, gaps: { t: g, r: g, b: g, l: g },
-            disabled: disabledMonitors, innerEdges: innerEdges, dpi: p.dpi || 96
+            disabled: disabledMonitors, dpi: p.dpi || 96
         })
         if (!r) return
         // Every snapshot comes through here, and a new `zones` object would
@@ -793,15 +831,16 @@ QtObject {
                       fl: z.fl, fr: z.fr, left: z.leftOn, right: z.rightOn, byCenter: !z.compact, scale: z.scale })
         }
         Backend.setTracking({ enabled: enabled, byCenter: !compact, shake: shake, scale: s, zones: zs,
-                              stashes: enabled ? Object.keys(records) : [] })
+                              stashes: enabled ? Object.keys(records) : [], borders: borders,
+                              borderColors: borderColors })
     }
     property Connections _recordsWatch: Connections {
         target: root._model
         function onRecordsChanged() { root._pushTracking() }
     }
 
-    // Does zone z stash on that side? (A zone with neighbours both ways and
-    // innerEdges "off" stashes nothing.)
+    // Does zone z stash on that side? (A gutter on an inner edge never
+    // does, so a zone with neighbours both ways stashes nothing.)
     function _sideOn(z, side) { return !!z && (side === "left" ? z.leftOn : side === "right" ? z.rightOn : false) }
     function _anySide(z) { return !!z && (z.leftOn || z.rightOn) }
 
@@ -812,7 +851,7 @@ QtObject {
         return { x: z.fl - z.inset, y: z.uy, w: (z.fr + z.inset) - (z.fl - z.inset), h: z.y1 + z.gap - z.uy }
     }
     function _shrink(r, d) { return { x: r.x + d, y: r.y + d, w: r.w - 2 * d, h: r.h - 2 * d } }
-    function hairline(z) { return _shrink(_stage(z), z.inset) }
+    function hairlineRect(z) { return _shrink(_stage(z), z.inset) }
     function _clampStage(r, z) { return _clampInto(r, _stage(z)) }
     function _clampInto(r, S) {
         var w = Math.min(r.w, S.w), h = Math.min(r.h, S.h)
@@ -1121,7 +1160,7 @@ QtObject {
     // fills; maximizing a fill puts it back to its size before. A monitor
     // tuck doesn't run on is left to Windows: maximized there is maximized.
     function _fillRect(z) {
-        return z ? _shrink(hairline(z), zonePx(z, 3)) : null
+        return z ? _shrink(hairlineRect(z), zonePx(z, 3)) : null
     }
     function _near(p, q) {
         return !!p && !!q && Math.abs(p.x - q.x) <= 4 && Math.abs(p.y - q.y) <= 4
@@ -1205,6 +1244,74 @@ QtObject {
         _send(ops)
     }
 
+    // ── Opening ───────────────────────────────────────────────────
+    // A new app window (Hooks::onShown: unowned, framed, not a tool window
+    // or a popup) goes onto the stage of the monitor the pointer is on,
+    // filling it; one that can't be resized keeps its size, centred there.
+    // Wherever the app put it (the spot of a stashed window of the same
+    // app, the last monitor it was on) doesn't count. Taken a beat after it
+    // shows, so the app has placed it and maximized it if it does: a
+    // maximize before then is this, not its user's (onMaximized). Left
+    // alone: the pointer on a monitor tuck doesn't run on, a window that is
+    // excluded, minimized, fullscreen or stashed by then.
+    // Some apps place their window again after it shows (Chromium sets its
+    // own bounds once it has moved monitor): it is looked at again twice,
+    // and filled again if it no longer is (not while it is in the hand).
+    property var _opening: ({})
+    property var _placed: ({})
+    property Timer _openT: Timer {
+        interval: 150
+        onTriggered: {
+            var list = root._opening
+            root._opening = ({})
+            root._query(function(st) { for (var h in list) root._openOnStage(st, h, list[h]) })
+        }
+    }
+    property Timer _recheckT: Timer {
+        interval: 400
+        onTriggered: root._query(function(st) { root._recheckOpened(st) })
+    }
+    function _onOpened(h, x, y) {
+        _dbg("open shown", h, "pointer", x, y, enabled && openOnStage ? "" : "(off)")
+        if (!enabled || !openOnStage || records[h]) return
+        _opening[h] = { x: x, y: y }
+        _openT.restart()
+    }
+    function _openPlace(c, z) {
+        var r = _rectOf(c), S = _stage(z)
+        var mid = _clampStage({ x: S.x + (S.w - r.w) / 2, y: S.y + (S.h - r.h) / 2, w: r.w, h: r.h }, z)
+        return c.resizable ? _fillOp(c.addr, mid, z) : { hwnd: c.addr, show: true, x: mid.x, y: mid.y, w: mid.w, h: mid.h }
+    }
+    function _openOnStage(st, h, at) {
+        var c = st.byAddr[h], z = Geo.zoneAt(zones, at.x, at.y)
+        _dbg("open place", h, c ? c.exe + " at " + JSON.stringify(_rectOf(c)) + (c.maximized ? " max" : "")
+                                              + (c.resizable ? "" : " fixed") + (_eligible(c) ? "" : " not eligible") : "no window",
+                     z ? "zone " + z.id : "no zone")
+        if (!enabled || !c || !z || records[h] || c.minimized || c.cloaked || !_eligible(c)) return
+        var op = _openPlace(c, z)
+        if (!op) return
+        Backend.apply([op])
+        _placed[h] = { z: z.id, at: { x: op.x, y: op.y, w: op.w, h: op.h }, left: 2 }
+        _recheckT.restart()
+    }
+    function _recheckOpened(st) {
+        var again = false
+        for (var h in _placed) {
+            var p = _placed[h], c = st.byAddr[h], z = zones[p.z]
+            p.left--
+            if (!c || !z || records[h] || c.minimized || (dragging && dragAddr === h)) { delete _placed[h]; continue }
+            var r = _rectOf(c), ok = !c.maximized && _near(r, p.at)
+            _dbg("open check", h, JSON.stringify(r), c.maximized ? "max" : "", ok ? "ok" : "moved, again")
+            if (!ok) {
+                var op = _openPlace(c, z)
+                if (op) { Backend.apply([op]); p.at = { x: op.x, y: op.y, w: op.w, h: op.h } }
+            }
+            if (p.left <= 0) delete _placed[h]
+            else again = true
+        }
+        if (again) _recheckT.restart()
+    }
+
     // ── Fullscreen ────────────────────────────────────────────────
     // Going fullscreen means "just this": what is out tucks, and the
     // monitor's stashes go to the bottom and are not raised while it lasts.
@@ -1249,9 +1356,7 @@ QtObject {
     // top that nothing covers. Writes each record's place (rest.x on the
     // tuck line, rest.y in the pile) and the spines: one along each strip
     // long enough for a few letters, between the window and the hairline.
-    // Not on a contained side: a window there tucks only to the monitor
-    // edge, so there is no room for one (its strip shows anyway). The
-    // window in the hand, and one cloaked, keep their spots until they are
+    // The window in the hand, and one cloaked, keep their spots until they are
     // back.
     function _pile(st) {
         var groups = {}, out = []
@@ -1273,7 +1378,6 @@ QtObject {
                 if (rec.rest.y !== laid[i].y || rec.rest.x !== x) { rec.rest.y = laid[i].y; rec.rest.x = x; moved = true }
                 rects.push({ x: x, y: rec.rest.y, w: rec.rest.w, h: rec.rest.h })
             }
-            if (Geo.contained(z, side)) continue
             for (var j = 0; j < laid.length; j++) {
                 var run = laid[j].run, cl = st.byAddr[laid[j].addr]
                 if (run.len < zonePx(z, spineMinGlyph)) continue
@@ -1461,7 +1565,8 @@ QtObject {
         // Minimized by its user, or hidden by its app: it leaves the stash,
         // coming back on stage when it is restored. Maximized: see Fill.
         function onMinimized(h) { root._release(h, "min") }
-        function onMaximized(h) { root._onMaximized(h) }
+        function onMaximized(h) { if (!root._opening[h]) root._onMaximized(h) }
+        function onWindowOpened(h, x, y) { root._onOpened(h, x, y) }
         function onWindowGone(h, destroyed) {
             if (!root.records[h]) return
             if (destroyed) { root._model.remove([h]); root._tidySoon(); Backend.resetPointer() }
@@ -1566,6 +1671,8 @@ QtObject {
             if (v !== undefined && root[k] !== v) root[k] = v
         }
         if (Array.isArray(n.exclude)) exclude = n.exclude
+        var bc = Settings.borderColors(n.borderColors)
+        if (bc !== undefined && JSON.stringify(bc) !== JSON.stringify(borderColors)) borderColors = bc
         var dm = Settings.monitorKeys(n.disabledMonitors)
         if (dm !== undefined && !Settings.sameMonitors(dm, disabledMonitors)) disabledMonitors = dm
         if (n.sizeShares !== undefined) sizeMemory = Settings.shares(n.sizeShares)
@@ -1606,6 +1713,7 @@ QtObject {
             else if (root.enabled) {
                 if (held && !root.clickHold) root.released()
                 Backend.suppressTaskbar(root.hideTaskbar)
+                root._pushTracking()
                 root._applyTopBar()
                 root._relayoutSoon()
             }
@@ -1643,6 +1751,7 @@ QtObject {
         var d = { enabled: enabled }
         for (var k in Settings.SPEC) d[k] = root[k]
         d.exclude = exclude
+        d.borderColors = borderColors
         d.disabledMonitors = disabledMonitors
         d.sizeShares = sizeMemory
         if (_legacySizes) d.sizes = _legacySizes      // not converted yet: kept as they were

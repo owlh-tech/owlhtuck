@@ -212,16 +212,21 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   `defaultWidth` (0.15 to 0.50) and `defaultHeight` (0.20 to 0.90),
   `minHeight`, `jitter` (0 to 1: how far each stash steps out past the tuck
   line, by its own amount; 0 by default), `hairline` (the line around the
-  stage drawn or not; on by default), `clickHold`, `stashAppWindows`, `motionMs` (0 to 500; 0:
+  stage drawn or not; on by default), `borders` (a stash's window border
+  in its app's colour, taken from its icon; on by default), `borderColors`
+  (program -> `#rrggbb`: your own border colour for an app, set under
+  Border colours in the settings), `clickHold`, `stashAppWindows`, `openOnStage` (a new app window fills the stage of
+  the pointer's monitor), `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
   (pocket | palette | start; pocket by default), `startLogo` (accent |
   colorful: the Start button's squares in the accent colour or Windows' four
   colours), `pocketScreen` (cursor | primary | a monitor's key: where
-  Pocket opens), `innerEdges` (off |
-  contained), `disabledMonitors` (monitor device paths tuck is off on),
+  Pocket opens), `disabledMonitors` (monitor device paths tuck is off on),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizeShares` (remembered
   sizes, as shares of the usable area). Edits are picked up while it runs.
+- `borders.json`: the windows whose border tuck has coloured, so the next
+  start can give them Windows' own border back after a crash.
   A file from before (`motion`, `gutterTint`, `sizes` in gutter units) is
   converted on the first start.
 - `stash-records.json`: the stashes, keyed by window handle. Handles survive

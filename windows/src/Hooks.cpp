@@ -83,6 +83,11 @@ void Hooks::run()
     if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
     HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
     const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    // What is there already is not new.
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        reinterpret_cast<Hooks *>(lp)->m_known.insert(h);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(this));
     HWINEVENTHOOK hooks[] = {
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, winEventProc, 0, 0, flags),
         SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, winEventProc, 0, 0, flags),
@@ -569,6 +574,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         break;
     case EVENT_OBJECT_UNCLOAKED:
     case EVENT_OBJECT_SHOW: {
+        onShown(h);
         wchar_t cls[32];
         if (!GetClassNameW(h, cls, 32)) break;
         if (!wcscmp(cls, L"ControlCenterWindow")) { if (m_ev.flyoutShown) m_ev.flyoutShown(h); }
@@ -578,12 +584,44 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     }
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
-        if (ev == EVENT_OBJECT_DESTROY) m_zoomed.erase(h);
+        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); }
         if (isStash(h)) {
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
         }
         break;
     }
+}
+
+// A top-level window shown, or uncloaked, for the first time: once it is
+// visible and not cloaked it is known, and reported if it is an app window.
+// Many apps show a window cloaked and uncloak it when it is painted, so a
+// cloaked one waits for its uncloak.
+void Hooks::onShown(HWND h)
+{
+    if (GetAncestor(h, GA_ROOT) != h || m_known.count(h) || !IsWindowVisible(h)) return;
+    DWORD cloaked = 0;
+    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    if (cloaked) return;
+    m_known.insert(h);
+    if (!m_enabled || !m_ev.opened || !isAppWindow(h)) return;
+    POINT p{};
+    GetCursorPos(&p);
+    m_ev.opened(h, p.x, p.y);
+}
+
+// A window an app opens as a window of its own: not owned (a dialog, a
+// popup of its app), not a tool window, menu or always-on-top overlay, with
+// a frame or a caption (not a splash screen) and big enough to be one.
+bool Hooks::isAppWindow(HWND h)
+{
+    if (GetWindow(h, GW_OWNER)) return false;
+    const LONG_PTR st = GetWindowLongPtrW(h, GWL_STYLE), ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+    if (st & WS_CHILD) return false;
+    if (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST)) return false;
+    if ((st & WS_CAPTION) != WS_CAPTION && !(st & WS_THICKFRAME)) return false;
+    RECT r{};
+    if (!GetWindowRect(h, &r)) return false;
+    return r.right - r.left >= 240 && r.bottom - r.top >= 160;
 }
 
 // Every monitor whose front window covers it whole (and isn't maximized,

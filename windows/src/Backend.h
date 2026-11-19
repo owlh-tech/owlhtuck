@@ -4,6 +4,7 @@
 #include "Hooks.h"
 #include "Motion.h"
 #include "PocketHosting.h"
+#include "StashBorders.h"
 #include "Status.h"
 #include "Store.h"
 #include "Touchpad.h"
@@ -11,6 +12,7 @@
 #include "Windows.h"
 
 #include <QAbstractNativeEventFilter>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -67,7 +69,10 @@ public:
     // physical px, 0 for none); a monitor not listed gets none.
     Q_INVOKABLE void setGutters(const QVariantList &list);
     // What the trackers need: { enabled, byCenter, scale, zones: [{ x0, x1,
-    // y0, y1, uy, fl, fr, left, right, byCenter? }], stashes: [hwnd] }. A
+    // y0, y1, uy, fl, fr, left, right, byCenter? }], stashes: [hwnd],
+    // borders, borderColors }. `borders`: the stashes get their app's
+    // colour as their window border, or the user's own for that program
+    // (`borderColors`, lowercase exe -> "#rrggbb"; StashBorders.h). A
     // zone's own `byCenter` (its monitor is wide) stands over the global one.
     Q_INVOKABLE void setTracking(const QVariantMap &t);
     Q_INVOKABLE void resetPointer();
@@ -155,6 +160,8 @@ signals:
     void foreground(const QString &hwnd);
     void minimized(const QString &hwnd);
     void maximized(const QString &hwnd);
+    // A new app window shown (Hooks::onShown), and where the pointer was.
+    void windowOpened(const QString &hwnd, int x, int y);
     void titleChanged(const QString &hwnd, const QString &title);
     void fullscreen(const QString &monitor);
     // Windows opened, closed, minimized, restored or focused (throttled).
@@ -188,6 +195,12 @@ private:
     bool m_touchpadSeen = false, m_touchpadKnown = false, m_threeFree = false;
     Motion m_motion{ &m_win };
     QSet<HWND> m_stashes;
+    StashBorders m_borders{ [this](const QStringList &hwnds) {
+        if (hwnds.isEmpty()) m_store.remove(QStringLiteral("borders.json"));
+        else m_store.write(QStringLiteral("borders.json"), hwnds);
+    } };
+    QTimer m_bordersT;              // reasserts after a foreground change
+    QElapsedTimer m_bordersSince;   // ... for this long
     QList<HWND> m_backdrops;
     QVariantList m_monitors;
     QTimer m_displayT;
