@@ -578,11 +578,13 @@ void Windows::apply(const QVariantList &ops)
 
     bool restacked = false;
     const UINT zf = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    std::vector<Op *> bottoms;
     for (auto &o : list) {
         if (!o.z) continue;
         UINT f = zf | (o.hung ? SWP_ASYNCWINDOWPOS : 0);
         if (o.z < 0) {
-            SetWindowPos(o.h, HWND_BOTTOM, 0, 0, 0, 0, f);
+            bottoms.push_back(&o);
+            continue;
         } else if (GetWindowLongW(o.h, GWL_EXSTYLE) & WS_EX_TOPMOST) {
             SetWindowPos(o.h, HWND_TOP, 0, 0, 0, 0, f);
         } else {
@@ -593,6 +595,47 @@ void Windows::apply(const QVariantList &ops)
             SetWindowPos(o.h, HWND_NOTOPMOST, 0, 0, 0, 0, f);
         }
         restacked = true;
+    }
+    // To the bottom, the first of them ending on top of the others. Sent
+    // down one by one in that order, the first lay under the rest until
+    // each had followed: a pile already in order was scrambled for a few
+    // frames on every tuck (its windows flashed through one another). So
+    // they are placed from the back, each straight to its final spot, and
+    // one that is there already is not touched: no step puts a window on
+    // the wrong side of another, and a pile in order costs no call at all.
+    if (!bottoms.empty()) {
+        // Takes no place in what is seen of the z-order.
+        auto unseen = [this](HWND w) {
+            if (m_backdrops.contains(w) || !IsWindowVisible(w) || IsIconic(w)) return true;
+            DWORD cloaked = 0;
+            if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked) return true;
+            wchar_t cls[16];
+            return GetClassNameW(w, cls, 16) > 0 && (!wcscmp(cls, L"Progman") || !wcscmp(cls, L"WorkerW"));
+        };
+        auto nextSeen = [&unseen](HWND w) {
+            do w = GetWindow(w, GW_HWNDNEXT); while (w && unseen(w));
+            return w;
+        };
+        HWND under = nullptr;   // the one placed last: this one goes right above it
+        for (auto it = bottoms.rbegin(); it != bottoms.rend(); ++it) {
+            const Op &o = **it;
+            UINT f = zf | (o.hung ? SWP_ASYNCWINDOWPOS : 0);
+            if (nextSeen(o.h) != under) {
+                if (!under) {
+                    SetWindowPos(o.h, HWND_BOTTOM, 0, 0, 0, 0, f);
+                    restacked = true;
+                } else {
+                    // Below whatever is right above `under`. Not below a
+                    // topmost window, which could take it into that band.
+                    HWND above = GetWindow(under, GW_HWNDPREV);
+                    if (above != o.h) {
+                        bool band = above && !(GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST);
+                        SetWindowPos(o.h, band ? above : HWND_TOP, 0, 0, 0, 0, f);
+                    }
+                }
+            }
+            under = o.h;
+        }
     }
     if (restacked)
         for (HWND b : m_backdrops) SetWindowPos(b, HWND_BOTTOM, 0, 0, 0, 0, zf);
