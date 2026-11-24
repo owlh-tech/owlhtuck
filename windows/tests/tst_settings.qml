@@ -111,6 +111,12 @@ TestCase {
     }
 
     function test_convert_sizes() {
+        var by = S.sizesByScreen({ "a.exe": { "3440x1440": { w: 860.4, h: 700 }, "bad": { w: 1, h: 1 },
+                                              "1920x1200": { w: 0, h: 5 } }, "b.exe": [], "c.exe": { "1x1": null } })
+        compare(Object.keys(by), ["a.exe"])
+        compare(Object.keys(by["a.exe"]), ["3440x1440"])
+        compare(by["a.exe"]["3440x1440"].w, 860)
+        compare(Object.keys(S.sizesByScreen(null)).length, 0)
         var out = S.convertSizes({ "a.exe": { rw: 2, rh: 1 } }, 400, 3200, 1600)
         compare(out["a.exe"].fw, 0.25)
         compare(out["a.exe"].fh, 0.25)

@@ -223,8 +223,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   colours), `pocketScreen` (cursor | primary | a monitor's key: where
   Pocket opens), `disabledMonitors` (monitor device paths tuck is off on),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
-  own shell is always left alone on top of these), `sizeShares` (remembered
-  sizes, as shares of the usable area). Edits are picked up while it runs.
+  own shell is always left alone on top of these), `sizesByScreen` (remembered
+  sizes in px, per app and screen size), `sizeShares` (sizes remembered
+  before that, as shares of the usable area; only read). Edits are picked up while it runs.
 - `borders.json`: the windows whose border tuck has coloured, so the next
   start can give them Windows' own border back after a crash.
   A file from before (`motion`, `gutterTint`, `sizes` in gutter units) is

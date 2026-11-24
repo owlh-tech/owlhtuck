@@ -151,9 +151,6 @@ function zonesFor(monitors, o) {
             // between it and the hairline for its spine.
             tl: u.ux + inset + GL - tuckOff,
             tr: u.ux + u.uw - inset - GR + tuckOff,
-            // Stashes scale with this when the zones change: the gutter on a
-            // widescreen, the gutter it WOULD have on a compact one.
-            unit: compact ? Math.round(o.ratio * u.uw) : G,
             left:  { x0: u.ux + g.l,                         x1: u.ux + GL + 2 * inset - g.l },
             right: { x0: u.ux + u.uw - GR - 2 * inset + g.r, x1: u.ux + u.uw - g.r },
             y0: u.uy + g.t,
@@ -245,13 +242,28 @@ function yRange(z, h) {
 }
 function restY(z, h, y) { var r = yRange(z, h); return Math.round(Math.max(r.lo, Math.min(r.hi, y))) }
 
-// An arrival's size: what you last gave its app in the stash (memory:
-// key -> { fw, fh }, shares of the usable width and height; `keys` its
-// app's keys, most specific first, or one key), else the default size (o:
+// A screen size, as sizes are remembered under: the monitor's resolution.
+function screenKey(z) { return z.mw + "x" + z.mh }
+
+// An arrival's size: what you last gave its app in the stash on a screen
+// this size (sized: key -> { "3440x1440": { w, h } }, px; `keys` its app's
+// keys, most specific first, or one key), else the default size (o:
 // { defaultWidth, defaultHeight, minHeight }), at most half the width and
 // 90 % of the height. A size you gave is kept whatever its share: capped,
 // a stash wider than half the screen came back narrower every time.
+// `memory` is what was remembered before sizes were kept per screen size
+// (key -> { fw, fh }, shares of the usable width and height): it counts
+// for an app until a size is given on this screen size.
 var maxShareW = 0.50, maxShareH = 0.90
+function rememberedPx(sized, keys, screen) {
+    if (!sized) return null
+    keys = Array.isArray(keys) ? keys : [keys]
+    for (var i = 0; i < keys.length; i++) {
+        var e = keys[i] && sized[keys[i]] ? sized[keys[i]][screen] : null
+        if (e && e.w > 0 && e.h > 0) return e
+    }
+    return null
+}
 function remembered(memory, keys) {
     if (!memory) return null
     keys = Array.isArray(keys) ? keys : [keys]
@@ -261,10 +273,11 @@ function remembered(memory, keys) {
     }
     return null
 }
-function arrivalSize(z, compact, keys, memory, o) {
-    var m = remembered(memory, keys)
-    var w = (m ? m.fw : Math.min(maxShareW, o.defaultWidth)) * z.uw
-    var h = (m ? m.fh : Math.min(maxShareH, o.defaultHeight)) * z.uh
+function arrivalSize(z, compact, keys, memory, o, sized) {
+    var p = rememberedPx(sized, keys, screenKey(z))
+    var m = p ? null : remembered(memory, keys)
+    var w = p ? p.w : (m ? m.fw : Math.min(maxShareW, o.defaultWidth)) * z.uw
+    var h = p ? p.h : (m ? m.fh : Math.min(maxShareH, o.defaultHeight)) * z.uh
     h = Math.max(o.minHeight, Math.min(z.y1 - z.y0, h))
     // Compact: never wider than the screen can show at once, so a peek
     // really brings all of it in.

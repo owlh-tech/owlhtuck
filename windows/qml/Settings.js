@@ -197,6 +197,25 @@ function shares(o) {
     return out
 }
 
+// Sizes remembered per screen size ({ app: { "3440x1440": { w, h } } }, px)
+// as settings.json has them, without anything broken.
+function sizesByScreen(o) {
+    var out = {}
+    if (!o || typeof o !== "object" || Array.isArray(o)) return out
+    for (var app in o) {
+        var by = o[app], keep = null
+        if (!by || typeof by !== "object" || Array.isArray(by)) continue
+        for (var screen in by) {
+            var m = by[screen]
+            if (!/^[0-9]+x[0-9]+$/.test(screen) || !m || !(m.w > 0) || !(m.h > 0)) continue
+            keep = keep || {}
+            keep[screen] = { w: Math.round(m.w), h: Math.round(m.h) }
+        }
+        if (keep) out[app] = keep
+    }
+    return out
+}
+
 // The entry for a program, as the settings window adds it (`code\.exe`).
 function excludeFor(exe) { return ("" + exe).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") }
 // The program an entry names, read back.

@@ -31,7 +31,6 @@ TestCase {
         var z = Geo.zonesFor([mon(3440)], opts({})).zones["A"]
         compare(z.uw, 3440)
         compare(z.uh, 1400)
-        compare(z.unit, 420)
     }
 
     // A monitor at (x, y), w x h, its work area all but 40 px at the bottom.
@@ -177,7 +176,6 @@ TestCase {
         verify(a.innerLeft && l.innerRight)                       // overlapping only in part
         compare([a.GL, a.GR, l.GL, l.GR], [420, 420, 100, 100])
         verify(!a.leftOn && a.rightOn && l.leftOn && !l.rightOn)
-        compare(l.unit, Math.round(0.16 * 1920))
         // A 4K screen at 150 % shows 2560 px: compact, its sizes at its scale.
         var k = Geo.zonesFor([ms[0], at("K", 3440, 0, 3840, 2160, { dpi: 144 })], opts({ dpi: 96 })).zones["K"]
         verify(k.compact)
@@ -216,7 +214,7 @@ TestCase {
     }
 
     function zone() {
-        return { uw: 3000, uh: 1500, mw: 3000, y0: 8, y1: 1492, left: { x0: 8, x1: 500 }, right: { x0: 2500, x1: 2992 } }
+        return { uw: 3000, uh: 1500, mw: 3000, mh: 1540, y0: 8, y1: 1492, left: { x0: 8, x1: 500 }, right: { x0: 2500, x1: 2992 } }
     }
     readonly property var defs: ({ defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120 })
 
@@ -300,6 +298,17 @@ TestCase {
         compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0, fh: 0.2 } }, defs), [900, 600])
         compare(Geo.arrivalSize(z, false, "a.exe", {}, { defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 700 }),
                 [900, 700])
+        // A size given on a screen this size: those pixels, before any
+        // share, and only on that screen size.
+        var px = { "a.exe": { "1920x1200": { w: 400, h: 300 } } }
+        px["a.exe"][Geo.screenKey(z)] = { w: 777, h: 555 }
+        compare(Geo.arrivalSize(z, false, "a.exe", { "a.exe": { fw: 0.2, fh: 0.2 } }, defs, px), [777, 555])
+        compare(Geo.arrivalSize(z, false, ["a.exe|app", "a.exe"], {}, defs, px), [777, 555])
+        var other = zone()
+        other.mw = 1111
+        compare(Geo.arrivalSize(other, false, "a.exe", { "a.exe": { fw: 0.2, fh: 0.2 } }, defs, px), [600, 300])
+        compare(Geo.arrivalSize(other, false, "a.exe", {}, defs, px), [900, 600])
+        compare(Geo.arrivalSize(z, false, "b.exe", {}, defs, px), [900, 600])
         // Taller than the zone: kept to it.
         var low = zone()
         low.y1 = 1000

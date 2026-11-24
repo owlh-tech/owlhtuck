@@ -5,7 +5,7 @@ import "Poses.js" as Poses
 // StashService owns one of these; nothing else should edit it.
 //
 // A record is one stashed window:
-//   { addr, side, monitor, rest: { x, y, w, h }, z, exe, unit,
+//   { addr, side, monitor, rest: { x, y, w, h }, z, exe, screen,
 //     pre: { maximized, rect: { x, y, w, h } }, pose }
 //   addr     the HWND as lowercase hex, no 0x
 //   monitor  the monitor whose zone it lives in (device name); set when it is
@@ -14,7 +14,8 @@ import "Poses.js" as Poses
 //            turns it into a position)
 //   z        arrival order: in front among stashes at the same height
 //   exe      its process, so a restart only re-adopts the same app's window
-//   unit     the gutter unit its size was set against, so a relayout scales it
+//   screen   the screen size its size is for (StashGeometry.screenKey): on
+//            another one (its monitor unplugged) it takes its app's size there
 //   pre      how it was before it was stashed, for the way back
 //   pose     rest | tucked | peek | held | landing
 //

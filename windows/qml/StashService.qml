@@ -39,12 +39,18 @@ QtObject {
     property real   ratio:       0.16         // gutter width per side, of usable width
     // ... at most this on a wide screen (logical px), as on the Mac.
     property int    gutterMax:   420
-    // App -> { fw, fh }: the size you last gave that app's stash by hand, as
-    // shares of the usable width and height. Saved as `sizeShares`. An app
-    // is its exe, or "exe|appid" for one that names itself on its window
-    // (_sizeKeys).
+    // App -> { "3440x1440": { w, h } }: the size (px) you last gave that
+    // app's stash by hand on a screen of that size (Geo.screenKey), which
+    // its stashes get there until you give another. Saved as
+    // `sizesByScreen`. An app is its exe, or "exe|appid" for one that names
+    // itself on its window (_sizeKeys).
+    property var    sizeByScreen: ({})
+    // App -> { fw, fh }: what was remembered before sizes were kept per
+    // screen size, as shares of the usable width and height (`sizeShares`).
+    // Only read: it counts for an app on a screen size where no size has
+    // been given yet.
     property var    sizeMemory:  ({})
-    readonly property int rememberedCount: Object.keys(sizeMemory).length
+    readonly property int rememberedCount: Object.keys(Object.assign({}, sizeMemory, sizeByScreen)).length
     // A new app's stash, as shares of the usable width and height.
     property real   defaultWidth:  0.30
     property real   defaultHeight: 0.40
@@ -498,19 +504,19 @@ QtObject {
         })
         return "ok"
     }
-    function forgetSizes() { sizeMemory = ({}); _legacySizes = null; _save(); return "ok" }
+    function forgetSizes() { sizeByScreen = ({}); sizeMemory = ({}); _legacySizes = null; _save(); return "ok" }
 
-    // An app's size in the stash, as shares of its zone's usable width and
-    // height. Only a size you gave a stash by hand is kept (_handleDrop);
-    // the default is never written down.
+    // An app's size in the stash on a screen the size of zone z's, in px.
+    // Only a size you gave a stash by hand is kept (_handleDrop); the
+    // default is never written down.
     function _remember(key, size, z) {
-        if (!key || !z || !(z.uw > 0) || !(z.uh > 0)) return
-        var m = { fw: +(size[0] / z.uw).toFixed(4), fh: +(size[1] / z.uh).toFixed(4) }
-        var o = sizeMemory[key]
-        if (o && Math.abs(o.fw - m.fw) * z.uw <= 2 && Math.abs(o.fh - m.fh) * z.uh <= 2) return
-        var mem = Object.assign({}, sizeMemory)
-        mem[key] = m
-        sizeMemory = mem
+        if (!key || !z || !(size[0] > 0) || !(size[1] > 0)) return
+        var screen = Geo.screenKey(z), o = (sizeByScreen[key] || {})[screen]
+        if (o && o.w === size[0] && o.h === size[1]) return
+        var mem = Object.assign({}, sizeByScreen)
+        mem[key] = Object.assign({}, mem[key])
+        mem[key][screen] = { w: size[0], h: size[1] }
+        sizeByScreen = mem
         _save()
     }
     // What a window's size is remembered under, most specific first. Apps
@@ -865,8 +871,10 @@ QtObject {
     }
 
     // Zones moved (ratio, sides, monitors, DPI, a monitor switched on or
-    // off). Each stash keeps its own shape and spot, scaled with the gutter
-    // unit and kept inside the zone; one whose side was switched off moves
+    // off). Each stash keeps its own size and spot, kept inside the zone; on
+    // a screen of another size (its monitor unplugged, another resolution)
+    // it takes the size its app has there, as an arrival does
+    // (_arrivalSize). One whose side was switched off moves
     // to the other side. One whose monitor is gone (unplugged) comes to the
     // monitor its window is on if tuck runs there, else the main zone. One
     // whose monitor was switched off, or whose zone stashes nothing any
@@ -886,12 +894,14 @@ QtObject {
             if (!_anySide(z)) { back.push(a); continue }
             var r = rec.rest
             if (!_sideOn(z, rec.side)) rec.side = z.leftOn ? "left" : "right"
-            var f = z.unit / Math.max(1, rec.unit || z.unit)
-            var w = c.resizable ? Math.round(r.w * f) : r.w
-            var h = c.resizable ? Math.round(Math.min(z.y1 - z.y0, r.h * f)) : r.h
+            var screen = Geo.screenKey(z)
+            var sz = c.resizable && rec.screen && rec.screen !== screen ? _arrivalSize(z, c) : [r.w, r.h]
+            var w = c.resizable ? Math.min(z.compact ? z.right.x1 - z.left.x0 : z.mw, sz[0]) : sz[0]
+            var h = c.resizable ? Math.min(z.y1 - z.y0, sz[1]) : sz[1]
             var y = stranded ? Math.round((z.y0 + z.y1) / 2 - h / 2) : r.y
             rec.rest = { x: Geo.pileX(z, rec.side, a, w, jitter), y: Geo.restY(z, h, y), w: w, h: h }
-            rec.unit = z.unit
+            rec.screen = screen
+            delete rec.unit; delete rec.uw; delete rec.uh       // what records had before
         }
         var fops = back.length ? _unstashOps(st, back, null, "") : []
         if (back.length) _model.remove(back)
@@ -961,7 +971,8 @@ QtObject {
         }
         var rec = prev || { addr: a, exe: c.exe, pre: pre || { maximized: !!c.maximized, rect: _rectOf(c) } }
         var size = _arrivalSize(z, c)
-        rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe; rec.unit = z.unit
+        rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe
+        rec.screen = Geo.screenKey(z)
         rec.rest = { x: Geo.pileX(z, side, a, size[0], jitter), y: Geo.restY(z, size[1], cy - size[1] / 2),
                      w: size[0], h: size[1] }
         rec.z = _model.nextZ()
@@ -977,7 +988,8 @@ QtObject {
     function _arrivalSize(z, c) {
         if (!c.resizable) return [c.size[0], c.size[1]]
         return Geo.arrivalSize(z, z.compact, _sizeKeys(c), sizeMemory,
-                               { defaultWidth: defaultWidth, defaultHeight: defaultHeight, minHeight: zonePx(z, minHeight) })
+                               { defaultWidth: defaultWidth, defaultHeight: defaultHeight, minHeight: zonePx(z, minHeight) },
+                               sizeByScreen)
     }
 
     // A keyboard arrival joins the pile at its own height (cy). Nothing to
@@ -1124,7 +1136,7 @@ QtObject {
         var size = _arrivalSize(z, T)
         // Its place in the pile: the stash's own top edge.
         var nr = {
-            addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, unit: z.unit, z: rec.z,
+            addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, screen: Geo.screenKey(z), z: rec.z,
             rest: { x: Geo.pileX(z, rec.side, t, size[0], jitter), y: Geo.restY(z, size[1], rec.rest.y),
                     w: size[0], h: size[1] },
             pre: { maximized: !!T.maximized || tf, rect: tr }, pose: "tucked"
@@ -1676,6 +1688,7 @@ QtObject {
         var dm = Settings.monitorKeys(n.disabledMonitors)
         if (dm !== undefined && !Settings.sameMonitors(dm, disabledMonitors)) disabledMonitors = dm
         if (n.sizeShares !== undefined) sizeMemory = Settings.shares(n.sizeShares)
+        if (n.sizesByScreen !== undefined) sizeByScreen = Settings.sizesByScreen(n.sizesByScreen)
         if (m.legacySizes) _legacySizes = m.legacySizes
         if (m.legacySizes || JSON.stringify(n) !== JSON.stringify(d)) _migrated = true
     }
@@ -1754,6 +1767,7 @@ QtObject {
         d.borderColors = borderColors
         d.disabledMonitors = disabledMonitors
         d.sizeShares = sizeMemory
+        d.sizesByScreen = sizeByScreen
         if (_legacySizes) d.sizes = _legacySizes      // not converted yet: kept as they were
         _store.save(d)
     }
