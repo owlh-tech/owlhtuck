@@ -70,7 +70,7 @@ final class SpineOverlay {
             let text = NSMutableAttributedString(string: r.app, attributes: [
                 .font: NSFont.systemFont(ofSize: 11, weight: .bold),
                 .foregroundColor: NSColor.white.withAlphaComponent(0.95)])
-            if !r.title.isEmpty, r.title != r.app {
+            if s.spineTitles, !r.title.isEmpty, r.title != r.app {
                 text.append(NSAttributedString(string: "  " + r.title, attributes: [
                     .font: NSFont.systemFont(ofSize: 11),
                     .foregroundColor: NSColor.white.withAlphaComponent(0.6)]))

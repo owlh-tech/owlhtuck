@@ -54,6 +54,7 @@ public struct Settings: Codable, Equatable {
     public var stashAppSiblings = true
     public var badges = true
     public var spineColors = true         // taggen får appens färg (ur ikonen) i stället för mörkgrå
+    public var spineTitles = false        // taggen visar fönstrets titel efter appens namn
     public var shake = true               // ett fönster som skakas under drag stashar de andra
     public var clickHold = false          // ett klick i en stash håller den ute tills man klickar någon annanstans
     public var tiling = false             // fönstren på scenen delar den (dwindle) i stället för ett huvud

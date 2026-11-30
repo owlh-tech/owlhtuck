@@ -8,7 +8,7 @@ final class StashController {
     /// UserDefaults, så att ett nytt fält i `Settings` inte gör de sparade ogiltiga.
     static let bools: [String: WritableKeyPath<Settings, Bool>] = [
         "clickHold": \.clickHold, "leftEnabled": \.leftEnabled, "rightEnabled": \.rightEnabled,
-        "badges": \.badges, "spineColors": \.spineColors, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake,
+        "badges": \.badges, "spineColors": \.spineColors, "spineTitles": \.spineTitles, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake,
         "tiling": \.tiling]
     static let numbers: [String: WritableKeyPath<Settings, Double>] = [
         "gutterFraction": \.gutterFraction, "gutterMax": \.gutterMax, "stageMargin": \.stageMargin,
@@ -40,7 +40,7 @@ final class StashController {
         animator.duration = new.animationDuration
         // Avstängt medan en ruta hålls kvar efter ett klick: släpp den, pekaren avgör.
         if old.clickHold && !new.clickHold, let o = model.out, o.pose == .held { handle(.release, target: o.id); dwell.reset() }
-        if new.spineColors != old.spineColors, enabled { renderSpines() }
+        if new.spineColors != old.spineColors || new.spineTitles != old.spineTitles, enabled { renderSpines() }
         if new.badges != old.badges { if new.badges { pollBadges() } else { badges = [:] } }
         if new.tiling != old.tiling, enabled { tilingToggled() }
         // Rännor och scen hänger på zonerna: bygg om dem (stashar på en avstängd sida flyttar över).
