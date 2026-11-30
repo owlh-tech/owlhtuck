@@ -14,7 +14,7 @@ final class StashController {
         "gutterFraction": \.gutterFraction, "gutterMax": \.gutterMax, "stageMargin": \.stageMargin,
         "stripPx": \.stripPx, "dockWidthFraction": \.dockWidthFraction, "dockHeightFraction": \.dockHeightFraction,
         "stackGap": \.stackGap, "recessMaxPx": \.recessMaxPx, "dragEdge": \.dragEdge,
-        "animationDuration": \.animationDuration, "minStashHeight": \.minStashHeight]
+        "animationDuration": \.animationDuration, "minStashHeight": \.minStashHeight, "tileGap": \.tileGap]
 
     static func loadSettings() -> Settings {
         var s = Settings()

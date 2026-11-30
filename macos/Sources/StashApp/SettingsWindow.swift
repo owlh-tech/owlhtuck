@@ -145,6 +145,9 @@ struct GeneralPane: View {
 
             Section {
                 Toggle(isOn: $store.s.tiling) { Row("Tiling: fönstren på scenen delar den", "rectangle.split.2x1", .green) }
+                NumberRow(title: "Mellanrum", icon: "square.split.2x1", color: .green,
+                          value: $store.s.tileGap, range: 0...40, step: 1, unit: .px)
+                    .disabled(!store.s.tiling)
                 Shortcut(keys: ["⌘", "⌥", "⇧", "H"], alt: ["⌘", "⌥", "⇧", "L"], text: "Byt ruta med grannen (J ner, K upp)")
             } header: {
                 Text("Scen")
