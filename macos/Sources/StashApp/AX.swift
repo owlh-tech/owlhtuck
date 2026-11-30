@@ -555,8 +555,9 @@ final class WindowWatcher {
     static let stashes = [kAXUIElementDestroyedNotification, kAXWindowMiniaturizedNotification, kAXTitleChangedNotification]
     /// Fönster som minimerats som stash: tas upp igen, eller stängs i Docken.
     static let minimized = [kAXUIElementDestroyedNotification, kAXWindowDeminiaturizedNotification]
-    /// Huvudfönster: flyttas, ändrar storlek, stängs.
-    static let mains = [kAXUIElementDestroyedNotification, kAXMovedNotification, kAXResizedNotification]
+    /// Huvudfönster: flyttas, ändrar storlek, stängs, minimeras (ett tilat lämnar sin ruta).
+    static let mains = [kAXUIElementDestroyedNotification, kAXMovedNotification, kAXResizedNotification,
+                        kAXWindowMiniaturizedNotification]
 
     init(_ notifications: [String]) { self.notifications = notifications }
 

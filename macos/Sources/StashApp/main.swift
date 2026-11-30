@@ -32,6 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.bind(key: kVK_ANSI_J, mods: cmdAlt)        { [weak self] in self?.controller.swapFocused() }
         hotkeys.bind(key: kVK_ANSI_U, mods: cmdAlt)        { [weak self] in self?.controller.unstashAll() }
         hotkeys.bind(key: kVK_ANSI_U, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.modeOff() }
+        // Tiling: byt ruta med grannen (vim-riktningar, som ⌘⌥H/L)
+        hotkeys.bind(key: kVK_ANSI_H, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.moveFocusedTile(.left) }
+        hotkeys.bind(key: kVK_ANSI_J, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.moveFocusedTile(.down) }
+        hotkeys.bind(key: kVK_ANSI_K, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.moveFocusedTile(.up) }
+        hotkeys.bind(key: kVK_ANSI_L, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.moveFocusedTile(.right) }
 
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         // Ugglan som template: macOS färgar den efter menyradens ljusa/mörka läge.
