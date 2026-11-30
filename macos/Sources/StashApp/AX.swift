@@ -249,10 +249,28 @@ enum AX {
             var roleV: CFTypeRef?
             AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &roleV)
             if roleV as? String == kAXWindowRole { return AXWindow(el, pid: pid) }
-            var win: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
-            return AXWindow(win as! AXUIElement, pid: pid)
+            return windowOf(el).map { AXWindow($0, pid: pid) }
         }
+    }
+
+    /// Fönstret elementet hör till. Teams (en webbvy) svarar på kAXWindow med ett fönsterobjekt som
+    /// inte går att fråga något (ogiltigt element): då går vi uppåt i trädet till fönstret i stället.
+    private static func windowOf(_ el: AXUIElement) -> AXUIElement? {
+        func isWindow(_ e: AXUIElement) -> Bool {
+            var r: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &r) == .success && r as? String == kAXWindowRole
+        }
+        var win: CFTypeRef?
+        if AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win,
+           isWindow(win as! AXUIElement) { return (win as! AXUIElement) }
+        var cur = el
+        for _ in 0..<60 {
+            var parent: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(cur, kAXParentAttribute as CFString, &parent) == .success, let parent else { return nil }
+            cur = parent as! AXUIElement
+            if isWindow(cur) { return cur }
+        }
+        return nil
     }
 
     /// Fönstret vars titelrad (eller tomma flik-/verktygsrad) ligger under punkten, annars nil.
@@ -273,9 +291,8 @@ enum AX {
             let w: AXWindow
             if role == kAXWindowRole { w = AXWindow(el, pid: pid) }
             else {
-                var win: CFTypeRef?
-                guard AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success, let win else { return nil }
-                w = AXWindow(win as! AXUIElement, pid: pid)
+                guard let win = windowOf(el) else { return nil }
+                w = AXWindow(win, pid: pid)
             }
             guard let f = w.frame, p.y >= f.y, p.y - f.y < 52 else { return nil }
             // Kanten och hörnen är till för att ändra storlek, inte för att flytta.
