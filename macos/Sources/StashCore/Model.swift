@@ -51,7 +51,14 @@ public struct Main: Codable, Equatable {
 /// Hela modellen, alla skärmar. Ren: tar händelser och zoner per skärm, ger mål-ramar.
 public struct Model: Codable, Equatable {
     public var records: [Record] = []
-    public var mains: [String: Main] = [:]     // screenID -> huvudfönster
+    public var mains: [String: Main] = [:]     // screenID -> huvudfönster (med tiling: det senast valda)
+    /// Med tiling: fönstren som delar scenen per skärm, i den ordning de kom. Valfri i lagringen så
+    /// att en sparad modell från före tilingen går att läsa.
+    private var tileLists: [String: [Main]]?
+    public var tiles: [String: [Main]] {
+        get { tileLists ?? [:] }
+        set { tileLists = newValue.filter { !$0.value.isEmpty } }
+    }
     public var nextDepth = 1
     /// Storleksminne per app: [fw, fh] som andel av skärmen, så det skalar mellan skärmar.
     public var sizes: [String: [Double]] = [:]
@@ -82,7 +89,48 @@ public struct Model: Codable, Equatable {
         }
     }
     public func main(on screen: String) -> Main? { mains[screen] }
-    public func isMain(_ id: Int) -> Bool { mains.values.contains { $0.id == id } }
+    public func isMain(_ id: Int) -> Bool { mains.values.contains { $0.id == id } || isTile(id) }
+    public func isTile(_ id: Int) -> Bool { tiles.values.contains { $0.contains { $0.id == id } } }
+    /// Skärmen ett tilat fönster ligger på.
+    public func tileScreen(_ id: Int) -> String? { tiles.first { $0.value.contains { $0.id == id } }?.key }
+
+    /// Fönstret delar scenen på `screen` och blir det valda där. Står det redan i listan behåller
+    /// det sin plats; annars läggs det sist (dwindle: det delar det senaste fönstrets ruta).
+    public mutating func addTile(_ id: Int, pre: Rect?, on screen: String) {
+        removeTile(id, except: screen)
+        var list = tiles[screen] ?? []
+        if let i = list.firstIndex(where: { $0.id == id }) {
+            mains[screen] = list[i]
+        } else {
+            let m = Main(id: id, pre: pre)
+            list.append(m)
+            mains[screen] = m
+        }
+        tiles[screen] = list
+    }
+
+    /// Fönstret delar inte längre någon scen. Var det den valda tar det senaste kvar över.
+    public mutating func removeTile(_ id: Int, except keep: String? = nil) {
+        for (k, list) in tiles where k != keep && list.contains(where: { $0.id == id }) {
+            let rest = list.filter { $0.id != id }
+            tiles[k] = rest
+            if mains[k]?.id == id { mains[k] = rest.last }
+        }
+    }
+
+    /// Två tilade fönster på samma skärm byter plats i ordningen, och därmed rutor.
+    public mutating func swapTiles(_ a: Int, _ b: Int) {
+        guard let sid = tileScreen(a), tileScreen(b) == sid, var list = tiles[sid],
+              let i = list.firstIndex(where: { $0.id == a }), let j = list.firstIndex(where: { $0.id == b }) else { return }
+        list.swapAt(i, j)
+        tiles[sid] = list
+    }
+
+    /// Rutan ett tilat fönster ska ha på scenen `stage`.
+    public func tileFrame(_ id: Int, stage: Rect, gap: Double) -> Rect? {
+        guard let sid = tileScreen(id), let list = tiles[sid], let i = list.firstIndex(where: { $0.id == id }) else { return nil }
+        return dwindle(stage, count: list.count, gap: gap)[i]
+    }
 
     // MARK: Ändringar
 
@@ -92,6 +140,7 @@ public struct Model: Codable, Equatable {
         if let i = records.firstIndex(where: { $0.id == id }) {
             records[i].side = side; records[i].screen = z.screenID
         } else {
+            removeTile(id)      // först: en vald ruta lämnar över till den senaste kvar
             for (k, m) in mains where m.id == id { mains[k] = nil }
             let (w, h) = arrivalSize(app: app, zones: z, settings: s)
             records.append(Record(id: id, screen: z.screenID, side: side, y: frame.y, w: w, h: h, depth: nextDepth,
@@ -130,7 +179,7 @@ public struct Model: Codable, Equatable {
     /// storlek kom det ut nästa gång i en storlek ingen gett det. Utan scenfönster (`tile` nil)
     /// tar stashen bara scenen.
     public mutating func swap(stash id: Int, tile: (id: Int, frame: Rect, app: String, bundleID: String?, title: String)?,
-                              zones: [String: Zones], settings s: Settings) {
+                              zones: [String: Zones], settings s: Settings, tiling: Bool = false) {
         guard let i = records.firstIndex(where: { $0.id == id }) else { return }
         let r = records[i]
         if let t = tile, t.id != id {
@@ -140,6 +189,13 @@ public struct Model: Codable, Equatable {
                                 depth: r.depth, app: t.app, bundleID: t.bundleID, title: t.title, pre: pre)
         } else {
             records.remove(at: i)
+        }
+        // Med tiling tar stashen scenfönstrets plats i ordningen; utan scenfönster läggs den sist.
+        if tiling {
+            var list = tiles[r.screen] ?? []
+            let m = Main(id: id, pre: r.pre)
+            if let t = tile, let k = list.firstIndex(where: { $0.id == t.id }) { list[k] = m } else { list.append(m) }
+            tiles[r.screen] = list
         }
         mains[r.screen] = Main(id: id, pre: r.pre)
     }
@@ -212,6 +268,11 @@ public struct Model: Codable, Equatable {
             mains[a.screenID] = nil
             if mains[b.screenID] == nil { m.pre = m.pre.map(map); mains[b.screenID] = m }
         }
+        if let moved = tiles[a.screenID] {
+            tiles[a.screenID] = nil
+            let have = Set((tiles[b.screenID] ?? []).map(\.id))
+            tiles[b.screenID] = (tiles[b.screenID] ?? []) + moved.filter { !have.contains($0.id) }.map { Main(id: $0.id, pre: $0.pre.map(map)) }
+        }
     }
 
     /// Skärmar ändrades: flytta records från försvunna skärmar till `fallback`, skala om de som blev kvar.
@@ -231,6 +292,7 @@ public struct Model: Codable, Equatable {
             records[i].y = min(max(records[i].y, z.screen.y - records[i].h / 2), z.screen.maxY - records[i].h / 2)
         }
         for k in mains.keys where new[k] == nil { mains[k] = nil }
+        for k in tiles.keys where new[k] == nil { tiles[k] = nil }
         handle(.zonesChanged)
     }
 

@@ -143,6 +143,15 @@ struct GeneralPane: View {
                           value: $store.s.dragEdge, range: 40...300, step: 10, unit: .px)
             }
 
+            Section {
+                Toggle(isOn: $store.s.tiling) { Row("Tiling: fönstren på scenen delar den", "rectangle.split.2x1", .green) }
+                Shortcut(keys: ["⌘", "⌥", "⇧", "H"], alt: ["⌘", "⌥", "⇧", "L"], text: "Byt ruta med grannen (J ner, K upp)")
+            } header: {
+                Text("Scen")
+            } footer: {
+                Text("Som dwindle i Hyprland: varje nytt fönster delar det senaste på mitten. Inget stashas av sig självt. Dra ett fönster över ett annat så byter de plats.")
+            }
+
             Section("Utseende") {
                 Toggle(isOn: $store.s.badges) { Row("Röda brickor på taggar", "app.badge", .red) }
                 Toggle(isOn: $store.s.spineColors) { Row("Appens färg på taggar", "paintpalette", .purple) }

@@ -8,7 +8,8 @@ final class StashController {
     /// UserDefaults, så att ett nytt fält i `Settings` inte gör de sparade ogiltiga.
     static let bools: [String: WritableKeyPath<Settings, Bool>] = [
         "clickHold": \.clickHold, "leftEnabled": \.leftEnabled, "rightEnabled": \.rightEnabled,
-        "badges": \.badges, "spineColors": \.spineColors, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake]
+        "badges": \.badges, "spineColors": \.spineColors, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake,
+        "tiling": \.tiling]
     static let numbers: [String: WritableKeyPath<Settings, Double>] = [
         "gutterFraction": \.gutterFraction, "gutterMax": \.gutterMax, "stageMargin": \.stageMargin,
         "stripPx": \.stripPx, "dockWidthFraction": \.dockWidthFraction, "dockHeightFraction": \.dockHeightFraction,
@@ -41,6 +42,7 @@ final class StashController {
         if old.clickHold && !new.clickHold, let o = model.out, o.pose == .held { handle(.release, target: o.id); dwell.reset() }
         if new.spineColors != old.spineColors, enabled { renderSpines() }
         if new.badges != old.badges { if new.badges { pollBadges() } else { badges = [:] } }
+        if new.tiling != old.tiling, enabled { tilingToggled() }
         // Rännor och scen hänger på zonerna: bygg om dem (stashar på en avstängd sida flyttar över).
         if Zones(screen: Self.probe, settings: new) != Zones(screen: Self.probe, settings: old)
             || Zones(screen: Self.probeWide, settings: new) != Zones(screen: Self.probeWide, settings: old) {
@@ -58,6 +60,9 @@ final class StashController {
         didSet {
             UserDefaults.standard.set(userIgnoredApps, forKey: "ignoredApps")
             // Även som huvud släpps appens fönster, annars läggs det tillbaka på scenen när det flyttas.
+            for list in model.tiles.values {
+                for m in list where windows[m.id].map({ userIgnoredApps.contains($0.appName) }) == true { model.removeTile(m.id) }
+            }
             for (k, m) in model.mains where windows[m.id].map({ userIgnoredApps.contains($0.appName) }) == true { model.mains[k] = nil }
             for r in model.records where userIgnoredApps.contains(r.app) { unstash(r.id) }
         }
@@ -90,6 +95,8 @@ final class StashController {
     private let minimizedWatcher = WindowWatcher(WindowWatcher.minimized)
     private let mainWatcher = WindowWatcher(WindowWatcher.mains)
     private var filled: [Int: Rect] = [:]               // ramen vi senast gav ett fönster på scenen
+    private var tileTargets: [Int: Rect] = [:]          // rutan vi senast lade ett tilat fönster i
+    private var tileSettle: DispatchWorkItem?
     private var userShaped = Set<Int>()                 // huvudfönster man själv flyttat eller ändrat med musen
     private var insisted: [Int: Rect] = [:]             // ramen appen hade när vi senast rättade den
     private var minimizedHome: [AXWindow: Rect] = [:]   // minimerade som stash: ramen de får när de tas upp
@@ -124,7 +131,10 @@ final class StashController {
         let ws = NSWorkspace.shared.notificationCenter
         for n in [NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification,
                   NSWorkspace.activeSpaceDidChangeNotification] {
-            ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.renderSpines() }
+            ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                self?.renderSpines()
+                if self?.settings.tiling == true, n == NSWorkspace.didHideApplicationNotification { self?.refresh() }
+            }
         }
         ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.leftFullScreen()
@@ -171,8 +181,8 @@ final class StashController {
             for ((w, _), side) in zip(go, othersSides(go.map(\.1), on: z)) { stash(w, side: side, zones: z, apply: false) }
             guard let keep else { continue }
             let keepID = id(for: keep)
-            if model.mains[sid]?.id != keepID { model.mains[sid] = Main(id: keepID, pre: keep.frame) }
-            fill(keep, z.stage)
+            setMain(keepID, pre: keep.frame, on: z)
+            fill(keep, stageFrame(keepID, on: z))
         }
         return focused
     }
@@ -192,7 +202,7 @@ final class StashController {
     /// Tuck slogs av eller på för skärmar i inställningarna.
     private func screensToggled(off: Set<String>, on: Set<String>) {
         for r in model.records where off.contains(r.screen) { unstash(r.id) }
-        for k in off { model.mains[k] = nil }
+        for k in off { model.mains[k] = nil; model.tiles[k] = nil }
         zones = Self.buildZones(settings, skipping: disabledScreens)
         guard enabled else { return }
         if !on.isEmpty { takeOver(on) }
@@ -305,15 +315,22 @@ final class StashController {
             }
         }
         model.moveOffMissingSides(zones: zones)
+        // Ett tilat fönster som stängts, minimerats eller gömts lämnar sin ruta åt de andra.
+        for list in model.tiles.values {
+            for m in list where windows[m.id].map({ $0.isGone || $0.isAuxiliary || $0.isMinimized || $0.app?.isHidden == true }) ?? true {
+                model.removeTile(m.id)
+            }
+        }
         // Ett stängt huvudfönster släpps, liksom ett inställningsfönster som blivit huvud (före den här versionen).
         for (k, m) in model.mains where windows[m.id].map({ $0.isGone || $0.isAuxiliary }) ?? true { model.mains[k] = nil }
         // Bara stashar och huvudfönster behöver minnas; annars växer listorna så länge appen kör.
-        let kept = Set(model.records.map(\.id)).union(model.mains.values.map(\.id))
+        let tileIDs = model.tiles.values.flatMap { $0.map(\.id) }
+        let kept = Set(model.records.map(\.id)).union(model.mains.values.map(\.id)).union(tileIDs)
         for (id, w) in windows where !kept.contains(id) {
             windows[id] = nil; ids[w] = nil; real[id] = nil
-            filled[id] = nil; insisted[id] = nil; userShaped.remove(id)
+            filled[id] = nil; insisted[id] = nil; userShaped.remove(id); tileTargets[id] = nil
         }
-        let mainWindows = Set(model.mains.values.compactMap { windows[$0.id] })
+        let mainWindows = Set((model.mains.values.map(\.id) + tileIDs).compactMap { windows[$0] })
         mainWindows.forEach(mainWatcher.watch)
         mainWatcher.prune(keeping: mainWindows)
         let live = model.records.compactMap { windows[$0.id] }
@@ -323,6 +340,7 @@ final class StashController {
         applyAll()
         model.restack(zones: zones, settings: settings)   // en gång till med verkliga höjder
         applyAll()
+        layoutTiles()
         renderSpines()
         dwell.reset()
         Persistence.save(self)
@@ -367,15 +385,116 @@ final class StashController {
     /// ta fokus. Ändras det medan musknappen är nere gör man det själv; då får det vara tills det
     /// läggs på scenen igen. En app som genast tar tillbaka sin ram rättas inte en gång till.
     private func mainChanged(_ w: AXWindow) {
-        guard enabled, let id = ids[w], let (sid, _) = model.mains.first(where: { $0.value.id == id }) else { return }
-        if w.isGone { refresh(); return }
+        guard enabled, let id = ids[w],
+              let sid = model.tileScreen(id) ?? model.mains.first(where: { $0.value.id == id })?.key else { return }
+        if w.isGone || (model.isTile(id) && w.isMinimized) { refresh(); return }
         guard let z = zones[sid], animator.target(id) == nil, let f = w.frame else { return }
         if filled[id]?.nearlyEquals(f) == true { return }
         if NSEvent.pressedMouseButtons & 1 != 0 { userShaped.insert(id); return }
         guard !userShaped.contains(id), spillsIntoGutter(f, stage: z.stage), Screen.idNearest(f) == sid,
               insisted[id]?.nearlyEquals(f) != true, !w.isFullScreen, !w.isMinimized else { return }
-        fill(w, z.stage)
+        fill(w, stageFrame(id, on: z))
         insisted[id] = f
+    }
+
+    // MARK: Tiling
+
+    /// Var fönstret ska ligga på scenen: sin ruta med tiling, annars hela scenen.
+    private func stageFrame(_ id: Int, on z: Zones) -> Rect {
+        settings.tiling ? model.tileFrame(id, stage: z.stage, gap: settings.tileGap) ?? z.stage : z.stage
+    }
+
+    /// Fönstret blir huvud på `z`: med tiling delar det scenen med de andra, annars är det ensamt.
+    private func setMain(_ id: Int, pre: Rect?, on z: Zones) {
+        if settings.tiling { model.addTile(id, pre: pre, on: z.screenID) }
+        else if model.mains[z.screenID]?.id != id { model.mains[z.screenID] = Main(id: id, pre: pre) }
+    }
+
+    /// Lägger de tilade fönstren i sina rutor. Bara de vars ruta ändrats sedan sist: ett fönster man
+    /// själv flyttat får vara tills tilingen ändras. Inte ett som animeras dit eller dras just nu.
+    private func layoutTiles() {
+        guard settings.tiling else { return }
+        let dragged = drag.flatMap { ids[$0.w] }
+        for (sid, list) in model.tiles {
+            guard let z = zones[sid] else { continue }
+            for (m, r) in zip(list, dwindle(z.stage, count: list.count, gap: settings.tileGap)) where m.id != dragged {
+                guard tileTargets[m.id]?.nearlyEquals(r) != true, let w = windows[m.id], animator.target(m.id) == nil else { continue }
+                fill(w, r)
+                tileTargets[m.id] = r
+            }
+        }
+    }
+
+    /// Under ett drag: det tilade fönstret pekaren är över, om det dragna också är tilat och på samma skärm.
+    private func tileSwapTarget(_ d: Drag, at p: CGPoint) -> Int? {
+        guard settings.tiling, d.moving, d.stashID == nil, let id = ids[d.w], let sid = model.tileScreen(id),
+              let z = d.zones, z.screenID == sid, let list = model.tiles[sid] else { return nil }
+        let rects = dwindle(z.stage, count: list.count, gap: settings.tileGap)
+        return zip(list, rects).first { $0.0.id != id && $0.1.contains(p.x, p.y) }?.0.id
+    }
+
+    /// ⌘⌥⇧H/J/K/L: fönstret i fokus byter ruta med grannen åt det hållet.
+    func moveFocusedTile(_ dir: Direction) {
+        guard enabled, settings.tiling, let w = AX.focusedWindow(), let id = ids[w], let sid = model.tileScreen(id),
+              let z = zones[sid], let list = model.tiles[sid], let i = list.firstIndex(where: { $0.id == id }),
+              let j = neighbor(of: i, in: dwindle(z.stage, count: list.count, gap: settings.tileGap), toward: dir) else { return }
+        model.swapTiles(id, list[j].id)
+        refresh()
+        focus(w)
+    }
+
+    /// Fokus bytte fönster i en app (⌘N, ett nytt fönster): fönstret har kanske ingen ram än, så
+    /// det tas in efter samma settle som en appaktivering.
+    private func tileFocusedSoon() {
+        tileSettle?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.tileFocused() }
+        tileSettle = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + settings.focusSettle, execute: item)
+    }
+
+    /// Med tiling: ett vanligt fönster på scenen som får fokus och inte redan delar den (nytt, eller
+    /// som legat löst) läggs in sist. Stashar, inställningsfönster, frågor och fönster i helskärm rörs inte.
+    private func tileFocused() {
+        guard enabled, settings.tiling, drag == nil, let w = AX.focusedWindow(), !isStashed(w),
+              !w.isAuxiliary, !w.isDialog, !w.isFullScreen, !w.isMinimized, !onDisabledScreen(w),
+              w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps),
+              let f = w.frame, let z = zone(for: w), z.stage.contains(f.x + f.w / 2, f.midY) else { return }
+        if let id = ids[w], model.isTile(id) {
+            model.addTile(id, pre: nil, on: z.screenID)        // blir den valda; platsen är kvar
+            return
+        }
+        let id = id(for: w)
+        model.addTile(id, pre: f, on: z.screenID)
+        refresh()
+    }
+
+    /// Tilingen slogs på eller av. På: huvudet och de vanliga fönstren på scenen delar den, huvudet
+    /// först. Av: den valda blir ensamt huvud och fyller scenen; de andra ligger kvar där de är.
+    private func tilingToggled() {
+        if settings.tiling {
+            let all = AX.allWindows()
+            for z in zones.values {
+                var list: [AXWindow] = model.mains[z.screenID].flatMap { windows[$0.id] }.map { [$0] } ?? []
+                let loose = all.filter { w in
+                    !isStashed(w) && !list.contains(w) && !w.isAuxiliary && !w.isDialog && !w.isMinimized
+                        && w.app?.isHidden != true
+                        && w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps)
+                        && w.frame.map { z.stage.contains($0.x + $0.w / 2, $0.midY) } == true
+                }.sorted { a, b in
+                    let fa = a.frame!, fb = b.frame!
+                    return (fa.x, fa.y) < (fb.x, fb.y)
+                }
+                list += loose
+                let mainPre = model.mains[z.screenID]?.pre
+                for (i, w) in list.enumerated() { model.addTile(id(for: w), pre: i == 0 && mainPre != nil ? mainPre : w.frame, on: z.screenID) }
+                if let m = model.tiles[z.screenID]?.first { model.mains[z.screenID] = m }
+            }
+        } else {
+            model.tiles = [:]
+            tileTargets = [:]
+            for (sid, m) in model.mains { if let z = zones[sid], let w = windows[m.id] { fill(w, z.stage) } }
+        }
+        refresh()
     }
 
     // MARK: Kommandon
@@ -437,6 +556,7 @@ final class StashController {
     /// Fönstret som ligger på scenen får lämna plats åt `w`: till den sida som har minst, och det
     /// minns ramen det hade innan det blev huvud.
     private func stashStageWindow(on z: Zones, excluding w: AXWindow) {
+        guard !settings.tiling else { return }     // med tiling delar de scenen i stället
         guard let old = stageWindow(on: z, excluding: w) else { return }
         let l = model.side(.left, on: z.screenID).count, r = model.side(.right, on: z.screenID).count
         let pre = ids[old].flatMap { i in model.mains[z.screenID].flatMap { $0.id == i ? $0.pre : nil } }
@@ -459,8 +579,8 @@ final class StashController {
         animator.cancel(id)
         if fill, let z {
             stashStageWindow(on: z, excluding: w)
-            model.mains[z.screenID] = Main(id: id, pre: pre)
-            self.fill(w, z.stage)
+            setMain(id, pre: pre, on: z)
+            self.fill(w, stageFrame(id, on: z))
         } else {
             w.place(f)
         }
@@ -496,8 +616,8 @@ final class StashController {
             pre = home(saved, stashedOn: z.screenID)
             animator.cancel(keepID); real[keepID] = nil
         }
-        if model.mains[z.screenID]?.id != keepID { model.mains[z.screenID] = Main(id: keepID, pre: pre) }
-        fill(keep, z.stage)
+        setMain(keepID, pre: pre, on: z)
+        fill(keep, stageFrame(keepID, on: z))
         focus(keep)
         refresh()
     }
@@ -529,10 +649,10 @@ final class StashController {
         guard let r = model.record(id), let w = windows[id], let z = zones[r.screen] else { return false }
         let tileW = stageWindow(on: z, excluding: w)
         let tile = tileW.flatMap { t in t.frame.map { (id: self.id(for: t), frame: $0, app: t.appName, bundleID: t.bundleID, title: t.title) } }
-        model.swap(stash: id, tile: tile, zones: zones, settings: settings)
+        model.swap(stash: id, tile: tile, zones: zones, settings: settings, tiling: settings.tiling)
         real[id] = nil
-        if let t = tile { real[t.id] = nil }
-        place(id, w, at: tile?.frame ?? z.stage, animated: animated) { [weak self] in self?.refresh() }
+        if let t = tile { real[t.id] = nil; tileTargets[t.id] = nil }
+        place(id, w, at: settings.tiling ? stageFrame(id, on: z) : tile?.frame ?? z.stage, animated: animated) { [weak self] in self?.refresh() }
         focus(w)
         return true
     }
@@ -544,6 +664,7 @@ final class StashController {
     private func place(_ id: Int, _ w: AXWindow, at f: Rect, animated: Bool, then: @escaping () -> Void) {
         animator.cancel(id)
         userShaped.remove(id); insisted[id] = nil
+        if model.isTile(id) { tileTargets[id] = f }
         guard animated, let cur = w.frame, !cur.nearlyEquals(f) else {
             fill(w, f); then(); return
         }
@@ -569,6 +690,7 @@ final class StashController {
         var moving = false      // pekaren har gått förbi tröskeln från titelraden: det är ett fönsterdrag
         var drop: Drop = .none
         var zones: Zones?
+        var swapWith: Int?       // tiling: ett tilat fönster släpps över det här, och de byter rutor
     }
     private var drag: Drag?
     private let ghost = Ghost()
@@ -606,8 +728,9 @@ final class StashController {
                                     minTravel: settings.dragUnstashTravel, edge: settings.dragEdge) }
             // skärm utan tuck: en stash som dras dit lämnar rännan och stannar där
             ?? (d.stashID != nil && travel >= settings.dragUnstashTravel ? .stage : .none)
+        d.swapWith = d.drop == .none ? tileSwapTarget(d, at: p) : nil
         // nytt mål (eller ny skärm): glid dit; samma mål: följ pekaren direkt
-        let glide = d.drop != drag?.drop || d.zones?.screenID != drag?.zones?.screenID
+        let glide = d.drop != drag?.drop || d.zones?.screenID != drag?.zones?.screenID || d.swapWith != drag?.swapWith
         drag = d
         // I rännan ändras rutan bara när pekaren byter plats i stapeln: glid dit.
         var slide = glide
@@ -649,6 +772,12 @@ final class StashController {
             if let id = d.stashID, let f = d.w.frame { unstash(id, dropped: (f, p), fill: true) }
         case .none:
             if let id = d.stashID { real[id] = nil; refresh() }      // tillbaka på sin plats
+            else if settings.tiling, let id = ids[d.w], model.isTile(id) {
+                // Över ett annat tilat fönster: de byter rutor. Annars tillbaka i sin egen ruta.
+                if let t = d.swapWith { model.swapTiles(id, t) }
+                tileTargets[id] = nil
+                refresh()
+            }
         }
         dwell.reset()
     }
@@ -680,7 +809,8 @@ final class StashController {
         guard let z = d.zones else { return nil }
         switch d.drop {
         case .none:
-            return nil
+            guard let t = d.swapWith, let z = d.zones else { return nil }
+            return model.tileFrame(t, stage: z.stage, gap: settings.tileGap)
         case .side(let side):
             var m = model
             let id = d.stashID ?? -1
@@ -690,6 +820,9 @@ final class StashController {
             r.pose = .peek
             return m.target(for: r, zones: zones).map { clipVertically($0, to: z.screen) }
         case .stage:
+            if settings.tiling {      // rutan den får när den läggs sist i tilingen
+                return dwindle(z.stage, count: (model.tiles[z.screenID]?.count ?? 0) + 1, gap: settings.tileGap).last
+            }
             return z.stage  // skärm utan tuck har inga zoner: där stannar fönstret där det släpps
         }
     }
@@ -730,6 +863,12 @@ final class StashController {
               !isStashed(hit),
               hit.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps),
               let z = zone(for: hit) else { return false }
+        // Med tiling tar fönstret hela scenen och de andra stashas, som ⌘⌥M: fyllde det bara scenen
+        // låg de andra kvar bakom det.
+        if settings.tiling {
+            DispatchQueue.main.async { [self] in stashOthers(keep: hit) }
+            return true
+        }
         DispatchQueue.main.async { [self] in
             // Jämför mot ramen fönstret faktiskt fick: en app som vägrar scenstorleken ska ändå kunna återställas.
             if let m = maximized.removeValue(forKey: wid), f.nearlyEquals(m.got) {
@@ -746,8 +885,19 @@ final class StashController {
     private func makeMain(_ w: AXWindow, animated: Bool = true) {
         guard w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps),
               !onDisabledScreen(w), let z = zone(for: w) ?? zoneAtPointer() else { return }
-        if let id = ids[w], isStashed(w) { swap(id, animated: animated); return }
+        if let id = ids[w], isStashed(w) {
+            // Med tiling tas stashen ut och delar scenen; utan byter den plats med scenfönstret.
+            if settings.tiling { unstash(id, fill: true) } else { swap(id, animated: animated) }
+            return
+        }
         let id = id(for: w)
+        if settings.tiling {
+            let was = model.isTile(id)
+            model.addTile(id, pre: w.frame, on: z.screenID)
+            if !was { place(id, w, at: stageFrame(id, on: z), animated: animated) { [weak self] in self?.refresh() } }
+            focus(w)
+            return
+        }
         // Redan huvud och där vi lade det. Ett fönster som inte kan fylla scenen (fast storlek,
         // Terminal som rundar) har aldrig scenens ram: utan `filled` togs det om vid varje
         // Dock-klick, nästa fönster på scenen stashades och ramen före skrevs över.
@@ -775,6 +925,13 @@ final class StashController {
 
     func modeOff() {
         unstashAll()
+        for (sid, list) in model.tiles {
+            for m in list where model.mains[sid]?.id != m.id {
+                guard let pre = m.pre, let w = windows[m.id] else { continue }
+                w.place(home(pre, stashedOn: sid))
+            }
+        }
+        model.tiles = [:]
         for (sid, m) in model.mains {
             guard let pre = m.pre, let w = windows[m.id] else { continue }
             w.place(home(pre, stashedOn: sid))
@@ -987,6 +1144,7 @@ final class StashController {
     /// Notisen kommer när fokus redan har bytts, så här behövs ingen settle: agera direkt,
     /// medan Mission Control fortfarande tonar ut, så att man inte ser den gamla layouten först.
     private func focusChangedInApp() {
+        if enabled, settings.tiling, !missionControlPicked { tileFocusedSoon() }
         guard enabled, missionControlPicked, let fw = AX.focusedWindow() else { return }
         missionControlPick = nil
         focusSettle?.cancel()
@@ -1016,6 +1174,7 @@ final class StashController {
             if let fw = AX.focusedWindow(), self.isStashed(fw) { return }
             if case .stash = self.classify() { return }
             self.handle(.stageFocused)
+            self.tileFocused()
         }
         focusSettle = item
         DispatchQueue.main.asyncAfter(deadline: .now() + settings.focusSettle, execute: item)
@@ -1049,7 +1208,7 @@ final class StashController {
         }
         // Bara huvud vars scen ändrades eller som bytte skärm läggs om. Notisen kommer även när
         // inget rört scenen (uppvakning, färgprofil), och då ska ett huvud man själv format få vara.
-        for (sid, m) in model.mains where old[sid]?.stage != zones[sid]?.stage || mainsBefore[sid] != m {
+        for (sid, m) in model.mains where !settings.tiling && (old[sid]?.stage != zones[sid]?.stage || mainsBefore[sid] != m) {
             if let z = zones[sid], let w = windows[m.id] { fill(w, z.stage) }
         }
         refresh()
@@ -1082,6 +1241,7 @@ final class StashController {
         var m = snap.model
         m.records = []
         m.mains = [:]
+        m.tiles = [:]
         model = m
         pending = snap.model.records.compactMap { r in snap.keys.first { $0.id == r.id }.map { (r, $0) } }
         let candidates = AX.allWindows()

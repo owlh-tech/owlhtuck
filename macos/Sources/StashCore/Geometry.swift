@@ -56,6 +56,8 @@ public struct Settings: Codable, Equatable {
     public var spineColors = true         // taggen får appens färg (ur ikonen) i stället för mörkgrå
     public var shake = true               // ett fönster som skakas under drag stashar de andra
     public var clickHold = false          // ett klick i en stash håller den ute tills man klickar någon annanstans
+    public var tiling = false             // fönstren på scenen delar den (dwindle) i stället för ett huvud
+    public var tileGap = 4.0              // px mellan tilade fönster
     public init() {}
 }
 
@@ -239,4 +241,58 @@ public func uncoveredRun(y: Double, h: Double, covering: [(y: Double, h: Double)
     }
     if y1 - cur > bestLen { bestLen = y1 - cur; bestY = cur }
     return (bestLen, bestY)
+}
+
+/// Tiling som Hyprlands dwindle: varje nytt fönster delar rutan det senaste fick, på mitten längs
+/// den längsta sidan (bredare än hög: sida vid sida, annars över och under). `gap` px mellan rutorna.
+/// Ger `count` rutor i fönstrens ordning, inom `area`.
+public func dwindle(_ area: Rect, count: Int, gap: Double) -> [Rect] {
+    guard count > 0 else { return [] }
+    var out: [Rect] = []
+    var rest = area
+    for _ in 1..<count {
+        if rest.w >= rest.h {
+            let w = floor((rest.w - gap) / 2)
+            out.append(Rect(x: rest.x, y: rest.y, w: w, h: rest.h))
+            rest = Rect(x: rest.x + w + gap, y: rest.y, w: rest.w - w - gap, h: rest.h)
+        } else {
+            let h = floor((rest.h - gap) / 2)
+            out.append(Rect(x: rest.x, y: rest.y, w: rest.w, h: h))
+            rest = Rect(x: rest.x, y: rest.y + h + gap, w: rest.w, h: rest.h - h - gap)
+        }
+    }
+    out.append(rest)
+    return out
+}
+
+public enum Direction: Equatable { case left, right, up, down }
+
+/// Rutan närmast åt `dir` från rutan `i` (y växer nedåt), för att byta plats i tilingen. Bara rutor
+/// som helt ligger åt det hållet räknas. Först de som överlappar i andra leden (står bredvid, inte
+/// snett), sedan närmaste kant, sist närmaste mitt i andra leden. Nil om det inte finns någon.
+public func neighbor(of i: Int, in rects: [Rect], toward dir: Direction) -> Int? {
+    guard rects.indices.contains(i) else { return nil }
+    let a = rects[i], slack = 1.0
+    func beyond(_ b: Rect) -> Bool {
+        switch dir {
+        case .left: return b.maxX <= a.x + slack
+        case .right: return b.x >= a.maxX - slack
+        case .up: return b.maxY <= a.y + slack
+        case .down: return b.y >= a.maxY - slack
+        }
+    }
+    func score(_ b: Rect) -> (Int, Double, Double) {
+        let horizontal = dir == .left || dir == .right
+        let overlaps = horizontal ? (b.y < a.maxY && a.y < b.maxY) : (b.x < a.maxX && a.x < b.maxX)
+        let gap: Double
+        switch dir {
+        case .left: gap = a.x - b.maxX
+        case .right: gap = b.x - a.maxX
+        case .up: gap = a.y - b.maxY
+        case .down: gap = b.y - a.maxY
+        }
+        let off = horizontal ? abs(b.midY - a.midY) : abs((b.x + b.w / 2) - (a.x + a.w / 2))
+        return (overlaps ? 0 : 1, gap, off)
+    }
+    return rects.indices.filter { $0 != i && beyond(rects[$0]) }.min { score(rects[$0]) < score(rects[$1]) }
 }
