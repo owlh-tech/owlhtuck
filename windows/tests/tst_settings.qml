@@ -70,6 +70,20 @@ TestCase {
         verify(S.sidesFor(false, false) === null)
     }
 
+    function test_stash_color() {
+        compare(S.DEFAULTS.stashColor, "border")
+        compare(S.valid("stashColor", "spine"), "spine")
+        compare(S.valid("stashColor", "none"), "none")
+        verify(S.valid("stashColor", "both") === undefined)
+        verify(S.valid("borders", true) === undefined)
+        // `borders` from an older file.
+        compare(S.migrate({ borders: false }).settings.stashColor, "none")
+        compare(S.migrate({ borders: true }).settings.stashColor, "border")
+        verify(S.migrate({ borders: true }).settings.borders === undefined)
+        compare(S.migrate({ borders: false, stashColor: "spine" }).settings.stashColor, "spine")
+        verify(S.migrate({}).settings.stashColor === undefined)
+    }
+
     function test_migrate_today() {
         var d = { enabled: true, motion: false, gutterTint: false, ratio: 0.16,
                   exclude: builtins.concat(["steam\\.exe"]), sizes: { "code.exe": { rw: 2, rh: 1.5 } } }

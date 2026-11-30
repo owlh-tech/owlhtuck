@@ -83,12 +83,18 @@ QtObject {
     // The hairline around the stage (Backdrop.qml) is drawn. Off: the stage
     // has no outline, though stashes still tuck behind where it would be.
     property bool   hairline:    true
-    // A stash's window border in its app's own colour, from its icon
-    // (StashBorders.h). Off: Windows' own border.
-    property bool   borders:     true
-    // The user's own border colour per program (lowercase exe -> "#rrggbb"),
-    // in place of the one from its icon (Settings.borderColors).
+    // Where a stash shows its app's own colour, from its icon
+    // (StashBorders.h): "border" (its window border), "spine" (its spine's
+    // background, solid; Backdrop.qml) or "none" (Windows' own border, the
+    // plain spine).
+    property string stashColor:  "border"
+    // The user's own colour per program (lowercase exe -> "#rrggbb"), in
+    // place of the one from its icon (Settings.borderColors).
     property var    borderColors: ({})
+    // addr -> "#rrggbb": the colours the spines have, asked for once per
+    // stash (_pile) and again when the user's colours change.
+    property var    _spineColors: ({})
+    onBorderColorsChanged: _spineColors = ({})
     // The rail across the stage (Rail.qml), while the mode is on, at its top
     // or its bottom.
     property bool   rail:        true
@@ -160,7 +166,7 @@ QtObject {
     // tells a switched-off monitor from an unplugged one.
     property var _monById: ({})
     property string _zoneSig: ""
-    // spines: [{ addr, name, monitor, mx, my, side, edge, y, h }]
+    // spines: [{ addr, name, color ("" or "#rrggbb"), monitor, mx, my, side, edge, y, h }]
     property var spines: []
 
     // Drag state, streamed by the drag tracker while a title-bar drag runs.
@@ -239,7 +245,8 @@ QtObject {
         var relayout = false
         for (var k in ch) if (_relayoutKeys.indexOf(k) >= 0) relayout = true
         if (ch.clickHold === false) released()
-        if (ch.shake !== undefined || ch.borders !== undefined) _pushTracking()
+        if (ch.shake !== undefined || ch.stashColor !== undefined) _pushTracking()
+        if (ch.stashColor !== undefined) _tidySoon()            // the spines take or drop their colour
         if (ch.hideTaskbar !== undefined) Backend.suppressTaskbar(ch.hideTaskbar)
         if (ch.rail !== undefined || ch.railPosition !== undefined) { _applyTopBar(); relayout = true }
         if (relayout) _relayoutSoon()
@@ -342,6 +349,7 @@ QtObject {
         borderColors = next
         _save()
         _pushTracking()
+        _tidySoon()
         return true
     }
     // What its "Add app" offers: as excludeCandidates, less the programs
@@ -837,7 +845,7 @@ QtObject {
                       fl: z.fl, fr: z.fr, left: z.leftOn, right: z.rightOn, byCenter: !z.compact, scale: z.scale })
         }
         Backend.setTracking({ enabled: enabled, byCenter: !compact, shake: shake, scale: s, zones: zs,
-                              stashes: enabled ? Object.keys(records) : [], borders: borders,
+                              stashes: enabled ? Object.keys(records) : [], borders: stashColor === "border",
                               borderColors: borderColors })
     }
     property Connections _recordsWatch: Connections {
@@ -1357,6 +1365,10 @@ QtObject {
         _tidyT.restart()
     }
 
+    // On a spine: the app's name as Start has it (`name`: a packaged app in
+    // the frame they all share is "Microsoft To Do", not "Application Frame
+    // Host"), else as its program names itself.
+    function _spineName(c) { return c.name && c.name.length <= 32 ? c.name : _appName(c) }
     function _appName(c) {
         if (c.app && c.app.length <= 32) return c.app
         var n = ("" + (c.exe || c.cls || "")).replace(/\.exe$/i, "")
@@ -1380,6 +1392,9 @@ QtObject {
             if (!groups[g]) groups[g] = { z: z, side: r.side, list: [] }
             groups[g].list.push({ addr: a, y: r.rest.y, h: r.rest.h, seq: r.z || 0 })
         }
+        // The spines' colours: Backend has the user's own by now
+        // (_pushTracking comes before every pile that follows a change).
+        var tint = stashColor === "spine", cols = {}
         var moved = false
         for (var k in groups) {
             var grp = groups[k], z = grp.z, side = grp.side
@@ -1393,11 +1408,14 @@ QtObject {
             for (var j = 0; j < laid.length; j++) {
                 var run = laid[j].run, cl = st.byAddr[laid[j].addr]
                 if (run.len < zonePx(z, spineMinGlyph)) continue
-                out.push({ addr: laid[j].addr, name: _appName(cl), monitor: z.id,
+                var sa = laid[j].addr
+                if (tint) cols[sa] = _spineColors[sa] || Backend.stashColor(sa)
+                out.push({ addr: sa, name: _spineName(cl), color: tint ? cols[sa] : "", monitor: z.id,
                            mx: z.mx, my: z.my, side: side, edge: Geo.spineEdge(side, rects, run),
                            y: run.a, h: run.len })
             }
         }
+        _spineColors = cols
         if (moved) _model.touched()
         if (JSON.stringify(out) !== JSON.stringify(spines)) spines = out
     }

@@ -399,20 +399,23 @@ Item {
             SettingsCard {
                 width: parent.width
                 glyph: ""
-                title: "Border in the app's colour"
-                description: "Taken from the app's icon"
-                FluentToggle {
-                    objectName: "bordersToggle"
+                title: "App colour"
+                description: "Taken from the app's icon, on a stash's window border or on its spine"
+                FluentComboBox {
+                    objectName: "stashColorCombo"
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("borders")
-                    onToggled: (on) => page.put("borders", on)
+                    model: [{ text: "Window border", value: "border" },
+                            { text: "Spine", value: "spine" },
+                            { text: "Off", value: "none" }]
+                    currentValue: page.val("stashColor")
+                    onActivated: (v) => page.put("stashColor", v)
                 }
             }
             // Applied at once, as the "Never stashed" list is.
             SettingsExpander {
                 width: parent.width
                 glyph: ""
-                title: "Border colours"
+                title: "App colours"
                 description: "Your own colour for an app, in place of its icon's"
                 collapsible: false
                 trailing: FluentButton {

@@ -11,7 +11,8 @@ import QtQuick.Window
 //     (tuck's bar/Hairline.qml)
 //   · the spines: a stash in its pile shows only a strip, and its spine is
 //     the app's name running down beside that strip, between the
-//     window and the hairline (tuck's bar/StashSpines.qml)
+//     window and the hairline (tuck's bar/StashSpines.qml); with the
+//     setting `stashColor` on "spine", on a solid plate of the app's colour
 // The hairline is left out with the setting `hairline` off.
 // A monitor tuck is switched off on has no zone, and its backdrop hides.
 // Everything is drawn at this monitor's own scale (zone.scale).
@@ -85,10 +86,11 @@ Window {
             if (row.side !== sp.side) rows.setProperty(j, "side", sp.side)
             if (row.edge !== sp.edge) rows.setProperty(j, "edge", sp.edge)
             if (row.name !== sp.name) rows.setProperty(j, "name", sp.name)
+            if (row.tint !== sp.color) rows.setProperty(j, "tint", sp.color)
         }
         for (var k = 0; k < mine.length; k++) {
             var m = mine[k]
-            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, side: m.side, edge: m.edge, sy: m.y, sh: m.h })
+            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, tint: m.color || "", side: m.side, edge: m.edge, sy: m.y, sh: m.h })
         }
     }
 
@@ -101,6 +103,16 @@ Window {
         id: sp
         required property string addr
         required property string name
+        // "" (the plain plate) or the app's colour, "#rrggbb": then the plate
+        // is that colour, solid, and the name black or white, whichever
+        // stands out more against it (WCAG contrast).
+        required property string tint
+        readonly property bool tinted: tint !== ""
+        readonly property color tintColor: tinted ? tint : "transparent"
+        readonly property real tintLum: {
+            function lin(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(tintColor.r) + 0.7152 * lin(tintColor.g) + 0.0722 * lin(tintColor.b)
+        }
         required property string side
         required property real edge
         required property real sy
@@ -148,7 +160,7 @@ Window {
             width: parent.width
             height: Math.round(Math.min(parent.height, sp.textLen))
             radius: width / 2
-            color: Theme.shell.plate
+            color: sp.tinted ? sp.tintColor : Theme.shell.plate
         }
 
         // Laid out horizontally into a texture, then the texture is turned a
@@ -178,7 +190,7 @@ Window {
                     font.family: Theme.fontSans
                     font.pixelSize: win.px(Theme.sizeCaption)
                     font.weight: Theme.weightMedium
-                    color: Theme.shell.textPrimary
+                    color: !sp.tinted ? Theme.shell.textPrimary : sp.tintLum > 0.179 ? "#000000" : "#ffffff"
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd))
                 }

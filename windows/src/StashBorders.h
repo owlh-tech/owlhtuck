@@ -13,7 +13,8 @@
 // 1 px line that moves, peeks and tucks with the window for free.
 //
 // sync() is handed the stashes after every change (Backend::setTracking),
-// whether the setting `borders` is on, and the user's own colours by program
+// whether the border is where the colour goes (the setting `stashColor`),
+// and the user's own colours by program
 // (`borderColors`: lowercase exe -> colour), which stand over the icon's. A
 // window that stops being a stash, or every window when the setting goes
 // off, gets Windows' own border back. So a border never outlives tuck, the
@@ -33,14 +34,15 @@ public:
 
     void sync(const QSet<HWND> &stashes, bool on, const Overrides &overrides = {});
     void reassert();
+    // The colour a window's stash has, on its border or its spine: the
+    // user's own for its program, else its icon's.
+    QColor colourFor(HWND h);
     // Every border back to Windows' own (quit).
     void clear() { sync({}, false, m_overrides); }
     // Windows' own border on each of these (the file a crash left behind).
     static void restore(const QStringList &hwnds);
 
 private:
-    COLORREF colourOf(HWND h);
-
     Save m_save;
     QHash<HWND, COLORREF> m_coloured;
     Overrides m_overrides;

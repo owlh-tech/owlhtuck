@@ -74,15 +74,15 @@ COLORREF ref(const QColor &c) { return RGB(c.red(), c.green(), c.blue()); }
 
 } // namespace
 
-COLORREF StashBorders::colourOf(HWND h)
+QColor StashBorders::colourFor(HWND h)
 {
     if (!m_overrides.isEmpty()) {
         const QColor own = m_overrides.value(exeOf(h));
-        if (own.isValid()) return ref(own);
+        if (own.isValid()) return own;
     }
     const QString key = appKey(h);
     auto it = m_byApp.constFind(key);
-    if (!key.isEmpty() && it != m_byApp.cend()) return ref(*it);
+    if (!key.isEmpty() && it != m_byApp.cend()) return *it;
     // The icon as the rail shows it. The id's exe part only keys AppIcons'
     // own cache, which this one doesn't use.
     AppIcons icons;
@@ -90,7 +90,7 @@ COLORREF StashBorders::colourOf(HWND h)
     const QImage icon = icons.requestImage(Windows::hex(h) + '/', &size, QSize(64, 64));
     const QColor c = BrandColor::fromIcon(icon, key).color;
     if (!key.isEmpty()) m_byApp.insert(key, c);
-    return ref(c);
+    return c;
 }
 
 void StashBorders::sync(const QSet<HWND> &stashes, bool on, const Overrides &overrides)
@@ -104,7 +104,7 @@ void StashBorders::sync(const QSet<HWND> &stashes, bool on, const Overrides &ove
         if (want.contains(h) && IsWindow(h)) {
             // Still a stash: only a change of the user's colours touches it.
             if (recolour) {
-                const COLORREF c = colourOf(h);
+                const COLORREF c = ref(colourFor(h));
                 if (c != it.value() && setBorder(h, c)) it.value() = c;
             }
             ++it;
@@ -116,7 +116,7 @@ void StashBorders::sync(const QSet<HWND> &stashes, bool on, const Overrides &ove
     }
     for (HWND h : want) {
         if (m_coloured.contains(h) || !IsWindow(h)) continue;
-        const COLORREF c = colourOf(h);
+        const COLORREF c = ref(colourFor(h));
         if (!setBorder(h, c)) continue;
         m_coloured.insert(h, c);
         changed = true;

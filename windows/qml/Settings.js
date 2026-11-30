@@ -18,7 +18,9 @@ var SPEC = {
     minHeight:       [80, 240],        // logical px
     jitter:          [0, 1],           // how far each stash steps out past the tuck line, of 18 % of the gutter
     hairline:        "bool",           // the line around the stage is drawn
-    borders:         "bool",           // a stash's window border in its app's colour
+    // Where a stash shows its app's colour: its window border, its spine's
+    // background, or nowhere.
+    stashColor:      ["border", "spine", "none"],
     clickHold:       "bool",
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
@@ -36,7 +38,7 @@ var SPEC = {
 
 var DEFAULTS = {
     sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
-    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true, borders: true,
+    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true, stashColor: "border",
     clickHold: false, stashAppWindows: true, shake: true, openOnStage: true, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
     startLogo: "accent", pocketScreen: "cursor"
@@ -44,7 +46,7 @@ var DEFAULTS = {
 
 // What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour
 // sections, as the Mac's reset covers the same group. Not the mode, the
-// hairline, the borders, the rail's settings, the exclude list, the monitors tuck runs
+// hairline, the app colour, the rail's settings, the exclude list, the monitors tuck runs
 // on or remembered sizes.
 var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight", "jitter",
              "clickHold", "stashAppWindows", "shake", "openOnStage", "motionMs"]
@@ -146,6 +148,9 @@ function migrate(d) {
     if (s.motionMs === undefined) s.motionMs = s.motion === undefined || s.motion === null || _bool(s.motion) ? 500 : 0
     delete s.motion
     delete s.gutterTint
+    // `borders` (on | off) from before the colour could go on the spine.
+    if (s.borders !== undefined && s.stashColor === undefined) s.stashColor = _bool(s.borders) ? "border" : "none"
+    delete s.borders
     delete s.innerEdges
     var legacy = null
     if (s.sizes !== undefined) {

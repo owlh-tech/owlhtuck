@@ -1,7 +1,9 @@
 #include "Windows.h"
 
 #include <QFileInfo>
+#include <appmodel.h>
 #include <dwmapi.h>
+#include <knownfolders.h>
 #include <shellscalingapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -203,6 +205,8 @@ Windows::Proc Windows::procOf(DWORD pid)
             p.exe = QFileInfo(QString::fromWCharArray(buf, int(n))).fileName().toLower();
             p.app = fileDescription(buf);
         }
+        UINT32 an = UINT32(std::size(buf));
+        if (GetApplicationUserModelId(ph, &an, buf) == ERROR_SUCCESS) p.aumid = QString::fromWCharArray(buf);
         HANDLE tok = nullptr;
         if (OpenProcessToken(ph, TOKEN_QUERY, &tok)) {
             TOKEN_ELEVATION e{};
@@ -402,6 +406,30 @@ QVariantList Windows::monitors() const
     return ctx.out;
 }
 
+// The app's name as Start shows it, by its AppUserModelID: what a packaged
+// app is called ("Microsoft To Do"), where its window's process is only
+// the frame every such app shares ("Application Frame Host"). Empty for an
+// id Start doesn't list. Asked once per id.
+QString Windows::appName(const QString &aumid)
+{
+    if (aumid.isEmpty()) return {};
+    auto it = m_appNames.constFind(aumid);
+    if (it != m_appNames.cend()) return *it;
+    QString name;
+    IShellItem *item = nullptr;
+    if (SUCCEEDED(SHCreateItemInKnownFolder(FOLDERID_AppsFolder, 0, reinterpret_cast<const wchar_t *>(aumid.utf16()),
+                                            IID_PPV_ARGS(&item)))) {
+        wchar_t *s = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &s)) && s) {
+            name = QString::fromWCharArray(s).trimmed();
+            CoTaskMemFree(s);
+        }
+        item->Release();
+    }
+    m_appNames.insert(aumid, name);
+    return name;
+}
+
 QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
 {
     std::vector<HWND> all;
@@ -476,6 +504,9 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         c.insert("cls", QString::fromWCharArray(cls));
         c.insert("exe", p.exe);
         c.insert("app", p.app);
+        // What the app is called, where Start knows better than the program
+        // file does: the app the window names, else its process's own.
+        c.insert("name", appName(appId.isEmpty() ? p.aumid : appId));
         c.insert("appId", appId);
         c.insert("title", QString::fromWCharArray(title, tn));
         c.insert("at", pair(vr.left, vr.top));

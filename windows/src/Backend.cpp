@@ -286,6 +286,12 @@ QString Backend::titleOf(const QString &hwnd) const
     return QString::fromWCharArray(t, n > 0 ? n : 0);
 }
 
+QString Backend::stashColor(const QString &hwnd)
+{
+    HWND h = Windows::fromHex(hwnd);
+    return h && IsWindow(h) ? m_borders.colourFor(h).name() : QString();
+}
+
 void Backend::initOverlay(QObject *window, bool bottom)
 {
     auto *w = qobject_cast<QWindow *>(window);

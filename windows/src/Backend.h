@@ -70,7 +70,8 @@ public:
     Q_INVOKABLE void setGutters(const QVariantList &list);
     // What the trackers need: { enabled, byCenter, scale, zones: [{ x0, x1,
     // y0, y1, uy, fl, fr, left, right, byCenter? }], stashes: [hwnd],
-    // borders, borderColors }. `borders`: the stashes get their app's
+    // borders, borderColors }. `borders` (the setting `stashColor` is
+    // "border"): the stashes get their app's
     // colour as their window border, or the user's own for that program
     // (`borderColors`, lowercase exe -> "#rrggbb"; StashBorders.h). A
     // zone's own `byCenter` (its monitor is wide) stands over the global one.
@@ -80,6 +81,10 @@ public:
     // A window's title as it is now: the rail's window list keeps up with
     // tabs and folders while it is open.
     Q_INVOKABLE QString titleOf(const QString &hwnd) const;
+    // The colour a stash has ("#rrggbb"): the user's own for its program,
+    // else its icon's, as its border would get (StashBorders.h). For the
+    // spines, with the setting `stashColor` on "spine".
+    Q_INVOKABLE QString stashColor(const QString &hwnd);
     // Our overlays: no activation, never a candidate; `bottom` keeps one
     // under every other window.
     Q_INVOKABLE void initOverlay(QObject *window, bool bottom);

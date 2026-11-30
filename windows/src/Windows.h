@@ -84,7 +84,9 @@ public:
     RECT outer(HWND h, const RECT &visible);
 
 private:
-    struct Proc { QString exe, app; bool elevated = false; };
+    // aumid: the AppUserModelID of a packaged app's process (Windows Terminal).
+    struct Proc { QString exe, app, aumid; bool elevated = false; };
+    QString appName(const QString &aumid);
     Proc procOf(DWORD pid);
     RECT margins(HWND h);
     RECT normalRect(HWND h, const WINDOWPLACEMENT &wp);
@@ -94,6 +96,7 @@ private:
     QHash<DWORD, Proc> m_procs;
     QHash<HWND, RECT> m_margins;        // last frame margins seen in the normal state
     QHash<HWND, QString> m_appIds;      // the AppUserModelIDs windows have named
+    QHash<QString, QString> m_appNames; // AppUserModelID -> the app's name in Start (empty: none)
     QMap<QString, std::pair<RECT, RECT>> m_bars;
     // GDI device name -> { key, label }. Asked for every snapshot, and the
     // lookup goes through the display configuration, so it is kept until a
