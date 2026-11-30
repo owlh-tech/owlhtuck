@@ -28,7 +28,9 @@ class Windows;
 // instead of a backlog that holds up every click until it is worked off. A
 // size change is applied once at the start, around the window's centre, and
 // only the position travels: resizing every frame would make every app
-// re-lay itself out 60 times a second. The clock of a move starts on its
+// re-lay itself out 60 times a second. Each step still names that size
+// (unchanged, so no layout): Revit ignores a move that leaves it out. The
+// clock of a move starts on its
 // first frame, not when it was asked for, so the time an app takes over
 // that resize doesn't eat the head of the curve (where it moves the most).
 //

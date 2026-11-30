@@ -200,8 +200,11 @@ void Motion::tick(double t, double frame)
         double e = ease(p);
         auto lerp = [e](LONG a, LONG b) { return LONG(std::lround(a + (b - a) * e)); };
         LONG x = lerp(k.from.left, k.to.left), y = lerp(k.from.top, k.to.top);
-        bool posted = SetWindowPos(h, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
-                                   | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+        // With the size it is travelling at (the one it was given at the
+        // start), not SWP_NOSIZE: Revit ignores a move that leaves the size
+        // out. The same size again is still a pure move to the app.
+        bool posted = SetWindowPos(h, nullptr, x, y, k.to.right - k.to.left, k.to.bottom - k.to.top,
+                                   SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
         k.sent = { x, y };
         k.sentAt = posted ? t : -1;
         if (p >= 1.0) it = m_tracks.erase(it);

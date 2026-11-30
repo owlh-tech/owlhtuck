@@ -72,14 +72,6 @@ bool selfElevated()
     return r;
 }
 
-// Whether the window already has the size of window rect `w`, so a move
-// can leave its size (and the app's layout) alone.
-bool sameSize(HWND h, const RECT &w)
-{
-    RECT cur;
-    return GetWindowRect(h, &cur) && cur.right - cur.left == w.right - w.left && cur.bottom - cur.top == w.bottom - w.top;
-}
-
 // rcNormalPosition is in workspace coordinates (relative to the work area of
 // the window's monitor) for every window without WS_EX_TOOLWINDOW.
 POINT workspaceOffset(HWND h)
@@ -557,7 +549,10 @@ void Windows::apply(const QVariantList &ops)
             continue;
         }
         RECT w = outer(o.h, o.r);
-        UINT f = flags | (sameSize(o.h, w) ? SWP_NOSIZE : 0);
+        // Always with its size, even when that is the one it has: Revit
+        // ignores a move that says SWP_NOSIZE. An unchanged size costs the
+        // app nothing (no WM_SIZE).
+        UINT f = flags;
         if (o.hung) { SetWindowPos(o.h, nullptr, w.left, w.top, w.right - w.left, w.bottom - w.top, f | SWP_ASYNCWINDOWPOS); continue; }
         batch.push_back({ o.h, w, f });
     }
