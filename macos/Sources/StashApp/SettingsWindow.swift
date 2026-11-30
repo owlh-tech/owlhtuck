@@ -149,7 +149,7 @@ struct GeneralPane: View {
             } header: {
                 Text("Scen")
             } footer: {
-                Text("Som dwindle i Hyprland: varje nytt fönster delar det senaste på mitten. Inget stashas av sig självt. Dra ett fönster över ett annat så byter de plats.")
+                Text("Som dwindle i Hyprland: varje nytt fönster delar det senaste på mitten. Inget stashas av sig självt. Dra ett fönster över ett annat så byter de plats, dra i kanten mellan två så ändras storlekarna.")
             }
 
             Section("Utseende") {

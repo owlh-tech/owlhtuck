@@ -57,7 +57,17 @@ public struct Model: Codable, Equatable {
     private var tileLists: [String: [Main]]?
     public var tiles: [String: [Main]] {
         get { tileLists ?? [:] }
-        set { tileLists = newValue.filter { !$0.value.isEmpty } }
+        set {
+            tileLists = newValue.filter { !$0.value.isEmpty }
+            for k in tileSplits.keys where (tiles[k]?.count ?? 0) < 2 { tileSplits[k] = nil }
+        }
+    }
+    /// Med tiling: andelen varje delning ger fönstret före den, per skärm (man har dragit i kanten
+    /// mellan två rutor). Saknas en är det mitten. Valfri i lagringen som `tileLists`.
+    private var splitLists: [String: [Double]]?
+    public var tileSplits: [String: [Double]] {
+        get { splitLists ?? [:] }
+        set { splitLists = newValue.filter { !$0.value.isEmpty } }
     }
     public var nextDepth = 1
     /// Storleksminne per app: [fw, fh] som andel av skärmen, så det skalar mellan skärmar.
@@ -113,6 +123,12 @@ public struct Model: Codable, Equatable {
     public mutating func removeTile(_ id: Int, except keep: String? = nil) {
         for (k, list) in tiles where k != keep && list.contains(where: { $0.id == id }) {
             let rest = list.filter { $0.id != id }
+            // Delningen fönstret var första del av försvinner; var det sist, delningen före det.
+            if var sp = tileSplits[k], let i = list.firstIndex(where: { $0.id == id }) {
+                let j = min(i, list.count - 2)
+                if sp.indices.contains(j) { sp.remove(at: j) }
+                tileSplits[k] = Array(sp.prefix(max(rest.count - 1, 0)))
+            }
             tiles[k] = rest
             if mains[k]?.id == id { mains[k] = rest.last }
         }
@@ -126,10 +142,29 @@ public struct Model: Codable, Equatable {
         tiles[sid] = list
     }
 
+    /// Rutorna på scenen `stage` på skärmen `screen`, i fönstrens ordning. `extra` rutor till på
+    /// slutet: där ett fönster som läggs till skulle hamna.
+    public func tileRects(on screen: String, stage: Rect, gap: Double, extra: Int = 0) -> [Rect] {
+        dwindle(stage, count: (tiles[screen]?.count ?? 0) + extra, gap: gap, ratios: tileSplits[screen] ?? [])
+    }
+
     /// Rutan ett tilat fönster ska ha på scenen `stage`.
     public func tileFrame(_ id: Int, stage: Rect, gap: Double) -> Rect? {
         guard let sid = tileScreen(id), let list = tiles[sid], let i = list.firstIndex(where: { $0.id == id }) else { return nil }
-        return dwindle(stage, count: list.count, gap: gap)[i]
+        return tileRects(on: sid, stage: stage, gap: gap)[i]
+    }
+
+    /// Man drar i en kant på ett tilat fönster så att det fått ramen `got`: delningarna kanten
+    /// ligger mot följer med. True om någon ändrades.
+    @discardableResult
+    public mutating func resizeTile(_ id: Int, to got: Rect, stage: Rect, gap: Double) -> Bool {
+        guard let sid = tileScreen(id), let list = tiles[sid], let i = list.firstIndex(where: { $0.id == id }) else { return false }
+        let old = tileSplits[sid] ?? []
+        let new = resizedTileRatios(stage, count: list.count, gap: gap, ratios: old, index: i, to: got)
+        let padded = (0..<new.count).map { $0 < old.count ? old[$0] : 0.5 }
+        guard new != padded else { return false }
+        tileSplits[sid] = new
+        return true
     }
 
     // MARK: Ändringar
@@ -270,6 +305,7 @@ public struct Model: Codable, Equatable {
         }
         if let moved = tiles[a.screenID] {
             tiles[a.screenID] = nil
+            tileSplits[a.screenID] = nil
             let have = Set((tiles[b.screenID] ?? []).map(\.id))
             tiles[b.screenID] = (tiles[b.screenID] ?? []) + moved.filter { !have.contains($0.id) }.map { Main(id: $0.id, pre: $0.pre.map(map)) }
         }

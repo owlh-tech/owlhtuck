@@ -243,25 +243,91 @@ public func uncoveredRun(y: Double, h: Double, covering: [(y: Double, h: Double)
     return (bestLen, bestY)
 }
 
-/// Tiling som Hyprlands dwindle: varje nytt fönster delar rutan det senaste fick, på mitten längs
-/// den längsta sidan (bredare än hög: sida vid sida, annars över och under). `gap` px mellan rutorna.
-/// Ger `count` rutor i fönstrens ordning, inom `area`.
-public func dwindle(_ area: Rect, count: Int, gap: Double) -> [Rect] {
+/// Tiling som Hyprlands dwindle: varje nytt fönster delar rutan det senaste fick längs den längsta
+/// sidan (bredare än hög: sida vid sida, annars över och under). `gap` px mellan rutorna. Delning `k`
+/// ger fönster `k` andelen `ratios[k]` av rutan (saknas den: mitten). Ger `count` rutor i fönstrens
+/// ordning, inom `area`. Riktningen på varje delning är den den får på mitten, så att den inte vänder
+/// när man drar i den (som `preserve_split` i Hyprland).
+public func dwindle(_ area: Rect, count: Int, gap: Double, ratios: [Double] = []) -> [Rect] {
     guard count > 0 else { return [] }
+    let across = dwindleAcross(area, count: count, gap: gap)
     var out: [Rect] = []
     var rest = area
-    for _ in 1..<count {
-        if rest.w >= rest.h {
-            let w = floor((rest.w - gap) / 2)
+    for k in 0..<(count - 1) {
+        let r = k < ratios.count ? ratios[k] : 0.5
+        if across[k] {
+            let w = floor((rest.w - gap) * r)
             out.append(Rect(x: rest.x, y: rest.y, w: w, h: rest.h))
             rest = Rect(x: rest.x + w + gap, y: rest.y, w: rest.w - w - gap, h: rest.h)
         } else {
-            let h = floor((rest.h - gap) / 2)
+            let h = floor((rest.h - gap) * r)
             out.append(Rect(x: rest.x, y: rest.y, w: rest.w, h: h))
             rest = Rect(x: rest.x, y: rest.y + h + gap, w: rest.w, h: rest.h - h - gap)
         }
     }
     out.append(rest)
+    return out
+}
+
+/// För varje delning: sida vid sida (true) eller över och under, som rutorna ligger på mitten.
+func dwindleAcross(_ area: Rect, count: Int, gap: Double) -> [Bool] {
+    var out: [Bool] = []
+    var rest = area
+    for _ in 0..<max(count - 1, 0) {
+        if rest.w >= rest.h {
+            let w = floor((rest.w - gap) / 2)
+            rest = Rect(x: rest.x + w + gap, y: rest.y, w: rest.w - w - gap, h: rest.h)
+            out.append(true)
+        } else {
+            let h = floor((rest.h - gap) / 2)
+            rest = Rect(x: rest.x, y: rest.y + h + gap, w: rest.w, h: rest.h - h - gap)
+            out.append(false)
+        }
+    }
+    return out
+}
+
+/// Minsta och största andel en delning kan få när man drar i den.
+public let tileRatioRange = 0.1...0.9
+
+/// Fönster `i` i tilingen har fått ramen `got` (man drar i en kant). Delningarna vars linje en kant
+/// som flyttats ligger mot följer med kanten; ytterkanter och kanter som står still ändrar inget.
+/// Ger de nya andelarna (en per delning, `count - 1`).
+public func resizedTileRatios(_ area: Rect, count: Int, gap: Double, ratios: [Double], index i: Int, to got: Rect) -> [Double] {
+    guard count > 1, (0..<count).contains(i) else { return [] }
+    let old = dwindle(area, count: count, gap: gap, ratios: ratios)[i]
+    var out = (0..<(count - 1)).map { $0 < ratios.count ? ratios[$0] : 0.5 }
+    let moved = 1.0
+    let across = dwindleAcross(area, count: count, gap: gap)
+    func cut(_ r: Rect, _ ratio: Double, _ wide: Bool) -> (line: Double, rest: Rect) {
+        if wide {
+            let w = floor((r.w - gap) * ratio)
+            return (r.x + w + gap, Rect(x: r.x + w + gap, y: r.y, w: r.w - w - gap, h: r.h))
+        }
+        let h = floor((r.h - gap) * ratio)
+        return (r.y + h + gap, Rect(x: r.x, y: r.y + h + gap, w: r.w, h: r.h - h - gap))
+    }
+    var was = area      // resten som den låg, för att se vilken linje en kant låg mot
+    var now = area      // resten med de nya andelarna, som den nya kanten mäts mot
+    for k in 0..<min(i + 1, count - 1) {
+        let wide = across[k]
+        let (line, wasNext) = cut(was, out[k], wide)
+        let start = wide ? now.x : now.y
+        let len = (wide ? now.w : now.h) - gap
+        var first: Double?
+        if k == i {         // fönstret är första delen: dess bortre kant är linjen
+            let (o, n) = wide ? (old.maxX, got.maxX) : (old.maxY, got.maxY)
+            if abs(n - o) > moved { first = n - start }
+        } else {            // fönstret ligger i resten: dess främre kant är linjen om den ligger mot den
+            let (o, n) = wide ? (old.x, got.x) : (old.y, got.y)
+            if abs(o - line) <= moved, abs(n - o) > moved { first = n - gap - start }
+        }
+        if let f = first, len > 0 {
+            out[k] = min(max(f / len, tileRatioRange.lowerBound), tileRatioRange.upperBound)
+        }
+        was = wasNext
+        now = cut(now, out[k], wide).rest
+    }
     return out
 }
 
