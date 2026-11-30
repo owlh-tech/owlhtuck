@@ -8,7 +8,7 @@ final class StashController {
     /// UserDefaults, så att ett nytt fält i `Settings` inte gör de sparade ogiltiga.
     static let bools: [String: WritableKeyPath<Settings, Bool>] = [
         "clickHold": \.clickHold, "leftEnabled": \.leftEnabled, "rightEnabled": \.rightEnabled,
-        "badges": \.badges, "spineColors": \.spineColors, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake,
+        "badges": \.badges, "spineColors": \.spineColors, "spineTitles": \.spineTitles, "stashAppSiblings": \.stashAppSiblings, "shake": \.shake,
         "tiling": \.tiling]
     static let numbers: [String: WritableKeyPath<Settings, Double>] = [
         "gutterFraction": \.gutterFraction, "gutterMax": \.gutterMax, "stageMargin": \.stageMargin,
@@ -40,7 +40,7 @@ final class StashController {
         animator.duration = new.animationDuration
         // Avstängt medan en ruta hålls kvar efter ett klick: släpp den, pekaren avgör.
         if old.clickHold && !new.clickHold, let o = model.out, o.pose == .held { handle(.release, target: o.id); dwell.reset() }
-        if new.spineColors != old.spineColors, enabled { renderSpines() }
+        if new.spineColors != old.spineColors || new.spineTitles != old.spineTitles, enabled { renderSpines() }
         if new.badges != old.badges { if new.badges { pollBadges() } else { badges = [:] } }
         if new.tiling != old.tiling, enabled { tilingToggled() }
         // Rännor och scen hänger på zonerna: bygg om dem (stashar på en avstängd sida flyttar över).
@@ -97,6 +97,8 @@ final class StashController {
     private var filled: [Int: Rect] = [:]               // ramen vi senast gav ett fönster på scenen
     private var tileTargets: [Int: Rect] = [:]          // rutan vi senast lade ett tilat fönster i
     private var tileSettle: DispatchWorkItem?
+    private var resizeCandidates: Set<Int> = []         // tilade fönster vars kant trycket låg vid
+    private var resizingTile: Int?                      // det tilade fönster man drar i kanten på just nu
     private var userShaped = Set<Int>()                 // huvudfönster man själv flyttat eller ändrat med musen
     private var insisted: [Int: Rect] = [:]             // ramen appen hade när vi senast rättade den
     private var minimizedHome: [AXWindow: Rect] = [:]   // minimerade som stash: ramen de får när de tas upp
@@ -390,7 +392,10 @@ final class StashController {
         if w.isGone || (model.isTile(id) && w.isMinimized) { refresh(); return }
         guard let z = zones[sid], animator.target(id) == nil, let f = w.frame else { return }
         if filled[id]?.nearlyEquals(f) == true { return }
-        if NSEvent.pressedMouseButtons & 1 != 0 { userShaped.insert(id); return }
+        if NSEvent.pressedMouseButtons & 1 != 0 {
+            if tileResized(id, to: f, on: z) { return }
+            userShaped.insert(id); return
+        }
         guard !userShaped.contains(id), spillsIntoGutter(f, stage: z.stage), Screen.idNearest(f) == sid,
               insisted[id]?.nearlyEquals(f) != true, !w.isFullScreen, !w.isMinimized else { return }
         fill(w, stageFrame(id, on: z))
@@ -411,13 +416,15 @@ final class StashController {
     }
 
     /// Lägger de tilade fönstren i sina rutor. Bara de vars ruta ändrats sedan sist: ett fönster man
-    /// själv flyttat får vara tills tilingen ändras. Inte ett som animeras dit eller dras just nu.
+    /// själv flyttat får vara tills tilingen ändras. Inte ett som animeras dit, dras eller ändras
+    /// i kanten just nu.
     private func layoutTiles() {
         guard settings.tiling else { return }
         let dragged = drag.flatMap { ids[$0.w] }
         for (sid, list) in model.tiles {
             guard let z = zones[sid] else { continue }
-            for (m, r) in zip(list, dwindle(z.stage, count: list.count, gap: settings.tileGap)) where m.id != dragged {
+            for (m, r) in zip(list, model.tileRects(on: sid, stage: z.stage, gap: settings.tileGap))
+            where m.id != dragged && m.id != resizingTile {
                 guard tileTargets[m.id]?.nearlyEquals(r) != true, let w = windows[m.id], animator.target(m.id) == nil else { continue }
                 fill(w, r)
                 tileTargets[m.id] = r
@@ -425,11 +432,47 @@ final class StashController {
         }
     }
 
+    /// Man drar i kanten på ett tilat fönster (storleken ändras medan knappen är nere, och trycket
+    /// låg vid dess kant): delningen följer med och grannarna läggs om medan man drar. Släppet
+    /// lägger fönstret exakt i sin nya ruta. True om ändringen var en sådan.
+    private func tileResized(_ id: Int, to f: Rect, on z: Zones) -> Bool {
+        guard settings.tiling, model.isTile(id), resizingTile == id || (resizingTile == nil && resizeCandidates.contains(id)),
+              let t = tileTargets[id] ?? model.tileFrame(id, stage: z.stage, gap: settings.tileGap), abs(f.w - t.w) > 1 || abs(f.h - t.h) > 1 else { return false }
+        resizingTile = id
+        if model.resizeTile(id, to: f, stage: z.stage, gap: settings.tileGap) { layoutTiles() }
+        return true
+    }
+
+    /// Trycket: de tilade fönster vars kant ligger nära pekaren kan vara de man börjar dra i.
+    private func noteResizePress(at p: CGPoint) {
+        resizingTile = nil
+        resizeCandidates = []
+        guard enabled, settings.tiling else { return }
+        let reach = 8.0
+        for (sid, list) in model.tiles {
+            guard let z = zones[sid] else { continue }
+            for (m, r) in zip(list, model.tileRects(on: sid, stage: z.stage, gap: settings.tileGap)) {
+                let outer = Rect(x: r.x - reach, y: r.y - reach, w: r.w + 2 * reach, h: r.h + 2 * reach)
+                let inner = Rect(x: r.x + reach, y: r.y + reach, w: r.w - 2 * reach, h: r.h - 2 * reach)
+                if outer.contains(p.x, p.y) && !inner.contains(p.x, p.y) { resizeCandidates.insert(m.id) }
+            }
+        }
+    }
+
+    /// Knappen släpptes efter ett drag i en tilad kant: fönstret läggs i sin nya ruta.
+    private func endTileResize() {
+        resizeCandidates = []
+        guard let id = resizingTile else { return }
+        resizingTile = nil
+        tileTargets[id] = nil; userShaped.remove(id)
+        refresh()
+    }
+
     /// Under ett drag: det tilade fönstret pekaren är över, om det dragna också är tilat och på samma skärm.
     private func tileSwapTarget(_ d: Drag, at p: CGPoint) -> Int? {
         guard settings.tiling, d.moving, d.stashID == nil, let id = ids[d.w], let sid = model.tileScreen(id),
               let z = d.zones, z.screenID == sid, let list = model.tiles[sid] else { return nil }
-        let rects = dwindle(z.stage, count: list.count, gap: settings.tileGap)
+        let rects = model.tileRects(on: sid, stage: z.stage, gap: settings.tileGap)
         return zip(list, rects).first { $0.0.id != id && $0.1.contains(p.x, p.y) }?.0.id
     }
 
@@ -437,7 +480,7 @@ final class StashController {
     func moveFocusedTile(_ dir: Direction) {
         guard enabled, settings.tiling, let w = AX.focusedWindow(), let id = ids[w], let sid = model.tileScreen(id),
               let z = zones[sid], let list = model.tiles[sid], let i = list.firstIndex(where: { $0.id == id }),
-              let j = neighbor(of: i, in: dwindle(z.stage, count: list.count, gap: settings.tileGap), toward: dir) else { return }
+              let j = neighbor(of: i, in: model.tileRects(on: sid, stage: z.stage, gap: settings.tileGap), toward: dir) else { return }
         model.swapTiles(id, list[j].id)
         refresh()
         focus(w)
@@ -698,6 +741,7 @@ final class StashController {
 
     func mouseDown(at p: CGPoint) {
         drag = nil
+        noteResizePress(at: p)
         press()
         // Bara titelraden kan bli ett fönsterdrag; en AX-fråga per tryck.
         guard let w = AX.titleBarWindow(at: p), w.pid != getpid(), let f = w.frame else { return }
@@ -742,6 +786,7 @@ final class StashController {
     /// Släpp draget i stället för att hänga kvar i det.
     func cancelDrag() {
         release()
+        endTileResize()
         guard let d = drag else { return }
         drag = nil
         ghost.hide()
@@ -754,6 +799,7 @@ final class StashController {
             missionControlThumb = nil
             pickInMissionControl(t, releasedAt: p)
         }
+        endTileResize()
         guard let d = drag else { return }
         drag = nil
         ghost.hide()
@@ -821,7 +867,7 @@ final class StashController {
             return m.target(for: r, zones: zones).map { clipVertically($0, to: z.screen) }
         case .stage:
             if settings.tiling {      // rutan den får när den läggs sist i tilingen
-                return dwindle(z.stage, count: (model.tiles[z.screenID]?.count ?? 0) + 1, gap: settings.tileGap).last
+                return model.tileRects(on: z.screenID, stage: z.stage, gap: settings.tileGap, extra: 1).last
             }
             return z.stage  // skärm utan tuck har inga zoner: där stannar fönstret där det släpps
         }

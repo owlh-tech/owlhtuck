@@ -33,6 +33,75 @@ final class TilingTests: XCTestCase {
         }
     }
 
+    func testRatiosMoveTheSplit() {
+        let r = dwindle(stage, count: 2, gap: 8, ratios: [0.25])
+        XCTAssertEqual(r[0], Rect(x: 100, y: 0, w: 400, h: 1000))
+        XCTAssertEqual(r[1], Rect(x: 508, y: 0, w: 1200, h: 1000))
+    }
+
+    func testDraggingTheMiddleOfTwoMovesTheSplit() {
+        // Vänstra fönstrets högra kant dras från 900 till 1300.
+        let left = resizedTileRatios(stage, count: 2, gap: 8, ratios: [], index: 0,
+                                     to: Rect(x: 100, y: 0, w: 1200, h: 1000))
+        XCTAssertEqual(left, [0.75])
+        // Samma linje från högra fönstrets vänstra kant.
+        let right = resizedTileRatios(stage, count: 2, gap: 8, ratios: [], index: 1,
+                                      to: Rect(x: 1308, y: 0, w: 400, h: 1000))
+        XCTAssertEqual(right, [0.75])
+        XCTAssertEqual(dwindle(stage, count: 2, gap: 8, ratios: right)[1], Rect(x: 1308, y: 0, w: 400, h: 1000))
+    }
+
+    func testOuterEdgesAndStillEdgesChangeNothing() {
+        // Övre kanten på vänstra fönstret ligger mot scenens kant.
+        let r = resizedTileRatios(stage, count: 2, gap: 8, ratios: [0.3], index: 0,
+                                  to: Rect(x: 100, y: 100, w: 480, h: 900))
+        XCTAssertEqual(r, [0.3])
+    }
+
+    func testEachEdgeMovesItsOwnSplit() {
+        // A | (B / C). B:s vänsterkant flyttar delning 0, dess underkant delning 1.
+        let b = resizedTileRatios(stage, count: 3, gap: 8, ratios: [], index: 1,
+                                  to: Rect(x: 508, y: 0, w: 1200, h: 746))
+        XCTAssertEqual(b[0], 0.25)
+        // Resten blir bredare än hög men delas ändå över och under, som förut.
+        XCTAssertEqual(dwindle(stage, count: 3, gap: 8, ratios: b)[1], Rect(x: 508, y: 0, w: 1200, h: 746))
+        // C:s överkant flyttar delning 1, inte 0.
+        let c = resizedTileRatios(stage, count: 3, gap: 8, ratios: [], index: 2,
+                                  to: Rect(x: 908, y: 254, w: 800, h: 746))
+        XCTAssertEqual(c[0], 0.5)
+        XCTAssertEqual(dwindle(stage, count: 3, gap: 8, ratios: c)[2], Rect(x: 908, y: 254, w: 800, h: 746))
+    }
+
+    func testRatiosAreClamped() {
+        let r = resizedTileRatios(stage, count: 2, gap: 8, ratios: [], index: 0, to: Rect(x: 100, y: 0, w: 20, h: 1000))
+        XCTAssertEqual(r, [tileRatioRange.lowerBound])
+    }
+
+    func testModelKeepsSplitsAsWindowsComeAndGo() {
+        var m = Model()
+        for id in 1...3 { m.addTile(id, pre: nil, on: "s") }
+        XCTAssertTrue(m.resizeTile(1, to: Rect(x: 100, y: 0, w: 1200, h: 1000), stage: stage, gap: 8))
+        XCTAssertEqual(m.tileSplits["s"], [0.75, 0.5])
+        XCTAssertEqual(m.tileFrame(2, stage: stage, gap: 8), Rect(x: 1308, y: 0, w: 400, h: 496))
+        m.swapTiles(1, 2)                               // rutorna står kvar, fönstren byter
+        XCTAssertEqual(m.tileFrame(1, stage: stage, gap: 8), Rect(x: 1308, y: 0, w: 400, h: 496))
+        m.removeTile(3)                                 // sist: delningen före det försvinner
+        XCTAssertEqual(m.tileSplits["s"], [0.75])
+        m.removeTile(2)
+        XCTAssertNil(m.tileSplits["s"])
+        m.addTile(4, pre: nil, on: "s")
+        XCTAssertEqual(m.tileFrame(4, stage: stage, gap: 8), Rect(x: 908, y: 0, w: 800, h: 1000))
+    }
+
+    func testOldSavedModelWithoutSplitsDecodes() throws {
+        var m = Model()
+        m.addTile(1, pre: nil, on: "s")
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(m)) as! [String: Any]
+        json["splitLists"] = nil
+        let back = try JSONDecoder().decode(Model.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(back.tileSplits, [:])
+    }
+
     func testModelKeepsOrderAndFallsBackToTheLatest() {
         var m = Model()
         m.addTile(1, pre: nil, on: "s")

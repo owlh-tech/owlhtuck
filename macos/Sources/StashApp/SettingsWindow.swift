@@ -149,12 +149,13 @@ struct GeneralPane: View {
             } header: {
                 Text("Scen")
             } footer: {
-                Text("Som dwindle i Hyprland: varje nytt fönster delar det senaste på mitten. Inget stashas av sig självt. Dra ett fönster över ett annat så byter de plats.")
+                Text("Som dwindle i Hyprland: varje nytt fönster delar det senaste på mitten. Inget stashas av sig självt. Dra ett fönster över ett annat så byter de plats, dra i kanten mellan två så ändras storlekarna.")
             }
 
             Section("Utseende") {
                 Toggle(isOn: $store.s.badges) { Row("Röda brickor på taggar", "app.badge", .red) }
                 Toggle(isOn: $store.s.spineColors) { Row("Appens färg på taggar", "paintpalette", .purple) }
+                Toggle(isOn: $store.s.spineTitles) { Row("Fönstrets titel på taggar", "textformat", .gray) }
                 NumberRow(title: "Animationstid", icon: "wind", color: .teal,
                           value: $store.s.animationDuration, range: 0...0.50, step: 0.01, unit: .ms)
             }
