@@ -10,7 +10,7 @@ import QtQuick.Window
 //     brightens for a moment when a drag crosses into or out of a gutter
 //     (tuck's bar/Hairline.qml)
 //   · the spines: a stash in its pile shows only a strip, and its spine is
-//     the app's name and title running down beside that strip, between the
+//     the app's name running down beside that strip, between the
 //     window and the hairline (tuck's bar/StashSpines.qml)
 // The hairline is left out with the setting `hairline` off.
 // A monitor tuck is switched off on has no zone, and its backdrop hides.
@@ -68,7 +68,7 @@ Window {
     // ── Spines ─────────────────────────────────────────────────────
     // StashService._pile decides every spine's run; this only draws it.
     // Keyed by address so a spine keeps its delegate (and its animations)
-    // while its run or title changes.
+    // while its run changes.
     ListModel { id: rows }
     readonly property var mine: win.service.spines.filter(function(sp) { return sp.monitor === win.mon.id })
     onMineChanged: _sync()
@@ -85,11 +85,10 @@ Window {
             if (row.side !== sp.side) rows.setProperty(j, "side", sp.side)
             if (row.edge !== sp.edge) rows.setProperty(j, "edge", sp.edge)
             if (row.name !== sp.name) rows.setProperty(j, "name", sp.name)
-            if (row.title !== sp.title) rows.setProperty(j, "title", sp.title)
         }
         for (var k = 0; k < mine.length; k++) {
             var m = mine[k]
-            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, title: m.title, side: m.side, edge: m.edge, sy: m.y, sh: m.h })
+            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, side: m.side, edge: m.edge, sy: m.y, sh: m.h })
         }
     }
 
@@ -102,7 +101,6 @@ Window {
         id: sp
         required property string addr
         required property string name
-        required property string title
         required property string side
         required property real edge
         required property real sy
@@ -145,7 +143,6 @@ Window {
         // for legibility over a busy wallpaper, not as a container.
         readonly property int padEnd: win.px(8)
         readonly property real textLen: padEnd * 2 + nameText.implicitWidth
-                                        + (sp.title !== "" ? row.spacing + titleText.implicitWidth : 0)
         Rectangle {
             id: plate
             width: parent.width
@@ -184,17 +181,6 @@ Window {
                     color: Theme.shell.textPrimary
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd))
-                }
-                Text {
-                    id: titleText
-                    y: Math.round((row.height - height) / 2)
-                    visible: width > win.px(24)
-                    text: sp.title
-                    font.family: Theme.fontSans
-                    font.pixelSize: win.px(Theme.sizeCaption)
-                    color: Theme.shell.textTertiary
-                    elide: Text.ElideRight
-                    width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd - nameText.width - row.spacing))
                 }
             }
         }

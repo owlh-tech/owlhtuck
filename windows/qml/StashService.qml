@@ -160,7 +160,7 @@ QtObject {
     // tells a switched-off monitor from an unplugged one.
     property var _monById: ({})
     property string _zoneSig: ""
-    // spines: [{ addr, name, title, monitor, mx, my, side, edge, y, h }]
+    // spines: [{ addr, name, monitor, mx, my, side, edge, y, h }]
     property var spines: []
 
     // Drag state, streamed by the drag tracker while a title-bar drag runs.
@@ -1393,7 +1393,7 @@ QtObject {
             for (var j = 0; j < laid.length; j++) {
                 var run = laid[j].run, cl = st.byAddr[laid[j].addr]
                 if (run.len < zonePx(z, spineMinGlyph)) continue
-                out.push({ addr: laid[j].addr, name: _appName(cl), title: cl.title || "", monitor: z.id,
+                out.push({ addr: laid[j].addr, name: _appName(cl), monitor: z.id,
                            mx: z.mx, my: z.my, side: side, edge: Geo.spineEdge(side, rects, run),
                            y: run.a, h: run.len })
             }
@@ -1583,10 +1583,6 @@ QtObject {
             if (!root.records[h]) return
             if (destroyed) { root._model.remove([h]); root._tidySoon(); Backend.resetPointer() }
             else root._release(h, "hidden")
-        }
-        function onTitleChanged(h, t) {
-            if (!root.spines.some(function(sp) { return sp.addr === h && sp.title !== t })) return
-            root.spines = root.spines.map(function(sp) { return sp.addr === h ? Object.assign({}, sp, { title: t }) : sp })
         }
         function onFullscreen(m) { root._onFullscreen(m) }
         function onDisplaysChanged() { if (root.enabled) root._relayoutSoon() }
