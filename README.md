@@ -10,7 +10,7 @@
   live and mostly off screen. Rest the pointer on one and it slides in.
 </p>
 
-<p align="center"><a href="https://halvarssonlucas.github.io/owlhtuck/"><b>Try it in your browser</b></a></p>
+<p align="center"><a href="https://owlh-tech.github.io/owlhtuck/"><b>Try it in your browser</b></a></p>
 
 <p align="center">
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-Swift%20%2B%20AppKit-0b1730?logo=apple&logoColor=white">
