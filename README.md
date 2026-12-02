@@ -122,3 +122,10 @@ linux/     placeholder for the Linux port
 
 Issues and ideas are welcome. If you change how something behaves, change the spec or the
 platform's deviation file too, and say why. That habit is what keeps the platforms alike.
+
+## License
+
+© 2026 Lucas Halvarsson & Oliwer Weber. All rights reserved.
+
+The source is public so you can read it and build the app for your own use. No license is
+granted to reuse, modify or redistribute it.
