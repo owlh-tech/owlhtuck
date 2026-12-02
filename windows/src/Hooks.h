@@ -56,6 +56,10 @@ public:
         std::function<void(HWND)> swap;                           // Win+Alt+click on a stash
         std::function<void(HWND, bool)> gone;                     // destroyed, or hidden
         std::function<void(HWND)> foreground, minimized, maximized;
+        // A window picked in Windows' own switchers (a click on its taskbar
+        // button, Alt+Tab, Task View): it came to the front straight after
+        // one of them had the keyboard. `restored`: it was minimized.
+        std::function<void(HWND, bool)> picked;
         std::function<void(HWND, const QString &)> title;
         // A top-level app window shown for the first time (not a dialog, a
         // popup or a tool window), and where the pointer was then.
@@ -168,4 +172,16 @@ private:
     // there at start, so only a window opened since counts as new.
     std::unordered_set<HWND> m_known;
     QString m_fsMon;
+    // Picks (onForeground; hook thread only). m_fgShell: the foreground
+    // window is one of Windows' switchers. m_fgApp: the last one that
+    // wasn't, which a switcher closed without a choice hands the keyboard
+    // back to. m_pick, m_restore: the last pick and the last window that
+    // came back from minimized, and when, whichever of the two Windows
+    // reports first.
+    void onForeground(HWND h);
+    void onRestored(HWND h);
+    bool m_fgShell = false;
+    HWND m_fgApp = nullptr;
+    struct Stamp { HWND h = nullptr; ULONGLONG at = 0; bool restored = false; };
+    Stamp m_pick, m_restore;
 };

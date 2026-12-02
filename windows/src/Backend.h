@@ -165,6 +165,9 @@ signals:
     void foreground(const QString &hwnd);
     void minimized(const QString &hwnd);
     void maximized(const QString &hwnd);
+    // Picked in Windows' own switchers: its taskbar button, Alt+Tab or Task
+    // View (Hooks::onForeground). `restored`: it was minimized.
+    void picked(const QString &hwnd, bool restored);
     // A new app window shown (Hooks::onShown), and where the pointer was.
     void windowOpened(const QString &hwnd, int x, int y);
     void titleChanged(const QString &hwnd, const QString &title);

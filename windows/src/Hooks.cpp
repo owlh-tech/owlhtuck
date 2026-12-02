@@ -565,6 +565,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         break;
     case EVENT_SYSTEM_FOREGROUND:
         if (m_ev.foreground) m_ev.foreground(h);
+        onForeground(h);
         checkFullscreen();
         break;
     case EVENT_SYSTEM_MOVESIZESTART: dragBegin(h); break;
@@ -572,6 +573,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_SYSTEM_MINIMIZESTART:
         if (isStash(h) && m_ev.minimized) m_ev.minimized(h);
         break;
+    case EVENT_SYSTEM_MINIMIZEEND: onRestored(h); break;
     case EVENT_OBJECT_UNCLOAKED:
     case EVENT_OBJECT_SHOW: {
         onShown(h);
@@ -590,6 +592,58 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         }
         break;
     }
+}
+
+// ── Picks ──────────────────────────────────────────────────────────────
+// Windows' own switchers can't be told what a click in them does, but each
+// takes the keyboard while it is used and hands it to the window picked:
+// a window that comes to the front straight after one of them was picked
+// there. Not the window that had the keyboard before the switcher did: it
+// gets it back when the switcher is closed without a choice (Escape in
+// Alt+Tab, a click on the clock), and nobody picked that.
+namespace {
+
+// The taskbar and its thumbnails, Alt+Tab and Task View (and the window
+// Windows parks the keyboard on while they are up).
+bool switcher(HWND h)
+{
+    static const wchar_t *const classes[] = {
+        L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"TaskListThumbnailWnd", L"XamlExplorerHostIslandWindow",
+        L"MultitaskingViewFrame", L"TaskSwitcherWnd", L"ForegroundStaging" };
+    wchar_t cls[64];
+    HWND root = GetAncestor(h, GA_ROOT);
+    if (!root || !GetClassNameW(root, cls, 64)) return false;
+    for (const wchar_t *c : classes) if (!wcscmp(cls, c)) return true;
+    return false;
+}
+
+constexpr ULONGLONG PICK_MS = 1000;   // a pick and its restore belong together within this
+
+} // namespace
+
+void Hooks::onForeground(HWND h)
+{
+    const bool was = m_fgShell;
+    m_fgShell = switcher(h) && !Windows::ownProcess(h);
+    if (m_fgShell) return;
+    const HWND before = m_fgApp;
+    m_fgApp = h;
+    if (!was || h == before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
+    const ULONGLONG now = GetTickCount64();
+    const bool restored = IsIconic(h) || (m_restore.h == h && now - m_restore.at < PICK_MS);
+    m_pick = { h, now, restored };
+    m_ev.picked(h, restored);
+}
+
+// Back from minimized. Windows reports this before or after the window
+// comes to the front: a pick it follows is told again, as a restore.
+void Hooks::onRestored(HWND h)
+{
+    const ULONGLONG now = GetTickCount64();
+    m_restore = { h, now, true };
+    if (m_pick.h != h || m_pick.restored || now - m_pick.at >= PICK_MS || !m_enabled || !m_ev.picked) return;
+    m_pick.restored = true;
+    m_ev.picked(h, true);
 }
 
 // A top-level window shown, or uncloaked, for the first time: once it is

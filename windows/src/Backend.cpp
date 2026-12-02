@@ -129,6 +129,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.gone = [=](HWND h, bool destroyed) { post([=] { emit windowGone(H(h), destroyed); }); };
     ev.foreground = [=](HWND h) { post([=] { emit foreground(H(h)); }); };
     ev.minimized = [=](HWND h) { post([=] { emit minimized(H(h)); }); };
+    ev.picked = [=](HWND h, bool restored) { post([=] { emit picked(H(h), restored); }); };
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
     ev.opened = [=](HWND h, int x, int y) { post([=] { emit windowOpened(H(h), x, y); }); };
     ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };

@@ -1596,6 +1596,7 @@ QtObject {
         // coming back on stage when it is restored. Maximized: see Fill.
         function onMinimized(h) { root._release(h, "min") }
         function onMaximized(h) { if (!root._opening[h]) root._onMaximized(h) }
+        function onPicked(h, restored) { root._onPicked(h, restored) }
         function onWindowOpened(h, x, y) { root._onOpened(h, x, y) }
         function onWindowGone(h, destroyed) {
             if (!root.records[h]) return
@@ -1604,6 +1605,24 @@ QtObject {
         }
         function onFullscreen(m) { root._onFullscreen(m) }
         function onDisplaysChanged() { if (root.enabled) root._relayoutSoon() }
+    }
+
+    // Picked in Windows' own switchers (its taskbar button, Alt+Tab, Task
+    // View), where the rail has no say: a stash comes onto the stage as a
+    // click on it in the rail brings it (present), instead of only getting
+    // the keyboard where it hangs; a window that was minimized comes back
+    // filling its stage, as a new one opens. Any other window is left as
+    // it is: on the stage already, where Windows has just put it in front.
+    function _onPicked(h, restored) {
+        _dbg("picked", h, restored ? "restored" : "")
+        if (!enabled) return
+        if (records[h]) { present(h); return }
+        if (!restored) return
+        _query(function(st) {
+            var c = st.byAddr[h], z = c ? zones[c.monitor] : null
+            if (!c || !z || records[h] || !c.resizable || c.maximized || !_eligible(c) || _filled(c, z)) return
+            _send([_fillOp(h, _clampStage(_rectOf(c), z), z)])
+        })
     }
 
     function _release(h, keep) {

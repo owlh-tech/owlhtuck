@@ -101,6 +101,11 @@ does). A change applies at once.
 | Win+Alt+J | swap: the focused stash trades places with the window on stage |
 | Win+Alt+click on a stash | swap that stash |
 
+Windows' own switchers work on stashes too: a click on a stash's taskbar
+button, or picking it with Alt+Tab or in Task View, brings it onto the stage
+as a click on it in the rail does, and a minimized window picked there comes
+back filling the stage.
+
 Win+Alt+K, the plan's obvious swap key, is Windows 11's microphone mute.
 Hotkeys are registered only while the mode is on; any that another app owns
 are named in the log.
