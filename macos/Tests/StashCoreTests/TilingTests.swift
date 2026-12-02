@@ -22,6 +22,14 @@ final class TilingTests: XCTestCase {
         XCTAssertEqual(r[2], Rect(x: 908, y: 504, w: 800, h: 496))
     }
 
+    func testThirdGoesOverAndUnderOnAnUltrawideToo() {
+        let wide = Rect(x: 0, y: 0, w: 3008, h: 1000)    // halvan är fortfarande bredare än hög
+        let r = dwindle(wide, count: 3, gap: 8)
+        XCTAssertEqual(r[1], Rect(x: 1508, y: 0, w: 1500, h: 496))
+        XCTAssertEqual(r[2], Rect(x: 1508, y: 504, w: 1500, h: 496))
+        XCTAssertEqual(dwindle(wide, count: 4, gap: 8)[3].h, 496)   // fjärde delar sida vid sida igen
+    }
+
     func testTilesStayInsideAndDoNotOverlap() {
         for n in 1...7 {
             let r = dwindle(stage, count: n, gap: 8)

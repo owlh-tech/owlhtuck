@@ -244,8 +244,9 @@ public func uncoveredRun(y: Double, h: Double, covering: [(y: Double, h: Double)
     return (bestLen, bestY)
 }
 
-/// Tiling som Hyprlands dwindle: varje nytt fönster delar rutan det senaste fick längs den längsta
-/// sidan (bredare än hög: sida vid sida, annars över och under). `gap` px mellan rutorna. Delning `k`
+/// Tiling som Hyprlands dwindle: varje nytt fönster delar rutan det senaste fick. Första delningen
+/// går längs scenens längsta sida (bredare än hög: sida vid sida, annars över och under), sedan
+/// växlar riktningen, så att tre fönster på en ultrawide ger en halva delad över och under. `gap` px mellan rutorna. Delning `k`
 /// ger fönster `k` andelen `ratios[k]` av rutan (saknas den: mitten). Ger `count` rutor i fönstrens
 /// ordning, inom `area`. Riktningen på varje delning är den den får på mitten, så att den inte vänder
 /// när man drar i den (som `preserve_split` i Hyprland).
@@ -270,12 +271,13 @@ public func dwindle(_ area: Rect, count: Int, gap: Double, ratios: [Double] = []
     return out
 }
 
-/// För varje delning: sida vid sida (true) eller över och under, som rutorna ligger på mitten.
+/// För varje delning: sida vid sida (true) eller över och under. Första efter scenens längsta sida,
+/// sedan varannan.
 func dwindleAcross(_ area: Rect, count: Int, gap: Double) -> [Bool] {
     var out: [Bool] = []
     var rest = area
-    for _ in 0..<max(count - 1, 0) {
-        if rest.w >= rest.h {
+    for k in 0..<max(count - 1, 0) {
+        if k == 0 ? rest.w >= rest.h : !out[k - 1] {
             let w = floor((rest.w - gap) / 2)
             rest = Rect(x: rest.x + w + gap, y: rest.y, w: rest.w - w - gap, h: rest.h)
             out.append(true)
