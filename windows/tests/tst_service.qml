@@ -818,6 +818,56 @@ TestCase {
         compare(rectOf("a"), fillOf("A"))
     }
 
+    // Windows minimizes windows by itself while a monitor goes.
+    function test_a_stash_minimized_while_monitors_change_stays_a_stash() {
+        start([win("a", 300, 100, 800, 600), win("s", 500, 200, 800, 600)], "a", {}, two)
+        verify(stashed("s"))
+        Backend.displaysChanging()
+        Backend.client("s").minimized = true
+        Backend.minimized("s")
+        verify(stashed("s"))
+        Backend.displaysChanged()
+        wait(300)
+        verify(stashed("s"))
+        verify(!Backend.client("s").minimized)           // shown again in its place
+    }
+
+    // Each main window has one home: the laptop's goes to the stash on the
+    // monitor left, then Windows swaps the monitors (the laptop back, the
+    // other gone), and each main window ends on its own stage again.
+    function test_main_windows_go_home_through_a_swap_of_monitors() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        compare(mains(), { A: "a", B: "c" })
+
+        Backend.displaysChanging()                       // A goes
+        Backend.monitors = [mon("B", 1920, true)]
+        var a = Backend.client("a")
+        a.at = [2100, 120]; a.monitor = "B"; a.normal = { x: 2100, y: 120, w: 800, h: 600 }
+        Backend.displaysChanged()
+        wait(300)
+        compare(mains(), { B: "c" })
+        verify(stashed("a"))                             // B's stage is c's: a stands in in the stash
+
+        Backend.displaysChanging()                       // A back, B gone
+        Backend.monitors = [mon("A", 0, true)]
+        var c = Backend.client("c")
+        c.at = [200, 120]; c.monitor = "A"; c.normal = { x: 200, y: 120, w: 800, h: 600 }
+        a = Backend.client("a")
+        a.at = [100, 300]; a.monitor = "A"
+        Backend.displaysChanged()
+        wait(300)
+        compare(mains(), { A: "a" })                     // home first
+        verify(!stashed("a"))
+        verify(stashed("c"))                             // and c stands in, in the stash
+
+        Backend.displaysChanging()                       // B back
+        Backend.monitors = two
+        Backend.displaysChanged()
+        wait(300)
+        compare(mains(), { A: "a", B: "c" })
+        verify(!stashed("c"))
+    }
+
     function test_the_rail_puts_a_window_on_the_stage() {
         start([win("b", 500, 200, 800, 600), win("m", 400, 100, 700, 500, { minimized: true })], "b")
         svc.present("m", "A")
