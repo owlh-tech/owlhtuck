@@ -228,6 +228,11 @@ private:
     // switcher had the keyboard.
     HWND m_went = nullptr;
     bool m_trailing = false;
+    // When a switcher was last pressed (onPress), until the change that
+    // press makes has been seen: a secondary monitor's taskbar never takes
+    // the keyboard, so the press stands in for it.
+    ULONGLONG m_pressShell = 0;
+    bool switcherPressed() const;
     struct Stamp { HWND h = nullptr; ULONGLONG at = 0; bool restored = false; };
     Stamp m_pick, m_restore;
     // When each top-level window last went from hidden to shown: one an app

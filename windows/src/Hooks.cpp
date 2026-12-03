@@ -47,6 +47,7 @@ constexpr int TOP_MS = 30;
 constexpr int HOLD_MS = 450, HOLD_SLOP = 12, DISARM = 48, TRAVEL = 80;
 
 bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
+bool switcher(HWND h);   // Picks, below
 
 } // namespace
 
@@ -434,6 +435,17 @@ bool Hooks::onUp()
 void Hooks::onPress(POINT p)
 {
     if (m_ev.anyPress) m_ev.anyPress(p.x, p.y);
+    // A press on a switcher: what comes to the front next was picked there,
+    // as when the switcher takes the keyboard (onForeground). A click on a
+    // secondary monitor's taskbar never does (measured), so the press is
+    // what says it there.
+    if (HWND root = Windows::rootAt(p); root && switcher(root) && !Windows::ownProcess(root) && !m_fgShell) {
+        m_pressShell = GetTickCount64();
+        m_trailing = false;
+        m_before = m_fgApp;
+        m_went = nullptr;
+        debug(QStringLiteral("press on a switcher, before %1").arg(Windows::hex(m_before)));
+    }
     if (HWND s = stashAt(p)) {
         m_pStash = m_pDown = true;
         if (m_ev.pressed) m_ev.pressed(s);
@@ -809,7 +821,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
             GetCursorPos(&p);
             debug(QStringLiteral("minimized %1, pointer at %2 %3").arg(Windows::hex(h)).arg(p.x).arg(p.y));
         }
-        if (h == m_before && m_fgShell) m_went = h;
+        if (h == m_before && (m_fgShell || switcherPressed())) m_went = h;
         // A tile too: it gives its tile back.
         if ((isStash(h) || isTile(h)) && m_ev.minimized) m_ev.minimized(h);
         break;
@@ -832,7 +844,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     }
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
-        if (h == m_before && m_fgShell) m_went = h;
+        if (h == m_before && (m_fgShell || switcherPressed())) m_went = h;
         if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); m_shownAt.erase(h); m_frames.erase(h); }
         if (isStash(h) || isTile(h)) {
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
@@ -875,6 +887,11 @@ constexpr ULONGLONG TRAIL_MS = 300;   // a switcher back this soon after a pick 
 
 } // namespace
 
+bool Hooks::switcherPressed() const
+{
+    return m_pressShell && GetTickCount64() - m_pressShell < PICK_MS;
+}
+
 void Hooks::onForeground(HWND h)
 {
     const bool was = m_fgShell;
@@ -906,7 +923,11 @@ void Hooks::onForeground(HWND h)
         return;
     }
     m_fgApp = h;
-    if (!was || m_trailing || h == m_before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
+    // Or a switcher was pressed a moment ago (a secondary taskbar): this is
+    // the change that press made, and the next one is none of its doing.
+    const bool pressed = !was && switcherPressed();
+    m_pressShell = 0;
+    if (!(was || pressed) || m_trailing || h == m_before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
     // The window that had the keyboard went away in this very interaction
     // (minimized or closed from its taskbar button or thumbnail): Windows
     // hands the keyboard to the next window down, and nobody picked that.
