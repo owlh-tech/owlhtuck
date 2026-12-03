@@ -405,6 +405,12 @@ QImage AppIcons::requestImage(const QString &id, QSize *size, const QSize &reque
         // again comes from the program file instead, which the shell draws
         // for px.
         img = fromWindowAppId(h, px);
+        // A folder window's own icon is its folder's (Downloads, Documents),
+        // and the taskbar shows File Explorer's for all of them, under the
+        // id Explorer gives its windows without writing it on them.
+        wchar_t cls[32] = {};
+        if (img.isNull() && GetClassNameW(h, cls, 32) && (!wcscmp(cls, L"CabinetWClass") || !wcscmp(cls, L"ExploreWClass")))
+            img = fromAppId(L"Microsoft.Windows.Explorer", px);
         if (img.isNull()) {
             const Process p = processOf(h);
             if (!p.appId.isEmpty()) img = fromAppId(reinterpret_cast<const wchar_t *>(p.appId.utf16()), px);
