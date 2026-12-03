@@ -61,8 +61,8 @@ TestCase {
 
     // Reset covers the Gutters, Stashes and Behaviour sections only.
     function test_reset_keys() {
-        compare(S.RESET.slice().sort(), ["clickHold", "defaultHeight", "defaultWidth", "gutterMax", "jitter", "minHeight",
-                                         "motionMs", "openOnStage", "ratio", "shake", "sides", "stageMargin", "stashAppWindows"])
+        compare(S.RESET.slice().sort(), ["clickHold", "defaultHeight", "defaultWidth", "fillNewWindows", "gutterMax", "jitter",
+                                         "minHeight", "motionMs", "ratio", "shake", "sides", "stageMargin", "stashAppWindows"])
         for (var i = 0; i < S.RESET.length; i++) verify(S.DEFAULTS[S.RESET[i]] !== undefined, S.RESET[i])
     }
 
@@ -85,6 +85,18 @@ TestCase {
         verify(S.migrate({ borders: true }).settings.borders === undefined)
         compare(S.migrate({ borders: false, stashColor: "spine" }).settings.stashColor, "spine")
         verify(S.migrate({}).settings.stashColor === undefined)
+    }
+
+    // `openOnStage` became `fillNewWindows`: the choice is kept.
+    function test_migrate_open_on_stage() {
+        var off = S.migrate({ openOnStage: false }).settings
+        compare(off.fillNewWindows, false)
+        verify(off.openOnStage === undefined)
+        compare(S.migrate({ openOnStage: true }).settings.fillNewWindows, true)
+        compare(S.migrate({ openOnStage: true, fillNewWindows: false }).settings.fillNewWindows, false)
+        verify(S.migrate({}).settings.fillNewWindows === undefined)
+        verify(S.DEFAULTS.fillNewWindows === true)
+        verify(S.valid("openOnStage", true) === undefined)
     }
 
     function test_migrate_today() {

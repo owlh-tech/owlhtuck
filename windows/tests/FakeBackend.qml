@@ -50,6 +50,7 @@ QtObject {
     signal maximized(var h)
     signal picked(var h, var restored)
     signal windowOpened(var h, var x, var y)
+    signal monitorChanged(var h)
     signal dialogOpened(var h, var owner, var x, var y)
     signal windowGone(var h, var destroyed)
     signal fullscreen(var m)

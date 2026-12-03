@@ -256,30 +256,73 @@ TestCase {
         verify(!stashed("a") && stashed("c"))
     }
 
-    function test_with_openOnStage_off_a_window_opened_and_picked_takes_no_stage() {
-        start([win("b", 500, 200, 800, 600)], "b", { openOnStage: false })
-        open(win("n", 600, 300, 600, 400))
+    // `fillNewWindows` off: the size is its app's, the stage is still its.
+    function test_with_fillNewWindows_off_a_window_opened_and_picked_opens_once() {
+        start([win("b", 500, 200, 800, 600)], "b", { fillNewWindows: false })
+        open(win("n", 1300, 700, 600, 400))
         var n = Backend.ops.length
         Backend.windowOpened("n", 960, 500)
         Backend.picked("n", false)
-        wait(250)
-        compare(mains(), { A: "b" })
-        compare(rectOf("n"), { x: 600, y: 300, w: 600, h: 400 })
-        verify(!stashed("b"))
         compare(Backend.ops.length, n)
+        wait(250)
+        compare(mains(), { A: "n" })
+        verify(stashed("b"))
+        compare(Backend.client("n").size, [600, 400])
+        compare(rectOf("n").x, 660)                      // centred on the stage
     }
 
-    function test_with_openOnStage_off_a_window_that_opens_maximized_takes_no_stage() {
-        start([win("b", 500, 200, 800, 600)], "b", { openOnStage: false })
+    function test_with_fillNewWindows_off_a_window_that_opens_maximized_fills() {
+        start([win("b", 500, 200, 800, 600)], "b", { fillNewWindows: false })
         open(win("n", 0, 0, 1920, 1040, { maximized: true, normal: { x: 600, y: 300, w: 600, h: 400 } }))
         Backend.active = "n"
         Backend.windowOpened("n", 960, 500)
         Backend.maximized("n")
         wait(250)
-        compare(mains(), { A: "b" })
-        verify(!stashed("b"))
+        compare(mains(), { A: "n" })
+        verify(stashed("b"))
         verify(!Backend.client("n").maximized)           // it fills, as any maximized window does
         compare(rectOf("n"), fill)
+    }
+
+    function test_an_old_openOnStage_setting_is_read_as_fillNewWindows() {
+        start([win("b", 500, 200, 800, 600)], "b", { openOnStage: false })
+        compare(svc.fillNewWindows, false)
+        // And the file is written again under the new name.
+        tryVerify(function() { return Backend.files["settings.json"].fillNewWindows === false }, 3000)
+        verify(Backend.files["settings.json"].openOnStage === undefined)
+    }
+
+    // ── Picked again and again ────────────────────────────────────
+    function test_alt_tab_back_and_forth_trades_them_every_time() {
+        start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "b")
+        verify(stashed("a"))
+        var order = ["a", "b", "a", "b", "a", "b"]
+        for (var i = 0; i < order.length; i++) {
+            var p = order[i], o = p === "a" ? "b" : "a"
+            Backend.raise(p, true)
+            Backend.picked(p, false)
+            compare(mains(), { A: p })
+            verify(stashed(o) && !stashed(p), "pick " + i)
+            compare(rectOf(p), fill)
+        }
+        compare(unfill("b"), { x: 500, y: 200, w: 800, h: 600 })
+    }
+
+    function test_alt_tab_back_and_forth_in_flight() {
+        start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "b", { motionMs: 200 })
+        Backend.lag = true
+        var order = ["a", "b", "a", "b", "a"]
+        for (var i = 0; i < order.length; i++) {
+            var p = order[i], o = p === "a" ? "b" : "a"
+            Backend.raise(p, true)
+            Backend.picked(p, false)
+            compare(mains(), { A: p })
+            verify(stashed(o) && !stashed(p), "pick " + i)
+            if (i % 2) Backend.land()                    // some land, some are caught mid-flight
+        }
+        Backend.land()
+        compare(rectOf("a"), fill)
+        compare(unfill("a"), { x: 300, y: 100, w: 800, h: 600 })
     }
 
     function test_a_window_that_opens_maximized_takes_the_stage_once() {
@@ -402,14 +445,29 @@ TestCase {
         compare(svc.count, 0)
     }
 
-    function test_with_openOnStage_off_a_new_window_is_left_alone() {
-        start([win("b", 500, 200, 800, 600)], "b", { openOnStage: false })
-        open(win("n", 600, 300, 600, 400))
+    function test_with_fillNewWindows_off_a_new_window_keeps_its_size_on_the_stage() {
+        start([win("b", 500, 200, 800, 600)], "b", { fillNewWindows: false })
+        open(win("n", 1300, 700, 600, 400))
         Backend.windowOpened("n", 960, 500)
         wait(250)
-        compare(mains(), { A: "b" })
-        compare(rectOf("n"), { x: 600, y: 300, w: 600, h: 400 })
-        verify(!stashed("b"))
+        compare(mains(), { A: "n" })                     // the main window all the same
+        verify(stashed("b"))
+        compare(Backend.client("n").size, [600, 400])
+        compare(rectOf("n").x, 660)
+        wait(900)                                        // looked at again twice: not filled after all
+        compare(Backend.client("n").size, [600, 400])
+    }
+
+    function test_with_fillNewWindows_off_a_new_window_lands_on_the_pointers_monitor() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })],
+              "a", { fillNewWindows: false }, [mon("A", 0, true), mon("B", 1920)])
+        open(win("n", 600, 300, 600, 400))
+        Backend.windowOpened("n", 2880, 500)
+        wait(250)
+        compare(mains(), { A: "a", B: "n" })
+        verify(stashed("c") && !stashed("a"))
+        compare(Backend.client("n").size, [600, 400])
+        compare(Backend.client("n").monitor, "B")
     }
 
     function test_return_leaves_a_normal_window_alone_on_its_stage() {
@@ -483,10 +541,175 @@ TestCase {
         a.at = [2400, 150]; a.normal = { x: 2400, y: 150, w: 800, h: 600 }; a.monitor = "B"
         Backend.dropped({ addr: "a", x: 2800, y: 160, moved: 2100, cx: 2800, cy: 450, maxd: 2100, ax: 300, ay: 100,
                           w0: 800, h0: 600, armed: false, resized: false, maximized0: false })
-        compare(mains(), { B: "a" })
-        compare(rectOf("a"), { x: 2400, y: 150, w: 800, h: 600 })     // where it was dropped
+        compare(mains(), { B: "a" })                     // and A's stage is left empty
+        compare(rectOf("a"), fillOf("B"))
         verify(stashed("c"))
         compare(svc.records["c"].monitor, "B")
+        compare(unfill("a"), { x: 2400, y: 150, w: 800, h: 600 })     // back to its size, where it was dropped
+    }
+
+    // ── Two monitors ──────────────────────────────────────────────
+    function fillOf(m) {
+        var f = svc._fillRect(svc.zones[m])
+        return { x: f.x, y: f.y, w: f.w, h: f.h }
+    }
+    readonly property var two: [mon("A", 0, true), mon("B", 1920)]
+    // Window `a` dragged by its title bar and let go with the pointer at x, y.
+    function drag(a, x, y, to, monitor) {
+        var c = Backend.client(a), r = rectOf(a)
+        c.at = [to[0], to[1]]; c.normal = { x: to[0], y: to[1], w: r.w, h: r.h }; c.monitor = monitor
+        Backend.dropped({ addr: a, x: x, y: y, moved: Math.abs(x - r.x), cx: to[0] + r.w / 2, cy: to[1] + r.h / 2,
+                          maxd: Math.abs(x - r.x), ax: r.x, ay: r.y, w0: r.w, h0: r.h, armed: false, resized: false,
+                          maximized0: false })
+    }
+
+    function test_a_window_dropped_on_an_empty_stage_of_another_monitor_fills_it() {
+        start([win("a", 300, 100, 800, 600)], "a", {}, two)
+        drag("a", 2800, 160, [2400, 150], "B")
+        compare(mains(), { B: "a" })
+        compare(rectOf("a"), fillOf("B"))
+        compare(svc.count, 0)
+    }
+
+    function test_a_drop_goes_by_the_pointer_not_by_where_most_of_the_window_lies() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        drag("a", 2100, 160, [1500, 150], "A")           // most of it still on A
+        compare(mains(), { B: "a" })
+        compare(rectOf("a"), fillOf("B"))
+        verify(stashed("c"))
+    }
+
+    function test_a_fill_dragged_to_another_monitor_keeps_its_size_to_go_back_to() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        svc.command("unstash", ["a"])                    // Win+Alt+Return: it fills A
+        compare(rectOf("a"), fillOf("A"))
+        drag("a", 2800, 160, [2100, 60], "B")
+        compare(mains(), { B: "a" })
+        compare(rectOf("a"), fillOf("B"))
+        verify(stashed("c"))
+        var back = unfill("a")
+        compare([back.w, back.h], [800, 600])
+    }
+
+    function test_a_window_moved_about_its_own_stage_changes_nothing() {
+        start([win("a", 300, 100, 800, 600)], "a", {}, two)
+        var n = Backend.ops.length
+        drag("a", 900, 260, [500, 250], "A")
+        compare(mains(), { A: "a" })
+        compare(rectOf("a"), { x: 500, y: 250, w: 800, h: 600 })
+        compare(Backend.ops.length, n)
+    }
+
+    // Win+Shift+Arrow: Windows puts the window on the next monitor.
+    function shiftTo(a, x, monitor) {
+        var c = Backend.client(a), r = rectOf(a)
+        c.at = [x, r.y]; c.normal = { x: x, y: r.y, w: r.w, h: r.h }; c.monitor = monitor
+        Backend.monitorChanged(a)
+    }
+
+    function test_win_shift_arrow_takes_the_main_window_to_the_other_stage() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        compare(mains(), { A: "a", B: "c" })
+        shiftTo("a", 2220, "B")
+        compare(mains(), { B: "a" })                     // A's stage is left empty
+        compare(rectOf("a"), fillOf("B"))
+        verify(stashed("c"))
+        compare(svc.records["c"].monitor, "B")
+        compare(unfill("a"), { x: 2220, y: 100, w: 800, h: 600 })
+    }
+
+    function test_win_shift_arrow_onto_an_empty_stage_fills_it() {
+        start([win("a", 300, 100, 800, 600)], "a", {}, two)
+        shiftTo("a", 2220, "B")
+        compare(mains(), { B: "a" })
+        compare(rectOf("a"), fillOf("B"))
+        // And back again.
+        shiftTo("a", 300, "A")
+        compare(mains(), { A: "a" })
+        compare(rectOf("a"), fillOf("A"))
+    }
+
+    function test_win_shift_arrow_on_a_window_that_owns_no_stage_only_moves_it() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        open(win("d", 600, 300, 400, 300, { dialog: true, resizable: false }))
+        var n = Backend.ops.length
+        shiftTo("d", 2500, "B")
+        compare(mains(), { A: "a", B: "c" })
+        compare(Backend.ops.length, n)
+    }
+
+    // ── A monitor unplugged, and plugged in again ─────────────────
+    // Windows puts the windows of a monitor that is gone on one that is left.
+    function unplugB(moved) {
+        Backend.monitors = [mon("A", 0, true)]
+        for (var i = 0; i < moved.length; i++) {
+            var c = Backend.client(moved[i])
+            c.at = [200 + 60 * i, 120 + 40 * i]; c.monitor = "A"
+            c.normal = { x: c.at[0], y: c.at[1], w: c.size[0], h: c.size[1] }
+        }
+        Backend.displaysChanged()
+        wait(300)
+    }
+    function plugB() {
+        Backend.monitors = two
+        Backend.displaysChanged()
+        wait(300)
+    }
+
+    function test_an_unplugged_monitors_windows_come_to_the_one_left_and_go_home_again() {
+        start([win("a", 300, 100, 800, 600), win("s", 500, 200, 800, 600),
+               win("c", 2300, 100, 800, 600, { monitor: "B" }), win("d", 2500, 200, 800, 600, { monitor: "B" })],
+              "a", {}, two)
+        compare(mains(), { A: "a", B: "c" })
+        verify(stashed("s") && stashed("d"))
+        compare(svc.records["d"].monitor, "B")
+        var side = svc.records["d"].side
+        svc.command("unstash", ["c"])                    // Win+Alt+Return: c fills B
+        compare(rectOf("c"), fillOf("B"))
+
+        unplugB(["c", "d"])
+        compare(svc.records["d"].monitor, "A")           // a stash is a stash there
+        verify(stashed("s"))
+        verify(stashed("c"))                             // A's stage is taken: B's main window is stashed
+        compare(svc.records["c"].monitor, "A")
+        compare(mains(), { A: "a" })
+        compare(rectOf("a"), { x: 300, y: 100, w: 800, h: 600 })
+
+        plugB()
+        compare(svc.records["d"].monitor, "B")           // home again, on its old side
+        compare(svc.records["d"].side, side)
+        compare(svc.records["s"].monitor, "A")
+        verify(!stashed("c"))
+        compare(mains(), { A: "a", B: "c" })             // and B's main window fills its stage as before
+        compare(rectOf("c"), fillOf("B"))
+        var back = unfill("c")
+        compare([back.w, back.h], [800, 600])
+    }
+
+    function test_an_unplugged_monitors_main_window_takes_an_empty_stage() {
+        start([win("c", 2300, 100, 800, 600, { monitor: "B" }), win("d", 2500, 200, 800, 600, { monitor: "B" })],
+              "c", {}, two)
+        compare(mains(), { B: "c" })
+        svc.command("unstash", ["c"])
+        compare(rectOf("c"), fillOf("B"))
+
+        unplugB(["c", "d"])
+        compare(mains(), { A: "c" })
+        compare(rectOf("c"), fillOf("A"))                // it filled its stage: it fills this one
+        compare(svc.records["d"].monitor, "A")
+
+        plugB()
+        compare(mains(), { B: "c" })
+        compare(rectOf("c"), fillOf("B"))
+        compare(svc.records["d"].monitor, "B")
+        verify(!stashed("c"))
+    }
+
+    function test_a_main_window_that_did_not_fill_keeps_its_size_through_an_unplug() {
+        start([win("c", 2300, 100, 800, 600, { monitor: "B" })], "c", {}, two)
+        unplugB(["c"])
+        compare(mains(), { A: "c" })
+        compare(Backend.client("c").size, [800, 600])
     }
 
     function test_the_rail_puts_a_window_on_the_stage() {
@@ -600,6 +823,15 @@ TestCase {
         compare(tiles("A"), ["a"])
         verify(stashed("b"))
         compare(rectOf("f"), { x: 600, y: 300, w: 400, h: 300 })
+    }
+
+    function test_with_tiling_fillNewWindows_off_still_makes_a_tile() {
+        start([win("b", 500, 200, 800, 600)], "b", { tiling: true, fillNewWindows: false })
+        open(win("n", 600, 300, 600, 400))
+        Backend.windowOpened("n", 960, 500)
+        wait(250)
+        compare(tiles("A"), ["b", "n"])
+        compare(svc.count, 0)
     }
 
     function test_tiling_off_leaves_one_main_window() {

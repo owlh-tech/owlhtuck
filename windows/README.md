@@ -44,7 +44,9 @@ python -m aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O C:\Qt
 tuck-win (its library only). On its own it builds with `pocket\build.cmd`
 (add `test` to run its tests), which also makes the standalone `pocket.exe`.
 
-`build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
+`build.cmd` (Release; `build.cmd Debug` for a debug build; with
+`TUCK_BUILD_DIR` set it builds into that folder instead of `build`, for a
+second build beside a tuck-win.exe that is running). It runs
 `vcvars64`, CMake and Ninja from the Build Tools, and `windeployqt` the first
 time. The result is `build\tuck-win.exe`. `build.cmd Release test` also runs
 the QML tests in `tests/` (settings, geometry, the settings window), offscreen.
@@ -107,9 +109,12 @@ another window takes the stage, what lay there goes to the stash, so no
 window ends up behind another. A window takes the stage when you pick it on
 the taskbar, with Alt+Tab or in Task View (a stash trades places with the
 main window; a minimized one comes back filling the stage), click it in the
-rail, open it (`openOnStage`), take it out of the stash, maximize it, press
-Win+Alt+Return on it or drop it there from another monitor. When tuck
-starts, the window in focus keeps its stage and the rest are stashed. With
+rail, open it, take it out of the stash, maximize it, press Win+Alt+Return
+on it, drop it on another monitor's stage or send it there with
+Win+Shift+Arrow. When tuck
+starts, the window in focus keeps its stage and the rest are stashed. A
+monitor that is unplugged hands its stashes and its main window to one that
+is left, and gets them back when it is plugged in again. With
 `tiling` the tiles together are the stage and nothing is stashed for a
 window that joins them.
 
@@ -236,8 +241,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   colour, taken from its icon: its window border, its spine's background,
   or nowhere; border by default), `borderColors`
   (program -> `#rrggbb`: your own colour for an app, set under
-  App colours in the settings), `clickHold`, `stashAppWindows`, `openOnStage` (a new app window fills the stage of
-  the pointer's monitor and is its main window: the one before is stashed), `tiling` (the windows on a stage share it in
+  App colours in the settings), `clickHold`, `stashAppWindows`, `fillNewWindows` (a new app window always opens on the stage of
+  the pointer's monitor as its main window, the one before stashed; on, it fills the stage; off, it keeps
+  the size its app gives it, centred there; an `openOnStage` from an older file is read as this), `tiling` (the windows on a stage share it in
   tiles, as on the Mac; off by default; see docs/WINDOWS.md), `tileGap` (0
   to 40 px between tiles; 4 by default), `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`

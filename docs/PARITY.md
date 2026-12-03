@@ -16,11 +16,15 @@ The rail is Windows only by design and is not listed.
   - [x] Win+Alt+Return on a normal window puts it on the stage and stashes every other window on the screen.
   - [x] At start, everything except the focused window on each screen is stashed.
         (Also when the mode is switched on, and on a monitor switched on or plugged in.
+        A monitor that was unplugged gets its own stashes and main window back instead;
+        while it is away they are on a monitor that is left.
         With tiling on, the tiles a restart took back stay.)
   - [x] With tiling on, the tiles together are the stage.
   - [x] **New windows:** a new window fills the stage if the stage is empty. Otherwise it
         becomes the main window and the previous one is stashed. With tiling on it becomes a tile.
-        (`openOnStage` is the switch for this.)
+        (Always. `fillNewWindows`, on by default, only decides the size: off, the new
+        window keeps the size its app gives it, centred on the stage. The setting was
+        called `openOnStage` and switched the whole thing; an old value is carried over.)
   - [x] **Dialogs and settings windows** are never stashed or made main, and they open
         **centred on the stage**: moved only, never resized. See "Dialogs centred on the stage" below.
         (Windows side done. A dialog is a window with a title bar that is a real dialog of

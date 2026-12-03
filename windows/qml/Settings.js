@@ -24,7 +24,7 @@ var SPEC = {
     clickHold:       "bool",
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
-    openOnStage:     "bool",           // a new app window fills the stage under the pointer
+    fillNewWindows:  "bool",           // a new app window fills its stage; off, it keeps its app's size, centred there
     tiling:          "bool",           // the windows on a stage share it (dwindle), as on the Mac
     tileGap:         [0, 40],          // logical px between tiles
     motionMs:        [0, 500],         // 0: windows jump
@@ -41,7 +41,7 @@ var SPEC = {
 var DEFAULTS = {
     sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true, stashColor: "border",
-    clickHold: false, stashAppWindows: true, shake: true, openOnStage: true, tiling: false, tileGap: 4, motionMs: 500,
+    clickHold: false, stashAppWindows: true, shake: true, fillNewWindows: true, tiling: false, tileGap: 4, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
     startLogo: "accent", pocketScreen: "cursor"
 }
@@ -51,7 +51,7 @@ var DEFAULTS = {
 // hairline, the app colour, the rail's settings, the exclude list, the monitors tuck runs
 // on or remembered sizes.
 var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight", "jitter",
-             "clickHold", "stashAppWindows", "shake", "openOnStage", "motionMs"]
+             "clickHold", "stashAppWindows", "shake", "fillNewWindows", "motionMs"]
 
 // Fractions are kept as given; motionMs goes in steps of 10; other numbers
 // are whole.
@@ -138,6 +138,8 @@ function withMonitor(disabled, key, on) {
 
 // An older settings.json as today's. Safe to run on its own output.
 //   motion (bool)     -> motionMs: 0 when it was off, else 500
+//   openOnStage       -> fillNewWindows (a new window always opens on the
+//                     stage now; the setting only says whether it fills it)
 //   gutterTint        dropped
 //   innerEdges        dropped (an inner edge's gutter never takes stashes)
 //   sizes {rw, rh}    handed back as legacySizes (gutter units: only the
@@ -149,6 +151,8 @@ function migrate(d) {
     if (d && typeof d === "object") for (var k in d) s[k] = d[k]
     if (s.motionMs === undefined) s.motionMs = s.motion === undefined || s.motion === null || _bool(s.motion) ? 500 : 0
     delete s.motion
+    if (s.openOnStage !== undefined && s.fillNewWindows === undefined) s.fillNewWindows = _bool(s.openOnStage)
+    delete s.openOnStage
     delete s.gutterTint
     // `borders` (on | off) from before the colour could go on the spine.
     if (s.borders !== undefined && s.stashColor === undefined) s.stashColor = _bool(s.borders) ? "border" : "none"
