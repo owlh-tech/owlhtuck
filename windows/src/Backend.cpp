@@ -151,6 +151,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.picked = [=](HWND h, bool restored) { post([=] { emit picked(H(h), restored); }); };
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
     ev.opened = [=](HWND h, int x, int y) { post([=] { emit windowOpened(H(h), x, y); }); };
+    ev.moved = [=](HWND h) { post([=] { emit monitorChanged(H(h)); }); };
     ev.dialog = [=](HWND h, HWND owner, int x, int y) {
         post([=] { emit dialogOpened(H(h), owner ? H(owner) : QString(), x, y); });
     };

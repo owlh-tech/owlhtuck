@@ -187,6 +187,9 @@ signals:
     void picked(const QString &hwnd, bool restored);
     // A new app window shown (Hooks::onShown), and where the pointer was.
     void windowOpened(const QString &hwnd, int x, int y);
+    // The window with the keyboard is on another monitor than it was, and
+    // was not dragged there (Hooks::fgMoved): Win+Shift+Arrow.
+    void monitorChanged(const QString &hwnd);
     // A dialog or settings-style window shown for the first time
     // (Hooks::onShown): the window that owns it ("" for none), and where the
     // pointer was.

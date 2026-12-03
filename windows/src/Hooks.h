@@ -11,6 +11,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+struct IVirtualDesktopManager;
 #include <windows.h>
 
 // The input half: everything that REPORTS what happened. It never moves a
@@ -73,6 +75,9 @@ public:
         // A top-level app window shown for the first time (not a dialog, a
         // popup or a tool window), and where the pointer was then.
         std::function<void(HWND, int, int)> opened;
+        // The window with the keyboard came to lie on another monitor
+        // without being dragged there (Win+Shift+Arrow, or its app's doing).
+        std::function<void(HWND)> moved;
         // A dialog or settings-style window (Windows::dialogLike) shown for
         // the first time: the window that owns it at the root (or null), and
         // where the pointer was then.
@@ -131,6 +136,9 @@ private:
     HWND stashAt(HWND root);          // root, or the first of its owners that is a stash
     bool isStash(HWND h);
     bool isTile(HWND h);
+    bool parked(HWND h);
+    void forgetParked();
+    void fgMoved(HWND h);
     Area zoneAt(int x, int y);
     bool onStage(POINT p);
     int px(int v) const { return int(v * m_t.scale + 0.5); }
@@ -203,6 +211,9 @@ private:
     void onRestored(HWND h);
     bool m_fgShell = false;
     HWND m_fgApp = nullptr, m_before = nullptr;
+    // m_before, once it was seen minimized, hidden or destroyed while the
+    // switcher had the keyboard.
+    HWND m_went = nullptr;
     bool m_trailing = false;
     struct Stamp { HWND h = nullptr; ULONGLONG at = 0; bool restored = false; };
     Stamp m_pick, m_restore;
@@ -210,4 +221,11 @@ private:
     // has just shown (a new window, one brought back from its tray icon)
     // was not picked, whatever had the keyboard before it.
     std::unordered_map<HWND, ULONGLONG> m_shownAt;
+    // Known windows seen cloaked, until they show again or turn out parked
+    // (forgetParked); the virtual desktop manager that tells (hook thread).
+    std::unordered_set<HWND> m_cloaked;
+    IVirtualDesktopManager *m_vdm = nullptr;
+    // The foreground window and the monitor it was last seen on (fgMoved).
+    HWND m_fgMonWin = nullptr;
+    HMONITOR m_fgMon = nullptr;
 };
