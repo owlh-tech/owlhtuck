@@ -585,7 +585,9 @@ void Hooks::dragEnd(HWND h)
     if (!D.active || h != D.h) return;
     D.active = false;
     // Where the hand left it is the drop's to judge, not a move of its own.
-    if (h == m_fgMonWin) if (HMONITOR m = MonitorFromWindow(h, MONITOR_DEFAULTTONULL)) m_fgMon = m;
+    // It has the keyboard now, whatever was last seen taking it (AltSnap's
+    // own window, during its drags).
+    if (HMONITOR m = MonitorFromWindow(h, MONITOR_DEFAULTTONULL)) { m_fgMonWin = h; m_fgMon = m; }
     stopTimer(m_dragTimer, m_dragOn);
     if (m_ev.dragIdle) m_ev.dragIdle();
     POINT p = D.prev;
@@ -645,7 +647,10 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         if (m_ev.foreground) m_ev.foreground(h);
         onForeground(h);
         checkFullscreen();
-        if (GetAncestor(h, GA_ROOT) == h && !IsIconic(h)) {
+        // Not a switcher: it gives the keyboard back to the window that had
+        // it, or on to the one picked, often with no word of that, and the
+        // window tracked would be lost with it (fgMoved).
+        if (!m_fgShell && GetAncestor(h, GA_ROOT) == h && !IsIconic(h)) {
             m_fgMonWin = h;
             m_fgMon = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
         }

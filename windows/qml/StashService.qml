@@ -797,7 +797,7 @@ QtObject {
             if (c && _filled(c)) ops.push({ hwnd: a, x: f.rect.x, y: f.rect.y, w: f.rect.w, h: f.rect.h, maximize: true })
         }
         _fills = ({})
-        _mains = ({}); _owed = ({}); _shown = ({}); _away = ({})
+        _mains = ({}); _owed = ({}); _shown = ({}); _away = ({}); _shifted = ({})
         _model.replace({})
         _send(ops)
         hairLeft = 0; hairRight = 0
@@ -1279,7 +1279,7 @@ QtObject {
             var a = _mains[m], c = st.byAddr[a]
             if (!c || records[a]) { delete _mains[m]; continue }
             if (!zones[m]) continue                     // its monitor is gone: _relayout's
-            if (c.minimized || (dragging && a === dragAddr)) continue
+            if (c.minimized || (dragging && a === dragAddr) || _shifted[a]) continue   // a drop's, or _settleShifted's
             if (c.cloaked) {
                 var act = st.byAddr[st.active], az = zones[m]
                 if (act && az && act.addr !== a && _stageCand(act, az) && _onStage(act, az)) _mains[m] = act.addr
@@ -2616,21 +2616,58 @@ QtObject {
     // it arrives on, filling it, as one dropped there does. What lay there
     // goes to the stash and the stage it left is empty. A window that owned
     // no stage owns none there either. With tiling it joins the tiling
-    // there (_tileFocused). Not while monitors are coming or going: then
-    // Windows is moving everything, and _relayout sorts it out.
+    // there (_tileFocused). A stash is tuck's and goes back to its place.
+    // Not while monitors are coming or going: then Windows is moving
+    // everything, and _relayout sorts it out (_relayoutSoon forgets these).
+    //
+    // Looked at a beat after the hook says so (`_shifted`: the stage it
+    // owned when it went, kept its own meanwhile, see _syncMains), not in
+    // the same breath: Windows is still at it then, and the window can be
+    // cloaked or on its way, which is no window to give a stage to. One
+    // still cloaked is looked at again, a few times. And as some apps place
+    // their window once more after it has changed monitor (Chromium), the
+    // fill is checked afterwards as a new window's is (_recheckOpened).
+    property var _shifted: ({})
+    property Timer _shiftT: Timer {
+        interval: 150
+        onTriggered: if (root.enabled) root._query(function(st) { root._settleShifted(st) })
+    }
     function _onMonitorChanged(h) {
-        _dbg("monitor changed", h)
-        if (!enabled || records[h] || (dragging && dragAddr === h)) return
-        if (_tilingOn()) { _tileFocusT.restart(); return }
-        var was = ""
-        for (var m in _mains) if (_mains[m] === h) was = m
-        if (!was) return
-        _query(function(st) {
-            var c = st.byAddr[h], z = c ? zones[c.monitor] : null
-            if (!c || !z || was === z.id || !zones[was] || root._relayoutT.running) return
-            if (c.minimized || !root._canMain(c)) return
-            root._takeStage(st, c, z)
-        })
+        var why = !enabled ? "off" : (dragging && dragAddr === h) ? "in the hand" : _relayoutT.running ? "monitors changing" : ""
+        if (why) { _dbg("monitor changed", h, "left:", why); return }
+        if (!records[h] && _tilingOn()) { _dbg("monitor changed", h, "tiling"); _tileFocusT.restart(); return }
+        var was = _shifted[h] ? _shifted[h].from : ""
+        for (var m in _mains) if (!was && _mains[m] === h) was = m
+        if (!was && !records[h]) { _dbg("monitor changed", h, "left: it owns no stage"); return }
+        _dbg("monitor changed", h, records[h] ? "a stash" : "main window of " + was)
+        _shifted[h] = { from: was, left: 8 }
+        _shiftT.restart()
+    }
+    function _settleShifted(st) {
+        var again = false, back = false
+        for (var h in _shifted) {
+            var p = _shifted[h], c = st.byAddr[h]
+            if (c && c.cloaked && !c.minimized && --p.left > 0) { again = true; continue }
+            delete _shifted[h]
+            if (records[h]) { _dbg("monitor settled", h, "a stash: back to its place"); back = true; continue }
+            var z = c ? zones[c.monitor] : null
+            var why = !c ? "gone" : c.minimized ? "minimized" : (dragging && dragAddr === h) ? "in the hand"
+                    : _tilingOn() ? "tiling" : _mains[p.from] !== h ? "no main window any more"
+                    : !zones[p.from] ? "its monitor went" : !z ? "tuck is off there"
+                    : z.id === p.from ? "on its own stage" : !_canMain(c) ? "it can't own a stage" : ""
+            if (why) { _dbg("monitor settled", h, "left:", why); continue }
+            _dbg("monitor settled", h, p.from, "to", z.id)
+            _takeStage(st, c, z, true)                 // at once: it has just jumped there
+            var f = _fills[h]
+            if (c.resizable && f && f.mon === z.id) {
+                _placed[h] = { z: z.id, at: f.at, left: 2, fill: true }
+                _recheckT.restart()
+            }
+        }
+        // One left on another monitor owns its old stage no more, from now.
+        _syncMains(st)
+        if (back) _emit(st, [], null)
+        if (again) _shiftT.restart()
     }
 
     // Picked in Windows' own switchers (its taskbar button, Alt+Tab, Task
@@ -2700,7 +2737,7 @@ QtObject {
             root._relayout(st)
         })
     }
-    function _relayoutSoon() { _relayoutT.restart() }
+    function _relayoutSoon() { _shifted = ({}); _relayoutT.restart() }
 
     // ── The channel to Windows ────────────────────────────────────
     // A snapshot is synchronous and cheap (one EnumWindows), so every handler

@@ -600,11 +600,13 @@ TestCase {
         compare(Backend.ops.length, n)
     }
 
-    // Win+Shift+Arrow: Windows puts the window on the next monitor.
-    function shiftTo(a, x, monitor) {
+    // Win+Shift+Arrow: Windows puts the window on the next monitor. Tuck
+    // looks at it a beat later (`settle` false: not waited for).
+    function shiftTo(a, x, monitor, settle) {
         var c = Backend.client(a), r = rectOf(a)
         c.at = [x, r.y]; c.normal = { x: x, y: r.y, w: r.w, h: r.h }; c.monitor = monitor
         Backend.monitorChanged(a)
+        if (settle !== false) wait(250)
     }
 
     function test_win_shift_arrow_takes_the_main_window_to_the_other_stage() {
@@ -635,6 +637,90 @@ TestCase {
         var n = Backend.ops.length
         shiftTo("d", 2500, "B")
         compare(mains(), { A: "a", B: "c" })
+        compare(Backend.ops.length, n)
+    }
+
+    function test_win_shift_arrow_of_a_fill_fills_the_other_stage() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        svc.command("unstash", ["a"])                    // Win+Alt+Return: it fills A
+        compare(rectOf("a"), fillOf("A"))
+        shiftTo("a", fillOf("A").x + 1920, "B")          // Windows carries the fill over as it is
+        compare(mains(), { B: "a" })
+        compare(rectOf("a"), fillOf("B"))
+        verify(stashed("c"))
+        var back = unfill("a")
+        compare([back.w, back.h], [800, 600])
+    }
+
+    // Windows is still at it when the hook says so: nothing is decided on
+    // what the window is in that moment.
+    function test_win_shift_arrow_waits_for_a_window_still_cloaked() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        var c = Backend.client("a")
+        c.cloaked = true; c.eligible = false
+        shiftTo("a", 2220, "B")
+        verify(!stashed("c"))
+        compare(svc.status().mains.A, "a")               // its own meanwhile
+        c.cloaked = false; c.eligible = true
+        wait(250)
+        compare(mains(), { B: "a" })
+        compare(rectOf("a"), fillOf("B"))
+        verify(stashed("c"))
+    }
+
+    function test_win_shift_arrow_survives_a_look_at_the_desktop_in_between() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        shiftTo("a", 2220, "B", false)
+        Backend.foreground("a")
+        svc._query(function() {})                        // as any handler does: a snapshot, and the books kept
+        compare(svc.status().mains, { A: "a", B: "c" })  // not handed over or dropped on the way
+        wait(250)
+        compare(mains(), { B: "a" })
+        compare(rectOf("a"), fillOf("B"))
+        verify(stashed("c"))
+    }
+
+    function test_win_shift_arrow_there_and_back_changes_nothing() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        var n = Backend.ops.length
+        shiftTo("a", 2220, "B", false)
+        shiftTo("a", 300, "A")
+        compare(mains(), { A: "a", B: "c" })
+        compare(rectOf("a"), { x: 300, y: 100, w: 800, h: 600 })
+        compare(Backend.ops.length, n)
+    }
+
+    // Chromium sets its own bounds once more after it has changed monitor.
+    function test_win_shift_arrow_fills_again_when_the_app_places_its_window_after() {
+        start([win("a", 300, 100, 800, 600)], "a", {}, two)
+        shiftTo("a", 2220, "B")
+        compare(rectOf("a"), fillOf("B"))
+        var c = Backend.client("a")
+        c.at = [2220, 100]; c.size = [800, 600]
+        wait(500)
+        compare(rectOf("a"), fillOf("B"))
+        compare(mains(), { B: "a" })
+    }
+
+    function test_win_shift_arrow_on_a_stash_puts_it_back_in_its_place() {
+        start([win("a", 300, 100, 800, 600), win("s", 500, 200, 800, 600),
+               win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        verify(stashed("s"))
+        var home = rectOf("s"), rec = JSON.stringify(svc.records["s"])
+        shiftTo("s", 2500, "B")
+        compare(rectOf("s"), home)
+        compare(JSON.stringify(svc.records["s"]), rec)
+        compare(mains(), { A: "a", B: "c" })
+    }
+
+    function test_win_shift_arrow_to_a_monitor_tuck_is_off_on_leaves_the_stage_empty() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a",
+              { disabledMonitors: ["kB"] }, two)
+        compare(mains(), { A: "a" })
+        var n = Backend.ops.length
+        shiftTo("a", 2220, "B")
+        compare(mains(), {})
+        compare(rectOf("a"), { x: 2220, y: 100, w: 800, h: 600 })
         compare(Backend.ops.length, n)
     }
 
