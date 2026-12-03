@@ -4,7 +4,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <dwmapi.h>
-#include <shobjidl.h>
+
 #include <vector>
 #include <cstdlib>
 
@@ -93,14 +93,9 @@ void Hooks::run()
     if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
     HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
     const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-    const bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
-    if (com && FAILED(CoCreateInstance(CLSID_VirtualDesktopManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&m_vdm))))
-        m_vdm = nullptr;
-    // What is there already is not new. Not a parked frame: the app that
-    // will show in it has yet to open.
+    // What is there already is not new.
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
-        auto *self = reinterpret_cast<Hooks *>(lp);
-        if (!self->parked(h)) self->m_known.insert(h);
+        reinterpret_cast<Hooks *>(lp)->m_known.insert(h);
         return TRUE;
     }, reinterpret_cast<LPARAM>(this));
     HWINEVENTHOOK hooks[] = {
@@ -146,41 +141,6 @@ void Hooks::run()
     for (auto h : hooks) if (h) UnhookWinEvent(h);
     if (keys) UnhookWindowsHookEx(keys);
     if (m_mouse) UnhookWindowsHookEx(m_mouse);
-    if (m_vdm) { m_vdm->Release(); m_vdm = nullptr; }
-    if (com) CoUninitialize();
-}
-
-// A packaged app's window lives in a frame (ApplicationFrameWindow) that
-// Windows makes ahead of time and keeps when the app is closed: there all
-// along, visible as far as its styles tell, but cloaked and on no virtual
-// desktop. A window cloaked because it is on another desktop still belongs
-// to one. So: cloaked, and Windows can name no desktop for it.
-bool Hooks::parked(HWND h)
-{
-    DWORD cloaked = 0;
-    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-    if (!cloaked || !m_vdm) return false;
-    GUID id{};
-    return FAILED(m_vdm->GetWindowDesktopId(h, &id)) || IsEqualGUID(id, GUID_NULL);
-}
-
-// The windows seen cloaked since they were known: one that turns out to be
-// parked (its app was closed, its frame kept) is forgotten, so it counts as
-// new when an app next shows in it. Looked at again whenever the keyboard
-// moves, as Windows takes a moment to take a closed app off its desktop.
-void Hooks::forgetParked()
-{
-    for (auto it = m_cloaked.begin(); it != m_cloaked.end();) {
-        const HWND h = *it;
-        DWORD cloaked = 0;
-        if (IsWindow(h)) DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-        if (!cloaked) { it = m_cloaked.erase(it); continue; }
-        if (!parked(h)) { ++it; continue; }
-        debug(QStringLiteral("parked %1: new when it shows again").arg(Windows::hex(h)));
-        m_known.erase(h);
-        m_shownAt.erase(h);
-        it = m_cloaked.erase(it);
-    }
 }
 
 // The window with the keyboard is on another monitor than it was, and no
@@ -683,7 +643,6 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         break;
     case EVENT_SYSTEM_FOREGROUND:
         if (m_ev.foreground) m_ev.foreground(h);
-        forgetParked();
         onForeground(h);
         checkFullscreen();
         if (GetAncestor(h, GA_ROOT) == h && !IsIconic(h)) {
@@ -697,10 +656,6 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         if (h == m_before && m_fgShell) m_went = h;
         // A tile too: it gives its tile back.
         if ((isStash(h) || isTile(h)) && m_ev.minimized) m_ev.minimized(h);
-        break;
-    case EVENT_OBJECT_CLOAKED:
-        if (GetAncestor(h, GA_ROOT) == h && m_known.count(h)) m_cloaked.insert(h);
-        forgetParked();
         break;
     case EVENT_SYSTEM_MINIMIZEEND: onRestored(h); break;
     case EVENT_OBJECT_UNCLOAKED:
@@ -717,7 +672,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
         if (h == m_before && m_fgShell) m_went = h;
-        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); m_shownAt.erase(h); m_cloaked.erase(h); }
+        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); m_shownAt.erase(h); }
         if (isStash(h) || isTile(h)) {
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
         }
@@ -825,9 +780,6 @@ void Hooks::onRestored(HWND h)
 // visible and not cloaked it is known, and reported if it is an app window.
 // Many apps show a window cloaked and uncloak it when it is painted, so a
 // cloaked one waits for its uncloak.
-// A frame that was parked (parked, forgetParked) is new again each time an
-// app shows in it: the Settings app, and every other packaged app, opens by
-// being uncloaked. A window coming back with its virtual desktop is not.
 void Hooks::onShown(HWND h)
 {
     if (GetAncestor(h, GA_ROOT) != h || m_known.count(h) || !IsWindowVisible(h)) return;

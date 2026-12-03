@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-struct IVirtualDesktopManager;
 #include <windows.h>
 
 // The input half: everything that REPORTS what happened. It never moves a
@@ -136,8 +135,6 @@ private:
     HWND stashAt(HWND root);          // root, or the first of its owners that is a stash
     bool isStash(HWND h);
     bool isTile(HWND h);
-    bool parked(HWND h);
-    void forgetParked();
     void fgMoved(HWND h);
     Area zoneAt(int x, int y);
     bool onStage(POINT p);
@@ -221,10 +218,6 @@ private:
     // has just shown (a new window, one brought back from its tray icon)
     // was not picked, whatever had the keyboard before it.
     std::unordered_map<HWND, ULONGLONG> m_shownAt;
-    // Known windows seen cloaked, until they show again or turn out parked
-    // (forgetParked); the virtual desktop manager that tells (hook thread).
-    std::unordered_set<HWND> m_cloaked;
-    IVirtualDesktopManager *m_vdm = nullptr;
     // The foreground window and the monitor it was last seen on (fgMoved).
     HWND m_fgMonWin = nullptr;
     HMONITOR m_fgMon = nullptr;
