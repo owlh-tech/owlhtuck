@@ -516,7 +516,7 @@ QtObject {
                 return
             }
             var op = { hwnd: hwnd, show: true }
-            if (z && c.resizable) {
+            if (z && c.resizable && !c.dialog) {
                 if (!_filled(c, z)) op = _fillOp(hwnd, _clampStage(_rectOf(c), z), z)
             } else if (z && c.monitor !== z.id) {
                 var S = _stage(z), n = c.normal
@@ -1292,38 +1292,52 @@ QtObject {
     }
 
     // ── Dialogs ───────────────────────────────────────────────────
-    // A dialog or settings-style window (Hooks::onShown: owned by another
-    // window and with a title bar, or unowned with a title bar, no maximize
-    // button and either the dialog class or no resize frame) opens centred
-    // on a stage: its owner's, else that of its app's frontmost window, else
-    // the one under the pointer. Moved only, never resized, and once, when
-    // it first shows: after that it is its user's. One too big for the
-    // stage is centred anyway and kept inside the screen. Left alone: those
-    // of apps that are never stashed, of apps running as administrator
-    // (Windows refuses the move), and any on a monitor tuck doesn't run on.
-    // Menus, tooltips and popups have no title bar and never come here.
+    // A dialog or settings-style window (Windows::dialogLike: one with a
+    // title bar that is owned by another window, or has no maximize button)
+    // opens centred on a stage: its owner's, else that of its app's
+    // frontmost window, else the one under the pointer. Moved only, never
+    // resized, and once, when it first shows: after that it is its user's.
+    // One too big for the stage is centred anyway and kept inside the
+    // screen. Left alone: those of apps that are never stashed, of apps
+    // running as administrator (Windows refuses the move), and any on a
+    // monitor tuck doesn't run on. Menus, tooltips and popups have no title
+    // bar and never come here.
+    // Such a window that is in the snapshot (an unowned one) carries
+    // `dialog`: it is never filled, tiled, made a main window or sent to the
+    // stash by a sweep (_canMain). Stashed by hand (a key, a drag) it is a
+    // stash like any other, and comes back at the size it had.
+    //
+    // An owned one is centred at once. An unowned one is looked at a beat
+    // later, with the new app windows (Opening): some programs give a
+    // window its maximize button only after showing it, and then it opens
+    // as the app window it is.
     function _onDialog(h, owner, x, y) {
+        _dbg("dialog shown", h, "owner", owner || "none")
         if (!enabled) return
+        if (owner) { _query(function(st) { root._centreDialog(st, h, owner, x, y) }); return }
+        if (records[h]) return
+        _opening[h] = { x: x, y: y, dialog: true }
+        _openT.restart()
+    }
+    function _centreDialog(st, h, owner, x, y) {
         var d = Backend.dialogInfo(h)
         if (!d || !(d.w > 0) || !d.movable || excluded(d.exe || "")) return
-        _query(function(st) {
-            var z = null, o = owner ? st.byAddr[owner] : null
-            if (!o && d.exe) {
-                // No owner tuck knows (none, or a hidden one): its app's
-                // frontmost window.
-                for (var i = 0; i < st.clients.length; i++) {
-                    var c = st.clients[i]
-                    if (c.addr !== h && c.exe === d.exe && !c.minimized && !c.cloaked && (!o || c.order < o.order)) o = c
-                }
+        var z = null, o = owner ? st.byAddr[owner] : null
+        if (!o && d.exe) {
+            // No owner tuck knows (none, or a hidden one): its app's
+            // frontmost window.
+            for (var i = 0; i < st.clients.length; i++) {
+                var c = st.clients[i]
+                if (c.addr !== h && c.exe === d.exe && !c.minimized && !c.cloaked && (!o || c.order < o.order)) o = c
             }
-            if (o) z = zones[records[o.addr] ? records[o.addr].monitor : o.monitor]
-            else z = Geo.zoneAt(zones, x, y)
-            if (!z) return
-            var p = Geo.centred({ w: d.w, h: d.h }, _stage(z), { x: z.mx, y: z.my, w: z.mw, h: z.mh })
-            _dbg("dialog", h, d.exe, "to", p.x, p.y, "on", z.id)
-            if (Math.abs(p.x - d.x) <= 1 && Math.abs(p.y - d.y) <= 1) return
-            Backend.moveWindow(h, p.x, p.y)
-        })
+        }
+        if (o) z = zones[records[o.addr] ? records[o.addr].monitor : o.monitor]
+        else z = Geo.zoneAt(zones, x, y)
+        if (!z) return
+        var p = Geo.centred({ w: d.w, h: d.h }, _stage(z), { x: z.mx, y: z.my, w: z.mw, h: z.mh })
+        _dbg("dialog", h, d.exe, "to", p.x, p.y, "on", z.id)
+        if (Math.abs(p.x - d.x) <= 1 && Math.abs(p.y - d.y) <= 1) return
+        Backend.moveWindow(h, p.x, p.y)
     }
 
     // drop: { x, y } when it was dragged out: it lands on the stage of the
@@ -1388,7 +1402,7 @@ QtObject {
         if (drop) r = { x: drop.x - r.w / 2, y: drop.y - r.h / 2, w: r.w, h: r.h }
         if (z) r = _clampStage(r, z)
         else if (off) r = _clampInto(r, _freedWork(off))
-        var resizable = !!c && c.resizable
+        var resizable = !!c && c.resizable && !c.dialog
         var big = !!pre.maximized || (!!fill && resizable)
         var fills = big && enabled && resizable && !!z
         return { z: z, r: r, fill: fills, max: big && !fills }
@@ -1487,7 +1501,7 @@ QtObject {
             delete _tileAt[t]
             ops = []
         } else if (w.fill) ops = [_fillOp(a, w.r, w.z)]
-        else if (S.resizable) ops = [{ hwnd: a, show: true, x: w.r.x, y: w.r.y, w: w.r.w, h: w.r.h, maximize: true }]
+        else if (w.max) ops = [{ hwnd: a, show: true, x: w.r.x, y: w.r.y, w: w.r.w, h: w.r.h, maximize: true }]
         else {
             var to = _clampStage({ x: tr.x + (tr.w - S.size[0]) / 2, y: tr.y + (tr.h - S.size[1]) / 2,
                                    w: S.size[0], h: S.size[1] }, z)
@@ -1652,14 +1666,23 @@ QtObject {
     function _openPlace(c, z) {
         var r = _rectOf(c), S = _stage(z)
         var mid = _clampStage({ x: S.x + (S.w - r.w) / 2, y: S.y + (S.h - r.h) / 2, w: r.w, h: r.h }, z)
-        return c.resizable ? _fillOp(c.addr, mid, z) : { hwnd: c.addr, show: true, x: mid.x, y: mid.y, w: mid.w, h: mid.h }
+        return c.resizable && !c.dialog ? _fillOp(c.addr, mid, z)
+                                        : { hwnd: c.addr, show: true, x: mid.x, y: mid.y, w: mid.w, h: mid.h }
     }
     function _openOnStage(st, h, at) {
         var c = st.byAddr[h], z = Geo.zoneAt(zones, at.x, at.y)
         _dbg("open place", h, c ? c.exe + " at " + JSON.stringify(_rectOf(c)) + (c.maximized ? " max" : "")
                                               + (c.resizable ? "" : " fixed") + (_eligible(c) ? "" : " not eligible") : "no window",
                      z ? "zone " + z.id : "no zone")
-        if (!enabled || !c || !z || records[h] || c.minimized || c.cloaked || !_eligible(c)) return
+        if (!enabled) return
+        // A dialog is only centred, whichever way it was reported; one
+        // reported as a dialog that is an app window after all opens as one.
+        if (at.dialog ? !c || c.dialog : !!c && c.dialog) {
+            if (!records[h]) _centreDialog(st, h, "", at.x, at.y)
+            return
+        }
+        if (at.dialog && !openOnStage) return
+        if (!c || !z || records[h] || c.minimized || c.cloaked || !_eligible(c)) return
         // With tiling it joins the tiling of that stage, last, instead.
         if (_tilingOn() && c.resizable) {
             _tileWindow(st, c, z)
@@ -2213,7 +2236,7 @@ QtObject {
             var list = s.list.filter(function(t) {
                 var c = t && st.byAddr[t.addr]
                 return !!c && c.exe === t.exe && !records[t.addr] && !_isTile(t.addr)
-                    && c.resizable && !c.minimized && c.monitor === m
+                    && c.resizable && !c.dialog && !c.minimized && c.monitor === m
             }).map(function(t) { return { addr: t.addr, pre: t.pre || null, exe: t.exe } })
             if (!list.length) continue
             var splits = list.length === s.list.length && Array.isArray(s.splits) ? s.splits.slice(0, list.length - 1) : []

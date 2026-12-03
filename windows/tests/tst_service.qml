@@ -267,6 +267,35 @@ TestCase {
         compare(Backend.focuses, ["m"])
     }
 
+    function test_the_rail_only_shows_a_dialog() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("d", 600, 300, 500, 400, { dialog: true }))          // resizable, no maximize button
+        svc.present("d", "A")
+        compare(mains(), { A: "b" })
+        compare(rectOf("d"), { x: 600, y: 300, w: 500, h: 400 })
+        verify(!stashed("b") && !stashed("d"))
+    }
+
+    function test_a_dialog_stashed_by_hand_comes_back_at_its_size() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("d", 600, 300, 500, 400, { dialog: true }))
+        svc.command("left", ["d"])
+        verify(stashed("d"))
+        svc.command("unstash", ["d"])
+        verify(!stashed("d") && !stashed("b"))
+        compare(rectOf("d"), { x: 600, y: 300, w: 500, h: 400 })
+        compare(mains(), { A: "b" })
+    }
+
+    function test_a_main_window_moved_to_a_free_stage_owns_it() {
+        start([win("a", 300, 100, 800, 600)], "a", {}, [mon("A", 0, true), mon("B", 1920)])
+        compare(mains(), { A: "a" })
+        var a = Backend.client("a")                      // Win+Shift+Right
+        a.at = [2220, 100]; a.normal = { x: 2220, y: 100, w: 800, h: 600 }; a.monitor = "B"
+        svc.pressed("")                                  // any event: tuck looks again
+        compare(mains(), { B: "a" })
+    }
+
     function test_mode_off_puts_everything_back() {
         start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "b")
         svc.setEnabled(false)
@@ -352,10 +381,36 @@ TestCase {
         Backend.dialogs = { dd: dialog("c.exe") }
         Backend.dialogOpened("dd", "hidden", 5, 5)
         compare(Backend.moves, [{ hwnd: "dd", x: 2680, y: 420 }])
-        // An app with no other window: the stage under the pointer.
+        // An app with no other window: the stage under the pointer. Unowned,
+        // so a beat later.
         Backend.dialogs = { ee: dialog("setup.exe") }
         Backend.dialogOpened("ee", "", 2000, 500)
+        compare(Backend.moves.length, 1)
+        wait(250)
         compare(Backend.moves[1], { hwnd: "ee", x: 2680, y: 420 })
+    }
+
+    function test_an_unowned_settings_window_is_centred_and_owns_nothing() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("s", 20, 30, 400, 200, { dialog: true, resizable: false, exe: "b.exe" }))
+        Backend.dialogs = { s: dialog("b.exe") }
+        Backend.dialogOpened("s", "", 960, 500)
+        wait(250)
+        compare(Backend.moves, [{ hwnd: "s", x: 760, y: 420 }])
+        compare(mains(), { A: "b" })
+        verify(!stashed("b") && !stashed("s"))
+    }
+
+    function test_a_window_that_gets_its_maximize_button_late_opens_as_a_window() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("n", 600, 300, 600, 400))               // a window like any other by the time tuck looks
+        Backend.dialogs = { n: dialog("n.exe") }
+        Backend.dialogOpened("n", "", 960, 500)
+        wait(250)
+        compare(Backend.moves, [])
+        compare(mains(), { A: "n" })
+        compare(rectOf("n"), fill)
+        verify(stashed("b"))
     }
 
     function test_a_stashed_owners_dialog_opens_on_its_stage() {

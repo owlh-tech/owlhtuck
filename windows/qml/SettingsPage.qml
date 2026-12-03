@@ -579,7 +579,7 @@ Item {
                 width: parent.width
                 glyph: ""
                 title: "Open new windows on the stage"
-                description: "Filling the stage of the monitor the pointer is on. Dialogs and popups open where their app puts them"
+                description: "Filling the stage of the monitor the pointer is on, as its main window: the one before is stashed. Dialogs are only centred"
                 FluentToggle {
                     objectName: "openOnStageToggle"
                     anchors.verticalCenter: parent.verticalCenter

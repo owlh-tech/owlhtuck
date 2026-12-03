@@ -65,10 +65,14 @@ public:
     bool focus(HWND h);
 
     // A dialog or a settings-style window, as far as its styles tell: it has
-    // a title bar, is no tool window, and is either owned by another window
-    // (a dialog of its app), or has no maximize button and is of the dialog
-    // class (#32770) or can't be resized. Menus, tooltips and popups have no
-    // title bar; a dialog-based app's main window has a maximize button.
+    // a title bar (WS_CAPTION), is no tool window, and is either owned by
+    // another window (a dialog of its app) or has no maximize button. That
+    // takes in the dialog class (#32770: message boxes, property sheets,
+    // the old control panels) and the fixed-size settings windows apps
+    // build themselves, whether or not their frame can be dragged. Menus,
+    // tooltips and popups have no title bar; an app whose main window is a
+    // dialog gives it a maximize button, and then it is a window like any
+    // other.
     static bool dialogLike(HWND h);
     // What the service needs to centre a dialog (StashService's Dialogs):
     // { exe, x, y, w, h (visible bounds), monitor, movable }, or empty when

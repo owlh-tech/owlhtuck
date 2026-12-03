@@ -559,11 +559,7 @@ bool Windows::dialogLike(HWND h)
     if (st & WS_CHILD) return false;
     if (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return false;
     if ((st & WS_CAPTION) != WS_CAPTION) return false;
-    if (GetWindow(h, GW_OWNER)) return true;
-    if (st & WS_MAXIMIZEBOX) return false;
-    wchar_t cls[16];
-    const bool dlg = GetClassNameW(h, cls, 16) > 0 && !wcscmp(cls, L"#32770");
-    return dlg || !(st & WS_THICKFRAME);
+    return GetWindow(h, GW_OWNER) || !(st & WS_MAXIMIZEBOX);
 }
 
 QVariantMap Windows::dialog(HWND h)
