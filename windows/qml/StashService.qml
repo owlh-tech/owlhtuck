@@ -330,7 +330,7 @@ QtObject {
             if (out.length) _unstash(st, out, null)
             // ... and its tiles leave the tiling, staying where they are.
             var loose = _tileAddrs().filter(function(a) { return st.byAddr[a] && root.excluded(st.byAddr[a].exe || "") })
-            if (loose.length) { loose.forEach(_removeTile); _tilesChanged(st) }
+            if (loose.length) { loose.forEach(_removeTile); _afterTiles(st) }
         })
         return true
     }
@@ -712,7 +712,7 @@ QtObject {
         var lost = _tileAddrs().filter(function(t) { return !st.byAddr[t] })
         if (lost.length) {
             lost.forEach(_removeTile)
-            _tilesChanged(st)
+            _afterTiles(st)
         }
         var gone = []
         for (var a in records) {
@@ -1022,7 +1022,7 @@ QtObject {
         rec.pose = "rest"
         _model.put(rec)
         _emit(st, [], _model.dispatch({ type: "landed", target: a }))
-        if (tile) _tilesChanged(st)
+        if (tile) _afterTiles(st)
         Backend.resetPointer()
     }
 
@@ -1098,7 +1098,7 @@ QtObject {
         _model.remove(addrs.concat(tiled.map(function(t) { return t.addr })))
         _send(ops)
         for (var i = 0; i < tiled.length; i++) _addTile(tiled[i].addr, tiled[i].z.id, tiled[i].pre)
-        if (tiled.length) _tilesChanged(st)
+        if (tiled.length) _afterTiles(st)
         _tidySoon()
     }
 
@@ -1231,7 +1231,7 @@ QtObject {
         var ch = {}
         ch[t] = "rest"           // arrives tucked: behind the stage
         _emit(st, ops, ch)
-        if (tiles) _tilesChanged(st, a)
+        if (tiles) _afterTiles(st, a)
         Backend.focus(a)
         Backend.resetPointer()
         _tidySoon()
@@ -1651,14 +1651,14 @@ QtObject {
         var e = _tileEntry(c.addr)
         _addTile(c.addr, z.id, e ? e.pre : c.maximized || c.minimized ? c.normal : _rectOf(c))
         c.minimized = false             // the layout's op shows it
-        _tilesChanged(st, c.addr)
+        _afterTiles(st, c.addr)
         return true
     }
 
     // After any change to who tiles where: the hooks learn the tiles, and
     // the tiles go to their slots. `force`: an addr (or true: every tile)
     // put in its slot even if its slot didn't change.
-    function _tilesChanged(st, force) {
+    function _afterTiles(st, force) {
         _pushTracking()
         _layoutTiles(st, force)
     }
@@ -1718,7 +1718,7 @@ QtObject {
                 _addTile(c.addr, z.id, f && _filled(c) ? f.rect : c.maximized ? c.normal : _rectOf(c))
             }
         }
-        _tilesChanged(st)
+        _afterTiles(st)
     }
 
     // Tiling switched on or off while the mode is on. Off: on each stage the
@@ -1772,7 +1772,7 @@ QtObject {
                 else delete _tileAt[list[i].addr]
             }
         }
-        _tilesChanged(st)
+        _afterTiles(st)
     }
 
     // Keyboard focus came to a window: one on a stage that doesn't tile yet
@@ -1800,7 +1800,7 @@ QtObject {
     function _untile(h) {
         if (!_tilingOn() || !_isTile(h)) return
         _removeTile(h)
-        _query(function(st) { _tilesChanged(st) })
+        _query(function(st) { _afterTiles(st) })
     }
 
     // Win+Alt+Shift+H / J / K / L: the focused tile trades places with the
@@ -1814,7 +1814,7 @@ QtObject {
             var j = Geo.neighbor(i, L.rects, dir)
             if (j < 0) return
             _tiles[m] = Geo.tileSwap(_tiles[m], a, L.addrs[j])
-            _tilesChanged(st)
+            _afterTiles(st)
         })
         return "ok"
     }
@@ -1854,7 +1854,7 @@ QtObject {
             _tiles[m].splits = Geo.resizedTileRatios(L.area, L.addrs.length, L.gap, _tiles[m].splits, i, _rectOf(c))
         _resizing = ""
         delete _tileAt[a]
-        _tilesChanged(st, a)
+        _afterTiles(st, a)
     }
 
     // A tile let go on a stage: over another tile of the same stage, the two
@@ -1867,7 +1867,7 @@ QtObject {
         if (over) _tiles[m] = Geo.tileSwap(_tiles[m], a, over)
         else if (z && z.id !== m) _addTile(a, z.id, (_tileEntry(a) || {}).pre)
         delete _tileAt[a]
-        _tilesChanged(st, a)
+        _afterTiles(st, a)
     }
     // The tile at x, y on monitor `m`'s stage, other than `not`, or "".
     function _tileUnder(m, x, y, not) {
@@ -1999,7 +1999,7 @@ QtObject {
         if (tile && where.side !== "left" && where.side !== "right") {
             var under = Geo.zoneAt(zones, d.x, d.y)
             if (under) _tileDrop(st, d.addr, d.x, d.y, under)
-            else { _removeTile(d.addr); _tilesChanged(st) }
+            else { _removeTile(d.addr); _afterTiles(st) }
             return
         }
         if (where.side === "left" || where.side === "right") {
