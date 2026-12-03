@@ -1,9 +1,11 @@
 #pragma once
 
+#include "ParkedProbe.h"
 #include "ShakeDetector.h"
 
 #include <QString>
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <thread>
@@ -136,6 +138,10 @@ private:
     bool isStash(HWND h);
     bool isTile(HWND h);
     void fgMoved(HWND h);
+    void watchFrame(HWND h);
+    void askFrames();
+    void frameParked(HWND h, unsigned gen);
+    template <typename F> void alone(F work);
     Area zoneAt(int x, int y);
     bool onStage(POINT p);
     int px(int v) const { return int(v * m_t.scale + 0.5); }
@@ -219,6 +225,17 @@ private:
     // has just shown (a new window, one brought back from its tray icon)
     // was not picked, whatever had the keyboard before it.
     std::unordered_map<HWND, ULONGLONG> m_shownAt;
+    // Packaged apps (hook thread only). m_frames: the known frames that are
+    // cloaked, each with the number of its cloaking, until they are
+    // uncloaked, destroyed or found parked (m_probe asks, on its own
+    // thread, and answers with MsgParked).
+    std::unordered_map<HWND, unsigned> m_frames;
+    unsigned m_frameGen = 0;
+    ParkedProbe m_probe;
+    // Some work of this thread is under way (alone), and the WinEvents that
+    // arrived meanwhile, in order.
+    bool m_busy = false;
+    std::deque<std::pair<DWORD, HWND>> m_late;
     // The foreground window and the monitor it was last seen on (fgMoved).
     HWND m_fgMonWin = nullptr;
     HMONITOR m_fgMon = nullptr;

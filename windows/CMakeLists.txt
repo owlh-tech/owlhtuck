@@ -18,6 +18,7 @@ qt_add_executable(tuck-win WIN32
     src/main.cpp
     src/Backend.h src/Backend.cpp
     src/Hooks.h src/Hooks.cpp
+    src/ParkedFrames.h src/ParkedProbe.h src/ParkedProbe.cpp
     src/Touchpad.h src/Touchpad.cpp
     src/SwipeRecognizer.h src/SwipeRecognizer.cpp
     src/ShakeDetector.h src/ShakeDetector.cpp
@@ -96,6 +97,9 @@ qt_add_executable(swipe-tests tests/tst_swipe.cpp src/SwipeRecognizer.h src/Swip
 target_link_libraries(swipe-tests PRIVATE Qt6::Core Qt6::Test)
 qt_add_executable(shake-tests tests/tst_shake.cpp src/ShakeDetector.h src/ShakeDetector.cpp)
 target_link_libraries(shake-tests PRIVATE Qt6::Core Qt6::Test)
+# When a packaged app's frame counts as parked (tests/tst_parked.cpp).
+qt_add_executable(parked-tests tests/tst_parked.cpp src/ParkedFrames.h)
+target_link_libraries(parked-tests PRIVATE Qt6::Core Qt6::Test)
 
 # Border spike: the colour each open app's stash border would get, from its
 # icon. Read only; see tools/border-color-spike/main.cpp.
