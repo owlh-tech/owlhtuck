@@ -19,6 +19,7 @@ enum : UINT {
     MsgTracking,
     MsgOnTop,
     MsgParked,
+    MsgJump,
 };
 
 // Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here.
@@ -255,6 +256,17 @@ void Hooks::onMessage(MSG &msg)
     case MsgPress:
         onPress({ LONG(msg.wParam), LONG(msg.lParam) });
         break;
+    case MsgJump: {
+        m_jumpDue = false;
+        HWND fg = GetForegroundWindow();
+        wchar_t cls[64] = {};
+        if (fg) GetClassNameW(fg, cls, 64);
+        debug(QStringLiteral("pointer jumped from %1 %2 to %3 %4%5, foreground %6 %7")
+                  .arg(m_jump.from.x).arg(m_jump.from.y).arg(m_jump.to.x).arg(m_jump.to.y)
+                  .arg(m_jump.injected ? QStringLiteral(" (injected input)") : QStringLiteral(" (set, not moved)"))
+                  .arg(Windows::hex(fg), QString::fromWCharArray(cls)));
+        break;
+    }
     case MsgRelease:
         onRelease();
         break;
@@ -331,7 +343,10 @@ LRESULT CALLBACK Hooks::mouseProc(int code, WPARAM wp, LPARAM lp)
     if (code == HC_ACTION && s_self && s_self->m_enabled) {
         auto *m = reinterpret_cast<MSLLHOOKSTRUCT *>(lp);
         switch (wp) {
-        case WM_MOUSEMOVE: s_self->onMove(); break;
+        case WM_MOUSEMOVE:
+            if (s_self->m_debug) s_self->noteMove(m->pt, m->flags);
+            s_self->onMove();
+            break;
         case WM_LBUTTONDOWN: if (s_self->onDown(m->pt)) return 1; break;
         case WM_LBUTTONUP: if (s_self->onUp()) return 1; break;
         }
@@ -360,6 +375,22 @@ void Hooks::rehookMouse()
     if (!h) return;
     if (m_mouse) UnhookWindowsHookEx(m_mouse);
     m_mouse = h;
+}
+
+// TUCK_DEBUG only: the pointer arriving far from where the last move left
+// it. A hand moves it a little at a time; a jump was put there (SetCursorPos
+// by some program, which the hook never sees, or injected input). Noted here
+// and told after the hook returns (MsgJump), with what has the keyboard.
+void Hooks::noteMove(POINT p, DWORD flags)
+{
+    const bool jumped = m_moveSeen && std::abs(p.x - m_lastMove.x) + std::abs(p.y - m_lastMove.y) > px(250);
+    if (jumped && !m_jumpDue) {
+        m_jump = { m_lastMove, p, (flags & LLMHF_INJECTED) != 0 };
+        m_jumpDue = true;
+        PostThreadMessageW(m_tid, MsgJump, 0, 0);
+    }
+    m_lastMove = p;
+    m_moveSeen = true;
 }
 
 void Hooks::onMove()
@@ -661,7 +692,10 @@ void Hooks::unclip()
     RECT c;
     if (!releaseClip(c) || D.unclipped) return;
     D.unclipped = true;
-    if (!PtInRect(&c, D.p0)) SetCursorPos(D.p0.x, D.p0.y);
+    if (!PtInRect(&c, D.p0)) {
+        debug(QStringLiteral("pointer: tuck puts it back on the drag's grab point %1 %2").arg(D.p0.x).arg(D.p0.y));
+        SetCursorPos(D.p0.x, D.p0.y);
+    }
 }
 
 void Hooks::dragEnd(HWND h)
@@ -770,6 +804,11 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_SYSTEM_MOVESIZESTART: dragBegin(h); break;
     case EVENT_SYSTEM_MOVESIZEEND: dragEnd(h); break;
     case EVENT_SYSTEM_MINIMIZESTART:
+        if (m_debug && GetAncestor(h, GA_ROOT) == h) {
+            POINT p{};
+            GetCursorPos(&p);
+            debug(QStringLiteral("minimized %1, pointer at %2 %3").arg(Windows::hex(h)).arg(p.x).arg(p.y));
+        }
         if (h == m_before && m_fgShell) m_went = h;
         // A tile too: it gives its tile back.
         if ((isStash(h) || isTile(h)) && m_ev.minimized) m_ev.minimized(h);
@@ -843,8 +882,11 @@ void Hooks::onForeground(HWND h)
     if (m_debug) {
         wchar_t cls[64] = {};
         GetClassNameW(h, cls, 64);
-        debug(QStringLiteral("foreground %1 %2%3").arg(Windows::hex(h), QString::fromWCharArray(cls),
-                                                    m_fgShell ? QStringLiteral(" (switcher)") : QString()));
+        POINT p{};
+        GetCursorPos(&p);
+        debug(QStringLiteral("foreground %1 %2%3, pointer at %4 %5").arg(Windows::hex(h), QString::fromWCharArray(cls),
+                                                    m_fgShell ? QStringLiteral(" (switcher)") : QString())
+                  .arg(p.x).arg(p.y));
     }
     const ULONGLONG now = GetTickCount64();
     if (m_fgShell) {

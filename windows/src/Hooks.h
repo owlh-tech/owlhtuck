@@ -116,6 +116,12 @@ private:
     void onPress(POINT p);
     void onRelease();
     void onWinEvent(DWORD ev, HWND h);
+    void noteMove(POINT p, DWORD flags);
+    // TUCK_DEBUG only (hook thread): where the last move left the pointer,
+    // and a jump waiting to be told (noteMove).
+    POINT m_lastMove{};
+    bool m_moveSeen = false, m_jumpDue = false;
+    struct { POINT from, to; bool injected; } m_jump{};
     void pointerTick();
     void dragBegin(HWND h);
     void dragTick();
