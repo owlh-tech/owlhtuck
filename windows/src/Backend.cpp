@@ -85,11 +85,16 @@ Backend::Backend(QObject *parent) : QObject(parent)
     // A tick every 100 ms: one that comes much later means this thread was
     // held up (and with it the service, the rails and Pocket).
     if (debug()) {
+        m_stall = std::make_unique<StallWatch>();
         m_stallT.setInterval(100);
         m_stallAt.start();
         connect(&m_stallT, &QTimer::timeout, this, [this] {
+            m_stall->beat();
             const qint64 gap = m_stallAt.restart();
-            if (gap > 500) qWarning("[slow] main thread held up %lld ms", gap);
+            const QStringList looks = m_stall->take();
+            if (gap <= 500) return;
+            qWarning("[slow] main thread held up %lld ms", gap);
+            for (const QString &l : looks) qWarning("[slow]   %s", qPrintable(l));
         });
         m_stallT.start();
     }

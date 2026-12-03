@@ -4,6 +4,7 @@
 #include "Hooks.h"
 #include "Motion.h"
 #include "PocketHosting.h"
+#include "StallWatch.h"
 #include "StashBorders.h"
 #include "Status.h"
 #include "Store.h"
@@ -242,6 +243,7 @@ private:
     // TUCK_DEBUG only: notes when this thread was kept from its events.
     QTimer m_stallT;
     QElapsedTimer m_stallAt;
+    std::unique_ptr<StallWatch> m_stall;
     QTimer m_windowsT;
     std::atomic<bool> m_windowsDue{ false };   // a windowsChanged is on its way
     // A tile's resize: the newest rect from the hook thread (guarded by

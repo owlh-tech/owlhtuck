@@ -18,6 +18,7 @@ qt_add_executable(tuck-win WIN32
     src/main.cpp
     src/Backend.h src/Backend.cpp
     src/Hooks.h src/Hooks.cpp
+    src/StallWatch.h src/StallWatch.cpp
     src/ParkedFrames.h src/ParkedProbe.h src/ParkedProbe.cpp
     src/Touchpad.h src/Touchpad.cpp
     src/SwipeRecognizer.h src/SwipeRecognizer.cpp
