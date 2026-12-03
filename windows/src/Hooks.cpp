@@ -109,6 +109,9 @@ void Hooks::run()
         SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, winEventProc, 0, 0, flags),
         SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, nullptr, winEventProc, 0, 0, flags),
         SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, winEventProc, 0, 0, flags),
+        // Only tuck's own process: the other hooks skip it.
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, ownForegroundProc,
+                        GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT),
     };
 
     // The ticks run on waitable timers the loop waits on next to its
@@ -694,6 +697,20 @@ void CALLBACK Hooks::winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LON
     self->alone([=] { self->onWinEvent(ev, h); });
 }
 
+namespace {
+// A private event number (in the range Windows leaves to apps) for
+// ownForegroundProc's events, so they queue in m_late with the rest.
+constexpr DWORD EVENT_OWN_FOREGROUND = 0xAF00;
+} // namespace
+
+void CALLBACK Hooks::ownForegroundProc(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG child, DWORD, DWORD)
+{
+    if (!s_self || !h || obj != OBJID_WINDOW || child != CHILDID_SELF) return;
+    Hooks *self = s_self;
+    if (self->m_busy) { self->m_late.emplace_back(EVENT_OWN_FOREGROUND, h); return; }
+    self->alone([=] { self->onWinEvent(EVENT_OWN_FOREGROUND, h); });
+}
+
 void Hooks::onWinEvent(DWORD ev, HWND h)
 {
     // What the rail's window list cares about. A destroyed window can't be
@@ -739,6 +756,16 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
             m_fgMonWin = h;
             m_fgMon = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
         }
+        break;
+    case EVENT_OWN_FOREGROUND:
+        // One of tuck's windows has the keyboard (Pocket, say, which opens
+        // an app that doesn't take it): it is what a switcher took it from,
+        // so a click there on the window in front before is a pick. Never a
+        // pick itself, and nothing else is told.
+        if (GetAncestor(h, GA_ROOT) != h) break;
+        debug(QStringLiteral("foreground %1 (tuck)").arg(Windows::hex(h)));
+        m_fgShell = false;
+        m_fgApp = h;
         break;
     case EVENT_SYSTEM_MOVESIZESTART: dragBegin(h); break;
     case EVENT_SYSTEM_MOVESIZEEND: dragEnd(h); break;

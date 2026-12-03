@@ -102,6 +102,9 @@ private:
     static LRESULT CALLBACK mouseProc(int code, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK keyProc(int code, WPARAM wp, LPARAM lp);
     static void CALLBACK winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD);
+    // The keyboard going to one of tuck's own windows (Pocket, the rail),
+    // which winEventProc never hears of: only m_fgApp is kept up to date.
+    static void CALLBACK ownForegroundProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD);
 
     void run();
     void onMessage(MSG &msg);
