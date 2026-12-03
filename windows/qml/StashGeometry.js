@@ -395,3 +395,180 @@ function spineEdge(side, rects, run) {
     }
     return edge
 }
+
+// ── Tiling ────────────────────────────────────────────────────────
+// With `tiling` on, the windows on a stage share it as Hyprland's dwindle
+// does (ported from the Mac's StashCore/Geometry.swift and Model.swift, with
+// the same numbers and the same tests): each new window splits the tile the
+// last one got. The first split runs along the stage's longest side (wider
+// than tall: side by side, else over and under), then the direction
+// alternates, so three windows on an ultrawide give one half split over and
+// under. `gap` px between tiles. Split k gives window k the share ratios[k]
+// of what is left (missing: the middle). Returns `count` rects in the
+// windows' order, inside `area`. Each split keeps the direction it has at
+// the middle, so dragging it far never flips it (Hyprland's preserve_split).
+function dwindle(area, count, gap, ratios) {
+    if (!(count > 0)) return []
+    ratios = ratios || []
+    var across = dwindleAcross(area, count, gap)
+    var out = [], rest = { x: area.x, y: area.y, w: area.w, h: area.h }
+    for (var k = 0; k < count - 1; k++) {
+        var r = k < ratios.length ? ratios[k] : 0.5
+        if (across[k]) {
+            var w = Math.floor((rest.w - gap) * r)
+            out.push({ x: rest.x, y: rest.y, w: w, h: rest.h })
+            rest = { x: rest.x + w + gap, y: rest.y, w: rest.w - w - gap, h: rest.h }
+        } else {
+            var h = Math.floor((rest.h - gap) * r)
+            out.push({ x: rest.x, y: rest.y, w: rest.w, h: h })
+            rest = { x: rest.x, y: rest.y + h + gap, w: rest.w, h: rest.h - h - gap }
+        }
+    }
+    out.push(rest)
+    return out
+}
+
+// For each split: side by side (true) or over and under. The first by the
+// stage's longest side, then alternating.
+function dwindleAcross(area, count, gap) {
+    var out = [], rest = { x: area.x, y: area.y, w: area.w, h: area.h }
+    for (var k = 0; k < Math.max(count - 1, 0); k++) {
+        if (k === 0 ? rest.w >= rest.h : !out[k - 1]) {
+            var w = Math.floor((rest.w - gap) / 2)
+            rest = { x: rest.x + w + gap, y: rest.y, w: rest.w - w - gap, h: rest.h }
+            out.push(true)
+        } else {
+            var h = Math.floor((rest.h - gap) / 2)
+            rest = { x: rest.x, y: rest.y + h + gap, w: rest.w, h: rest.h - h - gap }
+            out.push(false)
+        }
+    }
+    return out
+}
+
+// The least and most a split can give when its edge is dragged.
+var TILE_RATIO_MIN = 0.1
+var TILE_RATIO_MAX = 0.9
+
+// Window i of the tiling now has the rect `got` (an edge is being dragged).
+// The splits whose line a moved edge lay on follow it; outer edges and
+// edges that stood still change nothing. Returns the new shares, one per
+// split (count - 1).
+function resizedTileRatios(area, count, gap, ratios, i, got) {
+    if (count < 2 || i < 0 || i >= count) return []
+    ratios = ratios || []
+    var old = dwindle(area, count, gap, ratios)[i]
+    var out = []
+    for (var n = 0; n < count - 1; n++) out.push(n < ratios.length ? ratios[n] : 0.5)
+    var moved = 1
+    var across = dwindleAcross(area, count, gap)
+    function cut(r, ratio, wide) {
+        if (wide) {
+            var w = Math.floor((r.w - gap) * ratio)
+            return { line: r.x + w + gap, rest: { x: r.x + w + gap, y: r.y, w: r.w - w - gap, h: r.h } }
+        }
+        var h = Math.floor((r.h - gap) * ratio)
+        return { line: r.y + h + gap, rest: { x: r.x, y: r.y + h + gap, w: r.w, h: r.h - h - gap } }
+    }
+    var was = area      // what was left as it lay, to see which line an edge lay on
+    var now = area      // what is left with the new shares, which the new edge is measured against
+    for (var k = 0; k < Math.min(i + 1, count - 1); k++) {
+        var wide = across[k]
+        var c = cut(was, out[k], wide)
+        var start = wide ? now.x : now.y
+        var len = (wide ? now.w : now.h) - gap
+        var first = null
+        if (k === i) {      // the window is the first part: its far edge is the line
+            var o = wide ? old.x + old.w : old.y + old.h, g = wide ? got.x + got.w : got.y + got.h
+            if (Math.abs(g - o) > moved) first = g - start
+        } else {            // the window is in the rest: its near edge is the line, if it lies on it
+            var o2 = wide ? old.x : old.y, g2 = wide ? got.x : got.y
+            if (Math.abs(o2 - c.line) <= moved && Math.abs(g2 - o2) > moved) first = g2 - gap - start
+        }
+        if (first !== null && len > 0)
+            out[k] = Math.min(Math.max(first / len, TILE_RATIO_MIN), TILE_RATIO_MAX)
+        was = c.rest
+        now = cut(now, out[k], wide).rest
+    }
+    return out
+}
+
+// The tile nearest `dir` ("left" | "right" | "up" | "down") from tile i (y
+// grows down), to trade places with. Only tiles wholly that way count.
+// First those that overlap in the other direction (beside it, not
+// diagonal), then the nearest edge, then the nearest middle across. -1 if
+// there is none.
+function neighbor(i, rects, dir) {
+    if (i < 0 || i >= rects.length) return -1
+    var a = rects[i], slack = 1
+    var horizontal = dir === "left" || dir === "right"
+    function beyond(b) {
+        if (dir === "left") return b.x + b.w <= a.x + slack
+        if (dir === "right") return b.x >= a.x + a.w - slack
+        if (dir === "up") return b.y + b.h <= a.y + slack
+        return b.y >= a.y + a.h - slack
+    }
+    function score(b) {
+        var overlaps = horizontal ? (b.y < a.y + a.h && a.y < b.y + b.h) : (b.x < a.x + a.w && a.x < b.x + b.w)
+        var gap = dir === "left" ? a.x - (b.x + b.w) : dir === "right" ? b.x - (a.x + a.w)
+                : dir === "up" ? a.y - (b.y + b.h) : b.y - (a.y + a.h)
+        var off = horizontal ? Math.abs((b.y + b.h / 2) - (a.y + a.h / 2)) : Math.abs((b.x + b.w / 2) - (a.x + a.w / 2))
+        return [overlaps ? 0 : 1, gap, off]
+    }
+    function less(p, q) { return p[0] !== q[0] ? p[0] < q[0] : p[1] !== q[1] ? p[1] < q[1] : p[2] < q[2] }
+    var best = -1, bs = null
+    for (var j = 0; j < rects.length; j++) {
+        if (j === i || !beyond(rects[j])) continue
+        var s = score(rects[j])
+        if (best < 0 || less(s, bs)) { best = j; bs = s }
+    }
+    return best
+}
+
+// One stage's tiling: { list: [{ addr, pre }], splits: [share] }, in the
+// windows' order (`pre`: where the window was before it joined, or null).
+// These return a new one and never change the one given.
+// Added: a window already there keeps its place; else it goes last (dwindle:
+// it splits the last window's tile).
+function tileAdd(t, addr, pre) {
+    t = t || { list: [], splits: [] }
+    if (t.list.some(function(m) { return m.addr === addr })) return t
+    return { list: t.list.concat([{ addr: addr, pre: pre || null }]), splits: t.splits.slice() }
+}
+// Removed: the split it was the first part of goes; if it was last, the
+// split before it.
+function tileRemove(t, addr) {
+    if (!t) return t
+    var i = -1
+    for (var k = 0; k < t.list.length; k++) if (t.list[k].addr === addr) i = k
+    if (i < 0) return t
+    var rest = t.list.filter(function(m) { return m.addr !== addr })
+    var sp = t.splits.slice(), j = Math.min(i, t.list.length - 2)
+    if (j >= 0 && j < sp.length) sp.splice(j, 1)
+    return { list: rest, splits: rest.length < 2 ? [] : sp.slice(0, rest.length - 1) }
+}
+// Two windows trade places in the order, and so tiles; the tiles stay.
+function tileSwap(t, a, b) {
+    var i = -1, j = -1
+    for (var k = 0; k < t.list.length; k++) {
+        if (t.list[k].addr === a) i = k
+        if (t.list[k].addr === b) j = k
+    }
+    if (i < 0 || j < 0 || i === j) return t
+    var list = t.list.slice(), m = list[i]
+    list[i] = list[j]; list[j] = m
+    return { list: list, splits: t.splits.slice() }
+}
+// Window `addr` takes the place of `old` in the order (a stash swapped in
+// for a tile).
+function tileReplace(t, old, addr, pre) {
+    var list = t.list.map(function(m) { return m.addr === old ? { addr: addr, pre: pre || null } : m })
+    return { list: list, splits: t.splits.slice() }
+}
+// The shares after window `addr`'s rect became `got` (its edge dragged).
+function tileResized(t, addr, area, gap, got) {
+    var i = -1
+    for (var k = 0; k < t.list.length; k++) if (t.list[k].addr === addr) i = k
+    if (i < 0 || t.list.length < 2) return t
+    return { list: t.list.slice(), splits: resizedTileRatios(area, t.list.length, gap, t.splits, i, got) }
+}

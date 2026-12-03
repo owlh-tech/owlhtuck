@@ -53,6 +53,9 @@ TestCase {
         compare(S.DEFAULTS.defaultHeight, 0.40)
         compare(S.DEFAULTS.motionMs, 500)
         verify(S.DEFAULTS.stashAppWindows === true)
+        verify(S.DEFAULTS.tiling === false)              // off, as on the Mac
+        compare(S.DEFAULTS.tileGap, 4)
+        compare(S.valid("tileGap", 41), 40)
         compare(S.BUILTIN_EXCLUDE, builtins)
     }
 

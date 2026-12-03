@@ -3,8 +3,9 @@ import QtQuick.Window
 
 // Drag feedback for a stash held over the stage: once the hold arms it, the
 // outline of where it will land if let go now (filling the stage of the
-// monitor under the pointer, as a rule).
-// Only this case: a window dragged into a stash gets no outline of its slot.
+// monitor under the pointer, as a rule). With tiling, also for a tile
+// dragged over a stage: the tile it would trade places with, or its own.
+// A window dragged into a stash gets no outline of its slot.
 // A topmost, click-through, never-activated window the size of the landing
 // rect, so it reads over the dragged window and can never eat a click.
 Window {

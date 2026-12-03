@@ -53,6 +53,7 @@ TestCase {
         compare(_cards().map(function(c) { return c.title }),
                 ["Stash mode", "Sides", "Left gutter", "Right gutter",
                  "Width", "Large screen", "At most (large screen)", "Small screen", "Line around the stage",
+                 "Tiling",
                  "Default size", "Width", "Height", "Minimum height", "Stagger", "Remembered sizes",
                  "App colour", "App colours",
                  "Start at sign-in", "Keep a stash out after a click",
@@ -63,8 +64,20 @@ TestCase {
                  "Apps left alone", "Steam", "Xbox Game Bar", "^game.*"])
         var head = _cards()[0]
         compare(head.description, "3 windows stashed")
-        compare(_cards()[14].description, "7 apps")
+        compare(_cards()[15].description, "7 apps")
         verify(_button("Reset to defaults"))
+    }
+
+    // The gap shows only with tiling on, and both are drafts until Apply.
+    function test_tiling_shows_its_gap() {
+        var titles = function() { return _cards().map(function(c) { return c.title }) }
+        verify(titles().indexOf("Gap between tiles") < 0)
+        mouseClick(findChild(page, "tilingToggle"))
+        compare(page.val("tiling"), true)
+        compare(svc.tiling, false)
+        compare(titles().indexOf("Gap between tiles"), titles().indexOf("Tiling") + 1)
+        page.discard()
+        verify(titles().indexOf("Gap between tiles") < 0)
     }
 
     function test_both_sides_off_is_refused() {
@@ -368,7 +381,7 @@ TestCase {
         compare(_called("resetDefaults").length, 0)
         mouseClick(forget)
         verify(!forget.enabled)
-        compare(_cards()[14].description, "0 apps")
+        compare(_cards()[15].description, "0 apps")
         mouseClick(findChild(page, "enabledToggle"))
         compare(_called("setEnabled"), [["setEnabled", false, undefined]])
         verify(!restore.enabled)

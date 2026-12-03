@@ -25,6 +25,8 @@ var SPEC = {
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
     openOnStage:     "bool",           // a new app window fills the stage under the pointer
+    tiling:          "bool",           // the windows on a stage share it (dwindle), as on the Mac
+    tileGap:         [0, 40],          // logical px between tiles
     motionMs:        [0, 500],         // 0: windows jump
     hideTaskbar:     "bool",
     rail:            "bool",
@@ -39,7 +41,7 @@ var SPEC = {
 var DEFAULTS = {
     sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true, stashColor: "border",
-    clickHold: false, stashAppWindows: true, shake: true, openOnStage: true, motionMs: 500,
+    clickHold: false, stashAppWindows: true, shake: true, openOnStage: true, tiling: false, tileGap: 4, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
     startLogo: "accent", pocketScreen: "cursor"
 }

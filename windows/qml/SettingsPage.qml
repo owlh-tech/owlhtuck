@@ -323,6 +323,35 @@ Item {
                 }
             }
 
+            // ── Stage ──────────────────────────────────────────────
+            SettingsHeader { width: parent.width; text: "Stage" }
+
+            SettingsCard {
+                width: parent.width
+                glyph: ""
+                title: "Tiling"
+                description: "Windows on the stage share it, each new one splitting the last one's tile. Win+Alt+Shift+H / J / K / L or a drag onto another trades tiles; drag the edge between two to resize"
+                FluentToggle {
+                    objectName: "tilingToggle"
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.val("tiling")
+                    onToggled: (on) => page.put("tiling", on)
+                }
+            }
+            SettingsCard {
+                width: parent.width
+                sub: true
+                visible: page.val("tiling")
+                title: "Gap between tiles"
+                FluentSlider {
+                    anchors.verticalCenter: parent.verticalCenter
+                    from: Settings.SPEC.tileGap[0]; to: Settings.SPEC.tileGap[1]; stepSize: 1
+                    value: page.val("tileGap")
+                    format: page.pxText
+                    onMoved: (v) => page.put("tileGap", v)
+                }
+            }
+
             // ── Stashes ────────────────────────────────────────────
             SettingsHeader { width: parent.width; text: "Stashes" }
 

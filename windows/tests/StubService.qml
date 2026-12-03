@@ -19,6 +19,8 @@ QtObject {
     property bool stashAppWindows: true
     property bool shake: true
     property bool openOnStage: true
+    property bool tiling: false
+    property int tileGap: 4
     property int motionMs: 500
     property bool hideTaskbar: false
     property bool hairline: true

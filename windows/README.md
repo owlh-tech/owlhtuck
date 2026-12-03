@@ -100,6 +100,7 @@ does). A change applies at once.
 | Win+Alt+U | restore all |
 | Win+Alt+J | swap: the focused stash trades places with the window on stage |
 | Win+Alt+click on a stash | swap that stash |
+| Win+Alt+Shift+H / J / K / L | with `tiling`: the focused tile trades places with the one left / below / above / right of it |
 
 Windows' own switchers work on stashes too: a click on a stash's taskbar
 button, or picking it with Alt+Tab or in Task View, brings it onto the stage
@@ -222,7 +223,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   or nowhere; border by default), `borderColors`
   (program -> `#rrggbb`: your own colour for an app, set under
   App colours in the settings), `clickHold`, `stashAppWindows`, `openOnStage` (a new app window fills the stage of
-  the pointer's monitor), `motionMs` (0 to 500; 0:
+  the pointer's monitor), `tiling` (the windows on a stage share it in
+  tiles, as on the Mac; off by default; see docs/WINDOWS.md), `tileGap` (0
+  to 40 px between tiles; 4 by default), `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
   (pocket | palette | start; pocket by default), `startLogo` (accent |
   colorful: the Start button's squares in the accent colour or Windows' four

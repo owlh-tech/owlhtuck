@@ -74,6 +74,12 @@ QtObject {
     // the monitor under the pointer; one that can't be resized, centred on
     // it (Opening).
     property bool   openOnStage: true
+    // The windows on a stage share it in tiles (Tiling), and how far apart
+    // they sit (logical px).
+    property bool   tiling:      false
+    property int    tileGap:     4
+    onTilingChanged: if (_loaded && enabled) _query(function(st) { root._tilingToggled(st) })
+    onTileGapChanged: if (_loaded && _tilingOn()) _query(function(st) { root._layoutTiles(st) })
     // Windows travel to their places on one long ease-out of this many ms
     // (0: they jump).
     property int    motionMs:    500
@@ -322,6 +328,9 @@ QtObject {
         if (enabled) _query(function(st) {
             var out = Object.keys(records).filter(function(k) { return root.excluded(records[k].exe || "") })
             if (out.length) _unstash(st, out, null)
+            // ... and its tiles leave the tiling, staying where they are.
+            var loose = _tileAddrs().filter(function(a) { return st.byAddr[a] && root.excluded(st.byAddr[a].exe || "") })
+            if (loose.length) { loose.forEach(_removeTile); _tilesChanged(st) }
         })
         return true
     }
@@ -468,10 +477,18 @@ QtObject {
             if (!c) return
             var z = (monitorId && zones[monitorId]) || zones[c.monitor] || _mainZone()
             var rec = records[hwnd]
-            if (rec && (!z || rec.monitor === z.id)) { _swap(st, hwnd); return }
+            // With tiling it joins the tiling there instead (as on the Mac).
+            if (rec && (!z || rec.monitor === z.id) && !_tilingOn()) { _swap(st, hwnd); return }
+            if (rec && !z) { _unstash(st, [hwnd], null, true); Backend.focus(hwnd); return }
             if (rec) {
                 var S0 = _stage(z)
                 _unstash(st, [hwnd], { x: S0.x + S0.w / 2, y: S0.y + S0.h / 2 }, true)
+                Backend.focus(hwnd)
+                return
+            }
+            if (_tilingOn() && z && c.resizable && _eligible(c)) {
+                c.minimized = false          // the layout's op shows it
+                _tileWindow(st, c, z)
                 Backend.focus(hwnd)
                 return
             }
@@ -585,7 +602,7 @@ QtObject {
             enabled: enabled, count: count, sides: sides, leftOn: leftOn, rightOn: rightOn,
             narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
             compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMons,
-            disabledMonitors: disabledMonitors,
+            disabledMonitors: disabledMonitors, tiling: tiling, tiles: _tiles,
             zones: zones, spines: spines, records: records
         }
     }
@@ -692,6 +709,12 @@ QtObject {
     // DPI change or an app resizing itself overwrote the size you gave.
     function _sync(st) {
         for (var f in _fills) if (!st.byAddr[f]) delete _fills[f]
+        // A tile whose window is gone gives its tile back.
+        var lost = _tileAddrs().filter(function(t) { return !st.byAddr[t] })
+        if (lost.length) {
+            lost.forEach(_removeTile)
+            _tilesChanged(st)
+        }
         var gone = []
         for (var a in records) {
             var r = records[a], c = st.byAddr[a]
@@ -719,14 +742,15 @@ QtObject {
         _applyGutters()
         _adopt(st)
         _adoptFills(st)
-        _relayout(st)                    // every zone is new to it: what is maximized fills
+        if (tiling) _adoptTiles(st)
+        _relayout(st)                    // every zone is new to it: what is maximized fills, or all of it tiles
         _pushTracking()
         _save()
     }
 
     // Lossless: every stashed window goes back and the gutters are released.
     function _disable(st) {
-        var ops = _unstashOps(st, Object.keys(records), null, "")
+        var ops = _unstashOps(st, Object.keys(records), null, "").concat(_untileOps(st))
         // Fills go back to being maximized, with their old size as restored.
         for (var a in _fills) {
             var c = st.byAddr[a], f = _fills[a]
@@ -845,7 +869,9 @@ QtObject {
                       fl: z.fl, fr: z.fr, left: z.leftOn, right: z.rightOn, byCenter: !z.compact, scale: z.scale })
         }
         Backend.setTracking({ enabled: enabled, byCenter: !compact, shake: shake, scale: s, zones: zs,
-                              stashes: enabled ? Object.keys(records) : [], borders: stashColor === "border",
+                              stashes: enabled ? Object.keys(records) : [],
+                              tiles: _tilingOn() ? _tileAddrs() : [], tiling: _tilingOn(),
+                              borders: stashColor === "border",
                               borderColors: borderColors })
     }
     property Connections _recordsWatch: Connections {
@@ -937,7 +963,10 @@ QtObject {
         // And the stash in its depth order, which a restart or a new layout
         // may have lost.
         _emit(st, fops, _model.dispatch({ type: "zonesChanged" }), true)
-        if (fresh.length) _fillMaximized(st, fresh)
+        if (_tilingOn()) {
+            _retile(st)
+            if (fresh.length) _tileAll(st, fresh)
+        } else if (fresh.length) _fillMaximized(st, fresh)
         _model.touched()
         _tidySoon()
     }
@@ -972,6 +1001,13 @@ QtObject {
         mon = mon || (prev ? prev.monitor : c.monitor)
         var z = zones[mon]
         if (!_sideOn(z, side)) return
+        // A tile gives its tile back, and remembers where it was before it
+        // joined (where it goes if it comes back with tiling off).
+        var tile = !prev ? _tileEntry(a) : null
+        if (tile) {
+            if (!pre) pre = { maximized: false, rect: tile.pre || _rectOf(c) }
+            _removeTile(a)
+        }
         // A window that filled the stage comes back filling it.
         if (!prev && _fills[a]) {
             if (_near(pre ? pre.rect : _rectOf(c), _fills[a].at)) pre = { maximized: true, rect: _fills[a].rect }
@@ -987,6 +1023,7 @@ QtObject {
         rec.pose = "rest"
         _model.put(rec)
         _emit(st, [], _model.dispatch({ type: "landed", target: a }))
+        if (tile) _tilesChanged(st)
         Backend.resetPointer()
     }
 
@@ -1035,6 +1072,8 @@ QtObject {
             n[side]++
             _stashScattered(st, c.addr, side, c.at[1] + c.size[1] / 2)
         }
+        // With tiling the one kept takes the whole tiling.
+        if (_tilingOn() && !records[keep]) _tileWindow(st, held, z)
     }
     readonly property int _tieSlop: 16   // logical px
 
@@ -1042,11 +1081,25 @@ QtObject {
     // monitor it was dropped on. `fill`: one window taken out (hotkey, drag,
     // a swap with an empty stage) fills the stage; restore all and switching
     // the mode off put every window back where it was.
+    // With tiling, what comes out onto a stage joins the tiling there, last
+    // (as on the Mac), instead of filling it or going back where it was.
     function _unstash(st, addrs, drop, fill) {
         if (!addrs.length) return
+        var tiled = []
+        if (_tilingOn()) {
+            addrs = addrs.filter(function(a) {
+                var rec = records[a], c = st.byAddr[a]
+                var w = rec && c ? _wayBack(rec, c, drop, fill) : null
+                if (!w || !w.z || !c.resizable || excluded(c.exe || "")) return true
+                tiled.push({ addr: a, z: w.z, pre: rec.pre && rec.pre.rect ? rec.pre.rect : null })
+                return false
+            })
+        }
         var ops = _unstashOps(st, addrs, drop, "", fill)
-        _model.remove(addrs)
+        _model.remove(addrs.concat(tiled.map(function(t) { return t.addr })))
         _send(ops)
+        for (var i = 0; i < tiled.length; i++) _addTile(tiled[i].addr, tiled[i].z.id, tiled[i].pre)
+        if (tiled.length) _tilesChanged(st)
         _tidySoon()
     }
 
@@ -1130,16 +1183,22 @@ QtObject {
         var S = st.byAddr[a], rec = records[a]
         var z = rec ? zones[rec.monitor] : null
         if (!S || !z) return
+        // With tiling the stash takes the place of the tile in front, in the
+        // order and so its tile; with no tile there it joins last.
+        var tiles = _tilingOn()
         var T = null
         for (var i = 0; i < st.clients.length; i++) {
             var c = st.clients[i]
             if (c.addr === a || records[c.addr] || c.minimized || c.cloaked || c.monitor !== rec.monitor) continue
             if (!_eligible(c) || !_onStage(c, z)) continue
+            if (tiles && _tileMon(c.addr) !== z.id) continue
             if (!T || c.order < T.order) T = c
         }
-        if (!T) { _unstash(st, [a], null, true); Backend.focus(a); return }
+        if (!T || (tiles && !S.resizable)) { _unstash(st, [a], null, true); Backend.focus(a); return }
         var t = T.addr, tf = _filled(T)
         var tr = tf ? _fills[t].rect : _rectOf(T)
+        var te = tiles ? _tileEntry(t) : null
+        if (te && te.pre) tr = te.pre
         delete _fills[t]
         var size = _arrivalSize(z, T)
         // Its place in the pile: the stash's own top edge.
@@ -1153,7 +1212,13 @@ QtObject {
         // it was stashed.
         var w = _wayBack(rec, S, null, true)
         var ops
-        if (w.fill) ops = [_fillOp(a, w.r, w.z)]
+        if (tiles) {
+            // It takes the tile's slot (laid out below, once it is no stash).
+            _tiles[z.id] = Geo.tileReplace(_tiles[z.id], t, a, rec.pre && rec.pre.rect ? rec.pre.rect : null)
+            _tileFocus[z.id] = a
+            delete _tileAt[t]
+            ops = []
+        } else if (w.fill) ops = [_fillOp(a, w.r, w.z)]
         else if (S.resizable) ops = [{ hwnd: a, show: true, x: w.r.x, y: w.r.y, w: w.r.w, h: w.r.h, maximize: true }]
         else {
             var to = _clampStage({ x: tr.x + (tr.w - S.size[0]) / 2, y: tr.y + (tr.h - S.size[1]) / 2,
@@ -1167,6 +1232,7 @@ QtObject {
         var ch = {}
         ch[t] = "rest"           // arrives tucked: behind the stage
         _emit(st, ops, ch)
+        if (tiles) _tilesChanged(st, a)
         Backend.focus(a)
         Backend.resetPointer()
         _tidySoon()
@@ -1212,6 +1278,14 @@ QtObject {
         _query(function(st) {
             var c = st.byAddr[h], z = c ? zones[c.monitor] : null, F = _fillRect(z)
             if (!c || !c.maximized || !c.resizable || !_eligible(c) || !z || !F) return
+            // With tiling it is left alone on the stage, as on the Mac: the
+            // others on it go to the stash, and it takes the whole tiling
+            // (back to normal, so its corners stay round).
+            if (_tilingOn()) {
+                _stashOthers(st, h)
+                _tileWindow(st, c, z)
+                return
+            }
             var f = _fills[h]
             if (_near(c.normal, F) || (f && _near(c.normal, f.at))) {
                 var S = _stage(z)
@@ -1308,6 +1382,13 @@ QtObject {
                                               + (c.resizable ? "" : " fixed") + (_eligible(c) ? "" : " not eligible") : "no window",
                      z ? "zone " + z.id : "no zone")
         if (!enabled || !c || !z || records[h] || c.minimized || c.cloaked || !_eligible(c)) return
+        // With tiling it joins the tiling of that stage, last, instead.
+        if (_tilingOn() && c.resizable) {
+            _tileWindow(st, c, z)
+            var t = _tileFrame(h)
+            if (t) { _placed[h] = { z: z.id, at: t, left: 2 }; _recheckT.restart() }
+            return
+        }
         var op = _openPlace(c, z)
         if (!op) return
         Backend.apply([op])
@@ -1322,7 +1403,10 @@ QtObject {
             if (!c || !z || records[h] || c.minimized || (dragging && dragAddr === h)) { delete _placed[h]; continue }
             var r = _rectOf(c), ok = !c.maximized && _near(r, p.at)
             _dbg("open check", h, JSON.stringify(r), c.maximized ? "max" : "", ok ? "ok" : "moved, again")
-            if (!ok) {
+            if (!ok && _isTile(h)) {
+                // Placed again by its app: back to its slot.
+                if (_tilingOn()) { _layoutTiles(st, h); p.at = _tileFrame(h) || p.at }
+            } else if (!ok) {
                 var op = _openPlace(c, z)
                 if (op) { Backend.apply([op]); p.at = { x: op.x, y: op.y, w: op.w, h: op.h } }
             }
@@ -1456,6 +1540,383 @@ QtObject {
         onTriggered: if (root.enabled) Backend.apply(root._lowerOps())
     }
 
+    // ── Tiling ────────────────────────────────────────────────────
+    // With `tiling` on, the windows on a stage share it as Hyprland's dwindle
+    // does, as on the Mac (docs/MACOS.md): each window that comes onto a
+    // stage (opened, focused there, taken out of the stash, restored) splits
+    // the tile the last one got (StashGeometry's Tiling). Tiles sit just
+    // inside the hairline as a fill does, `tileGap` apart, and are normal
+    // windows, so they keep their rounded corners. A window that can't be
+    // resized stays loose; so do dialogs and popups, which the snapshot
+    // doesn't list. One that is stashed, closed, minimized or hidden gives
+    // its tile back. One cloaked (on another virtual desktop) keeps its place
+    // in the order but takes no tile meanwhile; one fullscreen keeps its
+    // tile and is left be.
+    //
+    // Monitor id -> { list: [{ addr, pre }], splits: [share] } (`pre`: where
+    // the window was before it joined, for when tiling goes off). Saved, so a
+    // restart keeps the order and the splits.
+    property var _tiles: ({})
+    // addr -> the rect a tile was last given. Only a tile whose rect changes
+    // is sent again, so one its app or its user moved is left be until the
+    // tiling changes (as on the Mac); a drop puts it back (_tileDrop).
+    property var _tileAt: ({})
+    // Monitor id -> what the last layout laid out there: { addrs, rects,
+    // area, gap }, the tiles shown, in order (what a live resize and the
+    // ghost work from without a snapshot).
+    property var _laid: ({})
+    // Monitor id -> the tile that had the keyboard last there: the one left
+    // filling the stage when tiling goes off.
+    property var _tileFocus: ({})
+    // The tile whose edge is being dragged, while it is.
+    property string _resizing: ""
+
+    function _tilingOn() { return enabled && tiling }
+    function _tileMon(a) {
+        for (var m in _tiles) if (_tiles[m].list.some(function(t) { return t.addr === a })) return m
+        return ""
+    }
+    function _isTile(a) { return _tileMon(a) !== "" }
+    function _tileAddrs() {
+        var out = []
+        for (var m in _tiles) for (var i = 0; i < _tiles[m].list.length; i++) out.push(_tiles[m].list[i].addr)
+        return out
+    }
+    function _tileGapPx(z) { return zonePx(z, tileGap) }
+    // A window that can be a tile on zone z: on its stage, resizable, not
+    // stashed and not excluded. Maximized counts (it is put back to normal
+    // in its tile); minimized and cloaked don't.
+    function _tileable(c, z) {
+        return !!c && !!z && !records[c.addr] && _eligible(c) && c.resizable && !c.minimized && !c.cloaked
+            && (c.maximized ? z.id === c.monitor : _onStage(c, z))
+    }
+    // A tile's slot as last laid out, or null.
+    function _tileFrame(a) {
+        var m = _tileMon(a), L = _laid[m]
+        var i = L ? L.addrs.indexOf(a) : -1
+        return i >= 0 ? L.rects[i] : null
+    }
+    // The tile entry of `a`, or null.
+    function _tileEntry(a) {
+        var m = _tileMon(a)
+        if (!m) return null
+        return _tiles[m].list.filter(function(t) { return t.addr === a })[0] || null
+    }
+
+    // Window `a` shares the stage of monitor `mon`: last, unless it is there
+    // already (then it keeps its place). It leaves any other stage's tiling
+    // and stops being a fill. `pre`: where it was before.
+    function _addTile(a, mon, pre) {
+        for (var m in _tiles) if (m !== mon) _setTiles(m, Geo.tileRemove(_tiles[m], a))
+        delete _fills[a]
+        _setTiles(mon, Geo.tileAdd(_tiles[mon], a, pre))
+        _tileFocus[mon] = a
+    }
+    // It no longer shares any stage. True if it did.
+    function _removeTile(a) {
+        var m = _tileMon(a)
+        if (!m) return false
+        _setTiles(m, Geo.tileRemove(_tiles[m], a))
+        if (_tileFocus[m] === a) {
+            var t = _tiles[m]
+            if (t) _tileFocus[m] = t.list[t.list.length - 1].addr
+            else delete _tileFocus[m]
+        }
+        delete _tileAt[a]
+        if (_resizing === a) _resizing = ""
+        return true
+    }
+    function _setTiles(m, t) {
+        if (t && t.list.length) _tiles[m] = t
+        else { delete _tiles[m]; delete _laid[m] }
+    }
+
+    // Window `c` (a snapshot's) joins the tiling of zone z, and the tiles
+    // are laid out again. False if it can't be a tile.
+    function _tileWindow(st, c, z) {
+        if (!_tilingOn() || !c || !z || records[c.addr] || !_eligible(c) || !c.resizable) return false
+        var e = _tileEntry(c.addr)
+        _addTile(c.addr, z.id, e ? e.pre : c.maximized || c.minimized ? c.normal : _rectOf(c))
+        _tilesChanged(st, c.addr)
+        return true
+    }
+
+    // After any change to who tiles where: the hooks learn the tiles, and
+    // the tiles go to their slots. `force`: an addr (or true: every tile)
+    // put in its slot even if its slot didn't change.
+    function _tilesChanged(st, force) {
+        _pushTracking()
+        _layoutTiles(st, force)
+    }
+
+    // Every tile to its slot. A tile whose slot is what it was last given is
+    // skipped (unless `force` names it, or is true), and so are the window
+    // in the hand, the one being resized and one fullscreen (it keeps its
+    // slot for when it comes back). Those minimized or cloaked take no slot
+    // meanwhile.
+    function _layoutTiles(st, force) {
+        if (!_tilingOn()) return
+        var ops = []
+        for (var m in _tiles) {
+            var z = zones[m]
+            if (!z) continue
+            var shown = _tiles[m].list.filter(function(t) {
+                var c = st.byAddr[t.addr]
+                return !!c && !c.minimized && !c.cloaked && !records[t.addr]
+            }).map(function(t) { return t.addr })
+            var area = _fillRect(z), gap = _tileGapPx(z)
+            var rects = Geo.dwindle(area, shown.length, gap, _tiles[m].splits)
+            _laid[m] = { addrs: shown, rects: rects, area: area, gap: gap }
+            for (var i = 0; i < shown.length; i++) {
+                var a = shown[i], c = st.byAddr[a], r = rects[i]
+                if ((dragging && a === dragAddr) || a === _resizing || c.fullscreen) continue
+                var must = force === true || force === a
+                var off = c.maximized || !_near(_rectOf(c), r)
+                var skip = must ? !off : (_near(_tileAt[a], r) || !off)
+                _tileAt[a] = r
+                if (!skip) ops.push({ hwnd: a, show: true, x: r.x, y: r.y, w: r.w, h: r.h })
+            }
+        }
+        _send(ops)
+    }
+
+    // Every eligible window on a stage becomes a tile there: those tiling
+    // already first (a restart's saved tiles), then the one in focus, then
+    // the rest by where they are, left to right and top down. The mode or
+    // tiling switched on, or a monitor taken over (`ids`: those zones).
+    function _tileAll(st, ids) {
+        for (var k in zones) {
+            var z = zones[k]
+            if (ids && ids.indexOf(z.id) < 0) continue
+            var loose = st.clients.filter(function(c) { return !_isTile(c.addr) && _tileable(c, z) })
+            loose.sort(function(p, q) {
+                if (p.addr === st.active) return -1
+                if (q.addr === st.active) return 1
+                var a = _rectOf(p), b = _rectOf(q)
+                return (a.x - b.x) || (a.y - b.y) || (p.order - q.order)
+            })
+            for (var i = 0; i < loose.length; i++) {
+                var c = loose[i], f = _fills[c.addr]
+                _addTile(c.addr, z.id, f && _filled(c) ? f.rect : c.maximized ? c.normal : _rectOf(c))
+            }
+        }
+        _tilesChanged(st)
+    }
+
+    // Tiling switched on or off while the mode is on. Off: on each stage the
+    // tile that had the keyboard last is left filling it (with its size
+    // before to go back to); the others stay where they are.
+    function _tilingToggled(st) {
+        if (tiling) { _tileAll(st); return }
+        var ops = []
+        for (var m in _tiles) {
+            var z = zones[m], t = _tiles[m]
+            var keep = _tileMon(st.active) === m ? st.active : _tileFocus[m] || t.list[t.list.length - 1].addr
+            var c = st.byAddr[keep], e = _tileEntry(keep)
+            if (z && c && !c.minimized) {
+                var op = _fillOp(keep, _clampStage(e && e.pre ? e.pre : _rectOf(c), z), z)
+                if (op) ops.push(op)
+            }
+        }
+        _tiles = ({}); _tileAt = ({}); _laid = ({}); _tileFocus = ({}); _resizing = ""
+        _pushTracking()
+        _send(ops)
+    }
+
+    // The mode going off: a stage with one tile had it filling the stage, and
+    // it is maximized (as a fill is), with its size before as its restored
+    // one. Several tiles stay where they are.
+    function _untileOps(st) {
+        var ops = []
+        for (var m in _tiles) {
+            var t = _tiles[m]
+            if (t.list.length !== 1) continue
+            var a = t.list[0].addr, c = st.byAddr[a], pre = t.list[0].pre
+            if (c && !c.minimized && pre) ops.push({ hwnd: a, x: pre.x, y: pre.y, w: pre.w, h: pre.h, maximize: true })
+        }
+        _tiles = ({}); _tileAt = ({}); _laid = ({}); _tileFocus = ({}); _resizing = ""
+        return ops
+    }
+
+    // Zones moved (_relayout): a tiling whose monitor tuck no longer runs on
+    // goes to the monitor its windows are on now, if tuck runs there
+    // (unplugged: Windows moves them), else it ends. Then every tile goes to
+    // its slot on the stages as they are now.
+    function _retile(st) {
+        for (var m in _tiles) {
+            if (zones[m]) continue
+            var list = _tiles[m].list
+            delete _tiles[m]; delete _laid[m]; delete _tileFocus[m]
+            for (var i = 0; i < list.length; i++) {
+                var c = st.byAddr[list[i].addr]
+                if (c && zones[c.monitor]) _addTile(c.addr, c.monitor, list[i].pre)
+                else delete _tileAt[list[i].addr]
+            }
+        }
+        _tilesChanged(st)
+    }
+
+    // Keyboard focus came to a window: one on a stage that doesn't tile yet
+    // (new, or loose so far) joins last there; a tile becomes the one left
+    // filling the stage if tiling goes off. Settled a beat late, as focus
+    // can sweep through several windows.
+    property Timer _tileFocusT: Timer {
+        interval: 140
+        onTriggered: if (root._tilingOn() && !root.dragging) root._query(function(st) { root._tileFocused(st) })
+    }
+    function _tileFocused(st) {
+        var c = st.byAddr[st.active]
+        if (!c || records[c.addr] || _opening[c.addr]) return      // just opened: Opening places it
+        var m = _tileMon(c.addr)
+        if (m) { _tileFocus[m] = c.addr; _layoutTiles(st); return }   // back from another desktop: its slot again
+        var z = zones[c.monitor]
+        if (_tileable(c, z)) _tileWindow(st, c, z)
+    }
+
+    // A tile gone from its stage (minimized, hidden, closed): the others
+    // close up.
+    function _untile(h) {
+        if (!_tilingOn() || !_isTile(h)) return
+        _removeTile(h)
+        _query(function(st) { _tilesChanged(st) })
+    }
+
+    // Win+Alt+Shift+H / J / K / L: the focused tile trades places with the
+    // one next to it that way.
+    function moveFocusedTile(dir) {
+        if (!_tilingOn()) return "off"
+        _query(function(st) {
+            var a = st.active, m = _tileMon(a), L = _laid[m]
+            var i = L ? L.addrs.indexOf(a) : -1
+            if (i < 0) return
+            var j = Geo.neighbor(i, L.rects, dir)
+            if (j < 0) return
+            _tiles[m] = Geo.tileSwap(_tiles[m], a, L.addrs[j])
+            _tilesChanged(st)
+        })
+        return "ok"
+    }
+
+    // A tile's edge is being dragged (Hooks: its rect as it goes). The splits
+    // its moved edges lay on follow, and the other tiles move with them at
+    // once, from what was last laid out (no snapshot per step).
+    function _onTileResizing(h, x, y, w, ht) {
+        if (!_tilingOn()) return
+        var m = _tileMon(h), L = _laid[m], t = _tiles[m]
+        var i = L ? L.addrs.indexOf(h) : -1
+        if (i < 0 || L.addrs.length < 2) return
+        _resizing = h
+        var splits = Geo.resizedTileRatios(L.area, L.addrs.length, L.gap, t.splits, i, { x: x, y: y, w: w, h: ht })
+        var was = []
+        for (var k = 0; k < splits.length; k++) was.push(k < t.splits.length ? t.splits[k] : 0.5)
+        if (JSON.stringify(splits) === JSON.stringify(was)) return
+        t.splits = splits
+        L.rects = Geo.dwindle(L.area, L.addrs.length, L.gap, splits)
+        var ops = []
+        for (var j = 0; j < L.addrs.length; j++) {
+            var a = L.addrs[j], r = L.rects[j]
+            if (a === h || _near(_tileAt[a], r)) continue
+            _tileAt[a] = r
+            ops.push({ hwnd: a, x: r.x, y: r.y, w: r.w, h: r.h })
+        }
+        if (ops.length) Backend.apply(ops)
+    }
+
+    // The resize is over: the splits from where the edge ended, and every
+    // tile exactly in its slot (an outer edge goes back).
+    function _tileResized(st, a) {
+        var m = _tileMon(a), L = _laid[m], c = st.byAddr[a]
+        var i = L ? L.addrs.indexOf(a) : -1
+        if (i >= 0 && c && L.addrs.length > 1)
+            _tiles[m].splits = Geo.resizedTileRatios(L.area, L.addrs.length, L.gap, _tiles[m].splits, i, _rectOf(c))
+        _resizing = ""
+        delete _tileAt[a]
+        _tilesChanged(st, a)
+    }
+
+    // A tile let go on a stage: over another tile of the same stage, the two
+    // trade places; on another monitor's stage it joins the tiling there,
+    // last; anywhere else it goes back to its slot. `z`: the zone under the
+    // pointer.
+    function _tileDrop(st, a, x, y, z) {
+        var m = _tileMon(a)
+        var over = z && z.id === m ? _tileUnder(m, x, y, a) : ""
+        if (over) _tiles[m] = Geo.tileSwap(_tiles[m], a, over)
+        else if (z && z.id !== m) _addTile(a, z.id, (_tileEntry(a) || {}).pre)
+        delete _tileAt[a]
+        _tilesChanged(st, a)
+    }
+    // The tile at x, y on monitor `m`'s stage, other than `not`, or "".
+    function _tileUnder(m, x, y, not) {
+        var L = _laid[m]
+        if (!L) return ""
+        for (var i = 0; i < L.addrs.length; i++) {
+            var r = L.rects[i]
+            if (L.addrs[i] !== not && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return L.addrs[i]
+        }
+        return ""
+    }
+    // Where a tile dragged to x, y lands if let go there (_tileDrop), at the
+    // scale of the monitor under it: the tile it is over, its own slot, or
+    // the slot it would take last on another stage.
+    function _tileGhost(a, x, y) {
+        var z = Geo.zoneAt(zones, x, y), m = _tileMon(a)
+        if (!z || !m) return null
+        var r
+        if (z.id === m) {
+            var over = _tileUnder(m, x, y, a)
+            r = _tileFrame(over || a)
+        } else {
+            var L = _laid[z.id], n = L ? L.addrs.length : 0
+            r = Geo.dwindle(_fillRect(z), n + 1, _tileGapPx(z), _tiles[z.id] ? _tiles[z.id].splits : [])[n]
+        }
+        return r ? { x: r.x, y: r.y, w: r.w, h: r.h, scale: z.scale } : null
+    }
+
+    // Kept between runs: monitor -> { list: [{ addr, exe, pre }], splits },
+    // until _enable takes back what still names the same live window.
+    property var _savedTiles: ({})
+    property string _tilesSig: ""
+    function _saveTiles(st) {
+        if (!_loaded) return
+        var out = {}
+        for (var m in _tiles) {
+            out[m] = { splits: _tiles[m].splits, list: _tiles[m].list.map(function(t) {
+                var c = st.byAddr[t.addr]
+                return { addr: t.addr, exe: c ? c.exe : (t.exe || ""), pre: t.pre }
+            }) }
+        }
+        var sig = JSON.stringify(out)
+        if (sig === _tilesSig) return
+        _tilesSig = sig
+        _tileStore.save(out)
+    }
+    property StateFile _tileStore: StateFile {
+        name: "stage-tiles.json"
+        onLoaded: (d) => {
+            if (d && typeof d === "object" && !Array.isArray(d)) root._savedTiles = d
+            root._loadDone()
+        }
+    }
+    // The saved tilings whose windows are still there (the same HWND and
+    // program, not stashed), in their order; the splits only if every
+    // window of a tiling still is.
+    function _adoptTiles(st) {
+        var from = _savedTiles
+        _savedTiles = ({})
+        for (var m in from) {
+            var s = from[m]
+            if (!zones[m] || !s || !Array.isArray(s.list)) continue
+            var list = s.list.filter(function(t) {
+                var c = t && st.byAddr[t.addr]
+                return !!c && c.exe === t.exe && !records[t.addr] && !_isTile(t.addr)
+            }).map(function(t) { return { addr: t.addr, pre: t.pre || null, exe: t.exe } })
+            if (!list.length) continue
+            var splits = list.length === s.list.length && Array.isArray(s.splits) ? s.splits.slice(0, list.length - 1) : []
+            _tiles[m] = { list: list, splits: splits }
+        }
+    }
+
     // ── Drops ─────────────────────────────────────────────────────
     // One press, one result, decided on release by the whole path. The
     // cursor in a gutter always counts. Past that, a wide screen judges an
@@ -1479,14 +1940,18 @@ QtObject {
         if (rec && c && c.resizable && !c.maximized && !c.minimized && c.monitor === rec.monitor
                 && Geo.sizeChanged([d.w0, d.h0], c.size))
             _remember(_sizeKeys(c)[0], c.size, zones[rec.monitor])
+        var tile = !rec && _tilingOn() && _isTile(d.addr)
         if (d.resized) {
-            // Resized by hand: it stays where it is.
+            // Resized by hand: it stays where it is. A tile's split follows
+            // its edge, and the tiles settle into their slots.
             if (rec && c) _settle(st, d.addr, true)
+            else if (tile) _tileResized(st, d.addr)
             return
         }
         if (d.maxd < clickSlop) return                                       // a click on the title bar
         if (d.moved < clickSlop) {                                           // out and back: cancelled
-            if (c && (Math.abs(c.at[0] - d.ax) > 1 || Math.abs(c.at[1] - d.ay) > 1))
+            if (tile) { delete _tileAt[d.addr]; _layoutTiles(st, d.addr) }
+            else if (c && (Math.abs(c.at[0] - d.ax) > 1 || Math.abs(c.at[1] - d.ay) > 1))
                 _send([{ hwnd: d.addr, x: d.ax, y: d.ay, w: c.size[0], h: c.size[1] }])
             return
         }
@@ -1502,6 +1967,15 @@ QtObject {
             _model.remove([d.addr])
             _tidySoon()
             Backend.resetPointer()
+            return
+        }
+        // A tile goes by the pointer alone: onto a stage it trades places or
+        // joins there (_tileDrop); onto a monitor tuck doesn't run on it
+        // leaves the tiling and stays where it was dropped.
+        if (tile && where.side !== "left" && where.side !== "right") {
+            var under = Geo.zoneAt(zones, d.x, d.y)
+            if (under) _tileDrop(st, d.addr, d.x, d.y, under)
+            else { _removeTile(d.addr); _tilesChanged(st) }
             return
         }
         if (where.side === "left" || where.side === "right") {
@@ -1546,7 +2020,8 @@ QtObject {
             ghost = dragArmed ? _outGhost(rec, x, y) : null
             return
         }
-        ghost = null
+        // A tile over a stage shows the slot it lands in (Tiling).
+        ghost = !rec && zone === "focus" && _tilingOn() && _isTile(dragAddr) ? _tileGhost(dragAddr, x, y) : null
         if (!rec && prev !== "" && prev !== zone && stashy(prev) !== stashy(zone) && zone !== "none" && prev !== "none")
             crossings++
     }
@@ -1591,14 +2066,18 @@ QtObject {
         function onSwap(h) { if (root.enabled && root.records[h]) root._query(function(st) { root._swap(st, h) }) }
         function onForeground(h) {
             if (root.enabled && !root.records[h] && root._ptr.where !== "on") root._focusT.restart()
+            if (root._tilingOn() && !root.records[h]) root._tileFocusT.restart()
         }
         // Minimized by its user, or hidden by its app: it leaves the stash,
-        // coming back on stage when it is restored. Maximized: see Fill.
-        function onMinimized(h) { root._release(h, "min") }
+        // coming back on stage when it is restored (a tile gives its tile
+        // back). Maximized: see Fill.
+        function onMinimized(h) { root._untile(h); root._release(h, "min") }
+        function onTileResizing(h, x, y, w, ht) { root._onTileResizing(h, x, y, w, ht) }
         function onMaximized(h) { if (!root._opening[h]) root._onMaximized(h) }
         function onPicked(h, restored) { root._onPicked(h, restored) }
         function onWindowOpened(h, x, y) { root._onOpened(h, x, y) }
         function onWindowGone(h, destroyed) {
+            root._untile(h)
             if (!root.records[h]) return
             if (destroyed) { root._model.remove([h]); root._tidySoon(); Backend.resetPointer() }
             else root._release(h, "hidden")
@@ -1626,7 +2105,9 @@ QtObject {
         if (!restored) return
         _query(function(st) {
             var c = st.byAddr[h], z = c ? zones[c.monitor] : null
-            if (!c || !z || records[h] || !c.resizable || c.maximized || !_eligible(c) || _filled(c, z)) return
+            if (!c || !z || records[h] || !c.resizable || !_eligible(c)) return
+            if (_tilingOn()) { if (!c.minimized) _tileWindow(st, c, z); return }   // back in the tiling, last
+            if (c.maximized || _filled(c, z)) return
             _send([_fillOp(h, _clampStage(_rectOf(c), z), z)])
         })
     }
@@ -1651,6 +2132,10 @@ QtObject {
         case "swipe":      return swipeAt(args[0], args[1], args[2])
         case "others":     return stashOthersOfActive(args[0])
         case "swap":       return swapActive(args[0])
+        case "tileLeft":   return moveFocusedTile("left")
+        case "tileRight":  return moveFocusedTile("right")
+        case "tileUp":     return moveFocusedTile("up")
+        case "tileDown":   return moveFocusedTile("down")
         case "restoreAll": return restoreAll()
         case "rescue":     return rescue()
         case "toggle":     setEnabled(!enabled); return "ok"
@@ -1696,13 +2181,14 @@ QtObject {
         }
         try { cb(st) } catch (e) { console.warn("[stash]", e, e.stack) }
         _saveFills(st)
+        _saveTiles(st)
     }
 
     // ── Persistence ───────────────────────────────────────────────
     // Settings here; records in the model's own file (they change on every
     // stash). The settings file can be edited by hand while we run.
     property bool _loaded: false
-    property int  _pendingLoads: 3
+    property int  _pendingLoads: 4          // settings, records, fills, tiles
     function _loadDone() {
         if (--_pendingLoads > 0) return
         _loaded = true

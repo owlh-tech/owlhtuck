@@ -83,6 +83,7 @@ can't do what the spec says, it does the closest thing and its deviation file sa
 | Stash every other window | `⌘⌥M` or shake | `Win+Alt+Space` or shake |
 | Swap a stash with the stage window | `⌘⌥J` or `⌘⌥`+click | `Win+Alt+J` or `Win+Alt`+click |
 | Put everything back | `⌘⌥U` | `Win+Alt+U` |
+| With tiling on: trade tiles with a neighbour | `⌘⌥⇧H/J/K/L` | `Win+Alt+Shift+H/J/K/L` |
 
 ## Get it
 
