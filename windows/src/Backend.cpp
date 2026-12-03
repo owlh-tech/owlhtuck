@@ -83,13 +83,18 @@ Backend::Backend(QObject *parent) : QObject(parent)
     // swapped for another on the same output keeps its GDI name, and a
     // snapshot meanwhile would hand the service the old one's key (and with
     // it the old one's on or off).
-    auto displays = [this] { m_win.forgetMonitorNames(); m_displayT.start(); };
-    connect(qApp, &QGuiApplication::screenAdded, this, displays);
-    connect(qApp, &QGuiApplication::screenRemoved, this, displays);
-    connect(qApp, &QGuiApplication::primaryScreenChanged, this, displays);
+    // With TUCK_DEBUG, what started a burst (the first of it only).
+    auto displays = [this](const char *why) {
+        if (debug() && !m_displayT.isActive()) qWarning("[display] change: %s", why);
+        m_win.forgetMonitorNames();
+        m_displayT.start();
+    };
+    connect(qApp, &QGuiApplication::screenAdded, this, [displays] { displays("screen added"); });
+    connect(qApp, &QGuiApplication::screenRemoved, this, [displays] { displays("screen removed"); });
+    connect(qApp, &QGuiApplication::primaryScreenChanged, this, [displays] { displays("primary changed"); });
 
     m_bars = std::make_unique<AppBars>(AppBars::Events{
-        displays,
+        [displays] { displays("appbar window (display, dpi, work area or explorer)"); },
         [this](const QString &cmd) {
             QStringList parts = cmd.split(' ', Qt::SkipEmptyParts);
             if (!parts.isEmpty()) emit command(parts.takeFirst(), parts);

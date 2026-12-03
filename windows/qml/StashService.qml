@@ -977,15 +977,19 @@ QtObject {
     }
     property Timer _resettleT: Timer {
         interval: 1200
-        onTriggered: if (root.enabled) root._query(function(st) { root._emit(st, [], null) })
+        onTriggered: if (root.enabled) root._query(function(st) { root._dbg("relayout: resettle"); root._emit(st, [], null) })
     }
     function _relayout(st) {
         var back = [], moved = false
+        _dbg("relayout: zones", Object.keys(zones).join(" ") || "none", "| monitors",
+             Object.keys(_monById).join(" ") || "none", "| mains", JSON.stringify(_mains),
+             "| stashes", Object.keys(records).length, "| fills", Object.keys(_fills).length)
         for (var a in records) {
             var rec = records[a], c = st.byAddr[a]
-            if (!c) continue
+            if (!c) { _dbg("relayout: stash", a, "has no window"); continue }
             var hz = rec.home ? _zoneByKey(rec.home.key) : null
             if (hz && _sideOn(hz, rec.home.side)) {
+                _dbg("relayout: stash", a, "home again on", hz.id, rec.home.side)
                 rec.monitor = hz.id
                 rec.side = rec.home.side
                 rec.rest.y = rec.home.y
@@ -993,15 +997,21 @@ QtObject {
                 moved = true
             }
             var stranded = !zones[rec.monitor]
-            if (stranded && _monById[rec.monitor]) { back.push(a); continue }   // switched off
+            if (stranded && _monById[rec.monitor]) {            // switched off
+                _dbg("relayout: stash", a, "monitor", rec.monitor, "switched off, put back")
+                back.push(a); continue
+            }
             if (stranded) {
+                var from = rec.monitor
                 if (!rec.home && _keys[rec.monitor]) rec.home = { key: _keys[rec.monitor], side: rec.side, y: rec.rest.y }
                 rec.monitor = zones[c.monitor] ? c.monitor : (_mainZone() || {}).id
+                _dbg("relayout: stash", a, "stranded from", from, "to", rec.monitor || "nowhere",
+                     "(window on", c.monitor + ")", rec.home ? "home " + rec.home.key : "no home")
                 moved = true
             }
             var z = zones[rec.monitor]
-            if (!z) continue
-            if (!_anySide(z)) { back.push(a); continue }
+            if (!z) { _dbg("relayout: stash", a, "no zone", rec.monitor); continue }
+            if (!_anySide(z)) { _dbg("relayout: stash", a, "zone", z.id, "stashes nothing, put back"); back.push(a); continue }
             var r = rec.rest
             if (!_sideOn(z, rec.side)) rec.side = z.leftOn ? "left" : "right"
             var screen = Geo.screenKey(z)
@@ -1024,13 +1034,16 @@ QtObject {
             if (!fc || !_filled(fc)) continue
             var fz = zones[fl.mon] || zones[fc.monitor]
             if (!fz) {
+                _dbg("relayout: fill", k, "zone", fl.mon, "gone, window on", fc.monitor, "with no zone: maximized")
                 fops.push({ hwnd: k, x: fl.rect.x, y: fl.rect.y, w: fl.rect.w, h: fl.rect.h, maximize: true })
                 delete _fills[k]
                 continue
             }
             var F = _fillRect(fz)
+            if (fl.mon !== fz.id) _dbg("relayout: fill", k, "moves from zone", fl.mon, "to", fz.id)
             fl.mon = fz.id
             if (_near(fl.at, F)) continue
+            _dbg("relayout: fill", k, "refilled on", fz.id, JSON.stringify(F))
             fops.push({ hwnd: k, x: F.x, y: F.y, w: F.w, h: F.h })
             fl.at = F
         }
@@ -1046,13 +1059,24 @@ QtObject {
             if (zones[mm]) continue
             var ma = _mains[mm], mc = st.byAddr[ma], unplugged = !_monById[mm]
             delete _mains[mm]
-            if (!mc || records[ma] || mc.minimized) continue
+            if (!mc || records[ma] || mc.minimized) {
+                _dbg("relayout: main", ma, "of", mm, unplugged ? "(unplugged)" : "(switched off)", "left:",
+                     !mc ? "no window" : records[ma] ? "stashed" : "minimized")
+                continue
+            }
             var mz = zones[mc.monitor] || (unplugged ? _mainZone() : null)
-            if (!mz) continue
+            if (!mz) {
+                _dbg("relayout: main", ma, "of", mm, "(switched off) left: window on", mc.monitor, "with no zone")
+                continue
+            }
             var mf = _fills[ma]
             if (unplugged && _keys[mm]) _away[_keys[mm]] = { addr: ma }
             moved = true
-            if (!_hasMain(st, mz.id)) {
+            var taken = _hasMain(st, mz.id)
+            _dbg("relayout: main", ma, "of", mm, unplugged ? "(unplugged, away " + (_keys[mm] || "no key") + ")" : "(switched off)",
+                 "window on", mc.monitor, "-> zone", mz.id,
+                 !taken ? (mf ? "takes the stage, fill" : "takes the stage") : unplugged ? "stage taken: to the stash" : "stage taken: left")
+            if (!taken) {
                 _mains[mz.id] = ma
                 if (mf && mc.resizable && !_filled(mc, mz)) {
                     var mo = _fillOp(ma, _clampStage(mf.rect, mz), mz)
@@ -1071,7 +1095,11 @@ QtObject {
         _emit(st, fops, _model.dispatch({ type: "zonesChanged" }), true)
         for (var di = 0; di < displaced.length; di++) {
             var dp = displaced[di], DS = _stage(dp.z)
-            if (!_anySide(dp.z) || records[dp.addr]) continue
+            if (!_anySide(dp.z) || records[dp.addr]) {
+                _dbg("relayout: displaced", dp.addr, "left:", records[dp.addr] ? "already stashed" : "zone " + dp.z.id + " stashes nothing")
+                continue
+            }
+            _dbg("relayout: displaced", dp.addr, "to the stash on", dp.z.id)
             delete _fills[dp.addr]
             _stashAt(st, dp.addr, Geo.stashSide(dp.z, DS.x + DS.w / 2, _sideCounts(dp.z), zonePx(dp.z, _tieSlop)),
                      DS.y + DS.h / 2, dp.z.id, dp.pre)
@@ -1083,11 +1111,15 @@ QtObject {
             if (!aw) continue
             delete _away[fzz.key]
             var ac = st.byAddr[aw.addr]
-            if (!ac || _tilingOn()) continue
-            var FS = _stage(fzz)
-            if (records[aw.addr]) _unstash(st, [aw.addr], { x: FS.x + FS.w / 2, y: FS.y + FS.h / 2 }, true)
+            if (!ac || _tilingOn()) {
+                _dbg("relayout: back", fzz.id, "main", aw.addr, "left:", !ac ? "no window" : "tiling")
+                continue
+            }
+            var FS = _stage(fzz), wasStashed = !!records[aw.addr]
+            if (wasStashed) _unstash(st, [aw.addr], { x: FS.x + FS.w / 2, y: FS.y + FS.h / 2 }, true)
             else if (!ac.minimized && _canMain(ac)) _takeStage(st, ac, fzz)
-            else continue
+            else { _dbg("relayout: back", fzz.id, "main", aw.addr, "left:", ac.minimized ? "minimized" : "can't be main"); continue }
+            _dbg("relayout: back", fzz.id, "main", aw.addr, wasStashed ? "unstashed" : "takes the stage")
             homed[fzz.id] = true
             var FF = _fillRect(fzz)
             if (FF && ac.resizable && _fills[aw.addr]) {
@@ -1096,6 +1128,9 @@ QtObject {
             }
         }
         fresh = fresh.filter(function(id) { return !homed[id] })
+        _dbg("relayout: done, put back", back.length, "| displaced", displaced.length, "| homed",
+             Object.keys(homed).join(" ") || "none", "| take over", fresh.join(" ") || "none",
+             (moved || fresh.length || displaced.length) ? "| resettle soon" : "")
         if (moved || fresh.length || displaced.length) _resettleT.restart()
         if (_tilingOn()) _retile(st)
         if (fresh.length) _takeOver(st, fresh)
@@ -2608,7 +2643,11 @@ QtObject {
             else root._release(h, "hidden")
         }
         function onFullscreen(m) { root._onFullscreen(m) }
-        function onDisplaysChanged() { if (root.enabled) root._relayoutSoon() }
+        function onDisplaysChanged() {
+            root._dbg("displays changed:", (Backend.monitors || []).map(function(m) { return m.id }).join(" "),
+                      root.enabled ? "" : "(off)")
+            if (root.enabled) root._relayoutSoon()
+        }
     }
 
     // The window with the keyboard came to lie on another monitor without
@@ -2753,7 +2792,10 @@ QtObject {
             // reaching us first (a taskbar resized, an app's AppBar).
             var before = _zoneSig
             _computeZones(st)
-            if (before !== "" && before !== _zoneSig) _relayoutSoon()
+            if (before !== "" && before !== _zoneSig) {
+                _dbg("zones changed:", Object.keys(zones).join(" "), "monitors:", Object.keys(_monById).join(" "))
+                _relayoutSoon()
+            }
             _sync(st)
             _syncMains(st)
         }
