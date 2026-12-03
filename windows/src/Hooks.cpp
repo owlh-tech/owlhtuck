@@ -18,6 +18,7 @@ enum : UINT {
     MsgRelease,
     MsgTracking,
     MsgOnTop,
+    MsgParked,
 };
 
 // Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here.
@@ -93,9 +94,13 @@ void Hooks::run()
     if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
     HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
     const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-    // What is there already is not new.
+    // What is there already is not new. But for the frames of packaged apps
+    // that turn out to be parked (watchFrame): the probe says so in a moment.
+    m_probe.start(m_tid, MsgParked);
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
-        reinterpret_cast<Hooks *>(lp)->m_known.insert(h);
+        auto *self = reinterpret_cast<Hooks *>(lp);
+        self->m_known.insert(h);
+        self->watchFrame(h);
         return TRUE;
     }, reinterpret_cast<LPARAM>(this));
     HWINEVENTHOOK hooks[] = {
@@ -121,13 +126,13 @@ void Hooks::run()
     MSG msg;
     for (bool quit = false; !quit;) {
         DWORD r = MsgWaitForMultipleObjectsEx(3, timers, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (r == WAIT_OBJECT_0) { if (m_ptOn) pointerTick(); continue; }
-        if (r == WAIT_OBJECT_0 + 1) { if (m_dragOn) dragTick(); continue; }
+        if (r == WAIT_OBJECT_0) { if (m_ptOn) alone([this] { pointerTick(); }); continue; }
+        if (r == WAIT_OBJECT_0 + 1) { if (m_dragOn) alone([this] { dragTick(); }); continue; }
         if (r == WAIT_OBJECT_0 + 2) { rehookMouse(); continue; }
         // A bounded batch, then the timers get a look in again.
         for (int n = 0; n < 64 && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE); ++n) {
             if (msg.message == WM_QUIT) { quit = true; break; }
-            onMessage(msg);
+            alone([this, &msg] { onMessage(msg); });
         }
     }
     stopTimer(m_ptTimer, m_ptOn);
@@ -141,6 +146,80 @@ void Hooks::run()
     for (auto h : hooks) if (h) UnhookWinEvent(h);
     if (keys) UnhookWindowsHookEx(keys);
     if (m_mouse) UnhookWindowsHookEx(m_mouse);
+    m_probe.stop();
+}
+
+// ── Packaged apps ──────────────────────────────────────────────────────
+// A packaged app (Settings, To Do) opens by being uncloaked in a frame that
+// was there all along (ParkedFrames.h), so its frame has to be forgotten
+// while it is parked for the uncloak to count as a new window. An uncloak
+// of a known window says nothing by itself: a window coming back with its
+// virtual desktop is uncloaked too, and so is every other window on that
+// desktop.
+// Whether a cloaked frame is parked is asked by ParkedProbe, on a thread of
+// its own, never here: the asking is a COM call that pumps messages, and on
+// this thread the WinEvent hook then runs again inside itself. This thread
+// only keeps the list (m_frames) and reads the answer from its own queue
+// (MsgParked). Every loop over the list runs over a copy.
+
+// A known top-level window that is cloaked: watched, if it is a frame.
+void Hooks::watchFrame(HWND h)
+{
+    wchar_t cls[32];
+    if (!GetClassNameW(h, cls, 32) || wcscmp(cls, L"ApplicationFrameWindow")) return;
+    DWORD cloaked = 0;
+    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    if (!cloaked) return;
+    const auto [it, fresh] = m_frames.try_emplace(h, 0u);
+    if (fresh) it->second = ++m_frameGen;
+    m_probe.ask(h, it->second);
+}
+
+// The frames still cloaked are asked about again whenever the keyboard
+// moves: Windows takes a moment to take a closed app off its desktop, and
+// the probe gives up on a frame after a few looks.
+void Hooks::askFrames()
+{
+    if (m_frames.empty()) return;
+    const std::vector<std::pair<HWND, unsigned>> all(m_frames.begin(), m_frames.end());
+    for (const auto &f : all) m_probe.ask(f.first, f.second);
+}
+
+// The probe's answer: the frame was parked, both times it looked. Only if
+// the frame has not been uncloaked since it was asked about (the number is
+// that of this cloaking). An uncloak this thread has yet to hear of came
+// after the looks, so it is the app opening, and by then the frame is new.
+// A stash or a tile whose app was closed this way is gone as one hidden is.
+void Hooks::frameParked(HWND h, unsigned gen)
+{
+    const auto it = m_frames.find(h);
+    if (it == m_frames.end() || it->second != gen) return;
+    m_frames.erase(it);
+    debug(QStringLiteral("parked %1: new when it shows again").arg(Windows::hex(h)));
+    m_known.erase(h);
+    m_shownAt.erase(h);
+    if ((isStash(h) || isTile(h)) && m_ev.gone) m_ev.gone(h, false);
+}
+
+// A WinEvent is never handled inside other work of this thread. Windows
+// delivers one whenever the thread waits for another (a message sent to an
+// app's window, as in dragBegin; asking what is under a point), which would
+// run onWinEvent in the middle of a tick, a message or another onWinEvent,
+// with the state half changed and the loops over it half way. One that
+// arrives meanwhile waits in m_late and is handled, in order, as soon as
+// that work is done.
+template <typename F>
+void Hooks::alone(F work)
+{
+    if (m_busy) { work(); return; }
+    m_busy = true;
+    work();
+    while (!m_late.empty()) {
+        const auto e = m_late.front();
+        m_late.pop_front();
+        onWinEvent(e.first, e.second);
+    }
+    m_busy = false;
 }
 
 // The window with the keyboard is on another monitor than it was, and no
@@ -182,6 +261,9 @@ void Hooks::onMessage(MSG &msg)
             due.QuadPart = -LONGLONG(TOP_MS) * 10000;
             SetWaitableTimer(m_topTimer, &due, 0, nullptr, nullptr, FALSE);
         }
+        break;
+    case MsgParked:
+        frameParked(HWND(msg.wParam), unsigned(msg.lParam));
         break;
     case MsgTracking:
         syncHotkeys();
@@ -605,7 +687,9 @@ void Hooks::dragEnd(HWND h)
 void CALLBACK Hooks::winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD)
 {
     if (!s_self || !h || obj != OBJID_WINDOW || child != CHILDID_SELF) return;
-    s_self->onWinEvent(ev, h);
+    Hooks *self = s_self;
+    if (self->m_busy) { self->m_late.emplace_back(ev, h); return; }
+    self->alone([=] { self->onWinEvent(ev, h); });
 }
 
 void Hooks::onWinEvent(DWORD ev, HWND h)
@@ -643,6 +727,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         break;
     case EVENT_SYSTEM_FOREGROUND:
         if (m_ev.foreground) m_ev.foreground(h);
+        askFrames();
         onForeground(h);
         checkFullscreen();
         if (GetAncestor(h, GA_ROOT) == h && !IsIconic(h)) {
@@ -658,7 +743,12 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         if ((isStash(h) || isTile(h)) && m_ev.minimized) m_ev.minimized(h);
         break;
     case EVENT_SYSTEM_MINIMIZEEND: onRestored(h); break;
+    case EVENT_OBJECT_CLOAKED:
+        if (GetAncestor(h, GA_ROOT) == h && m_known.count(h)) watchFrame(h);
+        break;
     case EVENT_OBJECT_UNCLOAKED:
+        m_frames.erase(h);
+        [[fallthrough]];
     case EVENT_OBJECT_SHOW: {
         if (ev == EVENT_OBJECT_SHOW && GetAncestor(h, GA_ROOT) == h) m_shownAt[h] = GetTickCount64();
         onShown(h);
@@ -672,7 +762,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
         if (h == m_before && m_fgShell) m_went = h;
-        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); m_shownAt.erase(h); }
+        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); m_shownAt.erase(h); m_frames.erase(h); }
         if (isStash(h) || isTile(h)) {
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
         }
@@ -780,6 +870,11 @@ void Hooks::onRestored(HWND h)
 // visible and not cloaked it is known, and reported if it is an app window.
 // Many apps show a window cloaked and uncloak it when it is painted, so a
 // cloaked one waits for its uncloak.
+// A packaged app's frame is new each time an app shows in it: it was
+// forgotten while it was parked (frameParked). It is uncloaked, not shown,
+// so it is stamped as just shown here: the foreground change that comes
+// with it is no pick. A window coming back with its virtual desktop was
+// never forgotten, and one back from minimized was never cloaked.
 void Hooks::onShown(HWND h)
 {
     if (GetAncestor(h, GA_ROOT) != h || m_known.count(h) || !IsWindowVisible(h)) return;
@@ -787,6 +882,7 @@ void Hooks::onShown(HWND h)
     DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
     if (cloaked) return;
     m_known.insert(h);
+    m_shownAt[h] = GetTickCount64();
     if (!m_enabled) return;
     POINT p{};
     GetCursorPos(&p);
