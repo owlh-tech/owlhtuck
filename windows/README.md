@@ -113,10 +113,12 @@ starts, the window in focus keeps its stage and the rest are stashed. With
 `tiling` the tiles together are the stage and nothing is stashed for a
 window that joins them.
 
-Dialogs and settings-style windows (a title bar, and either owned by another
-window or without a maximize button) are left out of all that: they never
-own a stage and are never stashed for one, and they open centred on their
-app's stage, moved but never resized. The details are in
+Dialogs and settings-style windows (a title bar, and either a real dialog of
+the window that owns them or unowned and without a maximize button) are left
+out of all that: they never own a stage and are never stashed for one, and
+they open centred on the stage of the monitor they open on (their owner's,
+if that is another), moved but never resized. Windows that are always on top
+never own a stage either. The details are in
 [docs/WINDOWS.md](../docs/WINDOWS.md).
 
 Win+Alt+K, the plan's obvious swap key, is Windows 11's microphone mute.

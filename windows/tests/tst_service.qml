@@ -125,9 +125,240 @@ TestCase {
         compare(mains(), { A: "b" })
         compare(rectOf("b"), { x: 500, y: 200, w: 800, h: 600 })
         verify(stashed("l"))
+        compare(Backend.ops.slice(before).filter(function(o) { return o.hwnd === "b" }).length, 0)
+        verify(Backend.ops.length > before)              // only the other one moved
+        // And once more, with nothing else on the stage: nothing moves at all.
+        var after = Backend.ops.length
         Backend.picked("b", false)
-        compare(Backend.ops.filter(function(o) { return o.hwnd === "b" }).length, 0)
-        verify(Backend.ops.length > before)
+        compare(Backend.ops.length, after)
+        compare(rectOf("b"), { x: 500, y: 200, w: 800, h: 600 })
+        compare(mains(), { A: "b" })
+    }
+
+    // The window's rect once its user maximizes it: a fill goes back to the
+    // size it had before it filled.
+    function unfill(a) {
+        var c = Backend.client(a)
+        c.normal = rectOf(a)
+        c.maximized = true
+        Backend.maximized(a)
+        Backend.land()
+        return rectOf(a)
+    }
+
+    function test_a_window_picked_twice_keeps_its_size_to_go_back_to() {
+        // Windows reports a window brought back from the taskbar as picked,
+        // and then as restored.
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("m", 400, 100, 700, 500))
+        Backend.picked("m", false)
+        compare(rectOf("m"), fill)
+        var n = Backend.ops.length
+        Backend.picked("m", true)
+        compare(Backend.ops.length, n)
+        compare(mains(), { A: "m" })
+        compare(unfill("m"), { x: 400, y: 100, w: 700, h: 500 })
+    }
+
+    // ── With motion: a window on its way has the size, not the place ──
+    function test_in_flight_a_fill_picked_again_is_not_filled_again() {
+        start([win("b", 500, 200, 800, 600)], "b", { motionMs: 200 })
+        open(win("m", 400, 100, 700, 500))
+        Backend.lag = true
+        Backend.picked("m", false)
+        compare(Backend.client("m").size, [1702, 1022])
+        verify(rectOf("m").x !== fill.x)                 // still on its way
+        var n = Backend.ops.length
+        Backend.picked("m", true)
+        Backend.picked("m", false)
+        compare(Backend.ops.filter(function(o, i) { return i >= n && o.hwnd === "m" }).length, 0)
+        Backend.land()
+        compare(rectOf("m"), fill)
+        compare(mains(), { A: "m" })
+        compare(unfill("m"), { x: 400, y: 100, w: 700, h: 500 })
+    }
+
+    function test_in_flight_a_fill_sent_to_the_stash_keeps_its_size() {
+        start([win("b", 500, 200, 800, 600)], "b", { motionMs: 200 })
+        open(win("m", 400, 100, 700, 500))
+        Backend.lag = true
+        Backend.picked("m", false)
+        svc.command("left", ["m"])
+        verify(stashed("m"))
+        compare(svc.records["m"].pre.maximized, true)
+        compare(svc.records["m"].pre.rect, { x: 400, y: 100, w: 700, h: 500 })
+    }
+
+    function test_in_flight_a_fill_swapped_out_keeps_its_size() {
+        start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "b", { motionMs: 200 })
+        verify(stashed("a"))
+        open(win("m", 400, 100, 700, 500))
+        Backend.lag = true
+        Backend.picked("m", false)
+        svc.command("swap", ["a"])
+        compare(mains(), { A: "a" })
+        verify(stashed("m"))
+        compare(svc.records["m"].pre.maximized, true)
+        compare(svc.records["m"].pre.rect, { x: 400, y: 100, w: 700, h: 500 })
+    }
+
+    function test_in_flight_two_quick_picks_trade_places_cleanly() {
+        start([win("b", 500, 200, 800, 600)], "b", { motionMs: 200 })
+        open(win("m", 400, 100, 700, 500))
+        Backend.lag = true
+        Backend.picked("m", false)                       // m on its way in, b on its way out
+        Backend.picked("b", false)                       // the stash, picked: back it comes
+        compare(mains(), { A: "b" })
+        verify(stashed("m") && !stashed("b"))
+        compare(svc.records["m"].pre.rect, { x: 400, y: 100, w: 700, h: 500 })
+        Backend.land()
+        compare(unfill("b"), { x: 500, y: 200, w: 800, h: 600 })
+    }
+
+    // ── A new window is the open path's alone ─────────────────────
+    function test_a_window_opened_and_picked_at_once_opens_once() {
+        // A program started from its pinned taskbar button.
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("n", 600, 300, 600, 400))
+        var n = Backend.ops.length
+        Backend.windowOpened("n", 960, 500)
+        Backend.picked("n", false)
+        compare(Backend.ops.length, n)                   // the pick did nothing
+        compare(mains(), { A: "b" })
+        wait(250)
+        compare(mains(), { A: "n" })
+        compare(rectOf("n"), fill)
+        verify(stashed("b"))
+        var back = unfill("n")                           // its own size, not the fill's
+        compare([back.w, back.h], [600, 400])
+    }
+
+    function test_a_window_picked_then_opened_opens_once() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("n", 600, 300, 600, 400))
+        Backend.picked("n", false)                       // tuck never saw it before: Hooks sends none,
+        Backend.windowOpened("n", 960, 500)              // but should one come first, the size holds
+        wait(250)
+        compare(mains(), { A: "n" })
+        compare(rectOf("n"), fill)
+        var back = unfill("n")
+        compare([back.w, back.h], [600, 400])
+    }
+
+    function test_a_window_opened_and_picked_goes_to_the_pointers_monitor_only() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })],
+              "a", {}, [mon("A", 0, true), mon("B", 1920)])
+        open(win("n", 600, 300, 600, 400))               // its app put it on A; the pointer is on B
+        Backend.windowOpened("n", 2880, 500)
+        Backend.picked("n", false)
+        wait(250)
+        compare(mains(), { A: "a", B: "n" })
+        verify(!stashed("a") && stashed("c"))
+    }
+
+    function test_with_openOnStage_off_a_window_opened_and_picked_takes_no_stage() {
+        start([win("b", 500, 200, 800, 600)], "b", { openOnStage: false })
+        open(win("n", 600, 300, 600, 400))
+        var n = Backend.ops.length
+        Backend.windowOpened("n", 960, 500)
+        Backend.picked("n", false)
+        wait(250)
+        compare(mains(), { A: "b" })
+        compare(rectOf("n"), { x: 600, y: 300, w: 600, h: 400 })
+        verify(!stashed("b"))
+        compare(Backend.ops.length, n)
+    }
+
+    function test_with_openOnStage_off_a_window_that_opens_maximized_takes_no_stage() {
+        start([win("b", 500, 200, 800, 600)], "b", { openOnStage: false })
+        open(win("n", 0, 0, 1920, 1040, { maximized: true, normal: { x: 600, y: 300, w: 600, h: 400 } }))
+        Backend.active = "n"
+        Backend.windowOpened("n", 960, 500)
+        Backend.maximized("n")
+        wait(250)
+        compare(mains(), { A: "b" })
+        verify(!stashed("b"))
+        verify(!Backend.client("n").maximized)           // it fills, as any maximized window does
+        compare(rectOf("n"), fill)
+    }
+
+    function test_a_window_that_opens_maximized_takes_the_stage_once() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("n", 0, 0, 1920, 1040, { maximized: true, normal: { x: 600, y: 300, w: 600, h: 400 } }))
+        Backend.active = "n"
+        Backend.windowOpened("n", 960, 500)
+        Backend.maximized("n")
+        compare(mains(), { A: "b" })                     // not yet: Opening places it
+        wait(250)
+        compare(mains(), { A: "n" })
+        verify(stashed("b"))
+        compare(rectOf("n"), fill)
+        var back = unfill("n")
+        compare([back.w, back.h], [600, 400])
+    }
+
+    // ── Windows that are not there to take or to tidy ─────────────
+    function test_start_leaves_fullscreen_cloaked_and_parked_windows_alone() {
+        start([win("f", 0, 0, 1920, 1080, { fullscreen: true }), win("k", 400, 150, 800, 600, { cloaked: true }),
+               win("o", -32000, -32000, 800, 600), win("t", 1300, 100, 400, 300, { topmost: true }),
+               win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "f")
+        compare(mains(), { A: "a" })
+        verify(stashed("b"))
+        verify(!stashed("f") && !stashed("k") && !stashed("o") && !stashed("t") && !stashed("a"))
+        compare(rectOf("o"), { x: -32000, y: -32000, w: 800, h: 600 })
+    }
+
+    function test_a_window_always_on_top_takes_no_stage() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        open(win("t", 1300, 100, 400, 300, { topmost: true }))
+        var n = Backend.ops.length
+        Backend.picked("t", false)
+        Backend.windowOpened("t", 960, 500)
+        wait(250)
+        compare(mains(), { A: "b" })
+        verify(!stashed("b") && !stashed("t"))
+        compare(Backend.client("t").size, [400, 300])
+    }
+
+    function test_a_fullscreen_main_window_is_settled_when_it_is_a_window_again() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        Backend.client("b").fullscreen = true
+        open(win("n", 600, 300, 600, 400))
+        Backend.picked("n", false)
+        compare(mains(), { A: "n" })
+        verify(!stashed("b"))                            // can't go anywhere now
+        Backend.active = "n"
+        Backend.client("b").fullscreen = false
+        svc.pressed("")                                  // any event: tuck looks again
+        verify(stashed("b"))
+        compare(mains(), { A: "n" })
+    }
+
+    function test_a_fullscreen_main_window_left_with_the_keyboard_takes_the_stage_back() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        Backend.client("b").fullscreen = true
+        open(win("n", 600, 300, 600, 400))
+        Backend.picked("n", false)
+        Backend.active = "b"
+        Backend.client("b").fullscreen = false
+        svc.pressed("")
+        compare(mains(), { A: "b" })
+        verify(stashed("n") && !stashed("b"))
+    }
+
+    function test_each_virtual_desktop_has_its_own_main_window() {
+        start([win("b", 500, 200, 800, 600)], "b")
+        Backend.client("b").cloaked = true               // to another desktop, where n is
+        open(win("n", 600, 300, 600, 400))
+        Backend.active = "n"
+        svc.pressed("")
+        compare(mains(), { A: "n" })
+        Backend.client("n").cloaked = true               // and back
+        Backend.client("b").cloaked = false
+        Backend.active = "b"
+        svc.pressed("")
+        compare(mains(), { A: "b" })
+        compare(svc.count, 0)
     }
 
     function test_a_restored_window_comes_back_filling_the_stage() {
@@ -348,6 +579,29 @@ TestCase {
         compare(rectOf("n"), fill)
     }
 
+    function test_with_tiling_a_window_that_cant_be_resized_stashes_nothing() {
+        start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "b", { tiling: true })
+        svc.command("unstash", ["a"])                    // two tiles
+        compare(tiles("A").length, 2)
+        compare(svc.count, 0)
+        open(win("n", 600, 300, 400, 300, { resizable: false }))
+        Backend.windowOpened("n", 960, 500)
+        wait(250)
+        compare(tiles("A").length, 2)
+        compare(svc.count, 0)
+        compare(mains(), {})
+        compare(Backend.client("n").size, [400, 300])
+    }
+
+    function test_with_tiling_the_start_spares_a_focused_window_that_cant_be_resized() {
+        start([win("f", 600, 300, 400, 300, { resizable: false }), win("a", 300, 100, 800, 600),
+               win("b", 500, 200, 800, 600)], "f", { tiling: true })
+        verify(!stashed("f"))
+        compare(tiles("A"), ["a"])
+        verify(stashed("b"))
+        compare(rectOf("f"), { x: 600, y: 300, w: 400, h: 300 })
+    }
+
     function test_tiling_off_leaves_one_main_window() {
         start([win("b", 500, 200, 800, 600)], "b", { tiling: true })
         open(win("n", 600, 300, 600, 400))
@@ -374,20 +628,38 @@ TestCase {
         verify(!stashed("b"))
     }
 
-    function test_a_dialog_follows_its_app_to_another_monitor() {
+    function test_a_dialog_is_centred_on_its_own_monitor_or_its_owners() {
         start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })],
               "a", {}, [mon("A", 0, true), mon("B", 1920)])
-        // Owned by a hidden window tuck doesn't know: its app's window says where.
+        // It opened on A; the window that owns it is on B.
         Backend.dialogs = { dd: dialog("c.exe") }
-        Backend.dialogOpened("dd", "hidden", 5, 5)
+        Backend.dialogOpened("dd", "c", 5, 5)
         compare(Backend.moves, [{ hwnd: "dd", x: 2680, y: 420 }])
-        // An app with no other window: the stage under the pointer. Unowned,
-        // so a beat later.
+        // No owner: the monitor it opened on, wherever the pointer is. A
+        // beat later, as any unowned one.
         Backend.dialogs = { ee: dialog("setup.exe") }
         Backend.dialogOpened("ee", "", 2000, 500)
         compare(Backend.moves.length, 1)
         wait(250)
-        compare(Backend.moves[1], { hwnd: "ee", x: 2680, y: 420 })
+        compare(Backend.moves[1], { hwnd: "ee", x: 760, y: 420 })
+    }
+
+    function test_a_dialog_on_a_monitor_tuck_is_off_on_is_left_alone() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })],
+              "a", { disabledMonitors: ["kB"] }, [mon("A", 0, true), mon("B", 1920)])
+        compare(mains(), { A: "a" })
+        // On B, of a window on B; on B, of a window on A; on B, with no owner.
+        Backend.dialogs = { d1: dialog("c.exe", { monitor: "B", x: 2000 }), d2: dialog("a.exe", { monitor: "B", x: 2000 }),
+                            d3: dialog("setup.exe", { monitor: "B", x: 2000 }) }
+        Backend.dialogOpened("d1", "c", 2100, 100)
+        Backend.dialogOpened("d2", "a", 2100, 100)
+        Backend.dialogOpened("d3", "", 960, 500)
+        wait(250)
+        compare(Backend.moves, [])
+        // On A, of a window on B, which has no stage: A's.
+        Backend.dialogs = { d4: dialog("c.exe") }
+        Backend.dialogOpened("d4", "c", 5, 5)
+        compare(Backend.moves, [{ hwnd: "d4", x: 760, y: 420 }])
     }
 
     function test_an_unowned_settings_window_is_centred_and_owns_nothing() {

@@ -26,6 +26,11 @@ QtObject {
     // hwnd -> what dialogInfo answers.
     property var dialogs: ({})
     property var tracking: ({})
+    // As Motion moves a window: with `lag` an animated op gives it its new
+    // size at once, around its centre, and only land() takes it to its
+    // place. Without, animate lands at once.
+    property bool lag: false
+    property var flying: []
 
     signal pointer(var h, var where)
     signal pressed(var h)
@@ -54,6 +59,7 @@ QtObject {
     function reset() {
         clients = []; monitors = []; active = ""; files = ({})
         ops = []; moves = []; focuses = []; dialogs = ({}); tracking = ({})
+        lag = false; flying = []
     }
     function client(h) {
         for (var i = 0; i < clients.length; i++) if (clients[i].addr === h) return clients[i]
@@ -65,6 +71,15 @@ QtObject {
         if (!c) return
         clients = [c].concat(clients.filter(function(o) { return o !== c }))
         if (key) active = h
+    }
+
+    // The monitor a window moved by tuck is on now: the one its middle is on.
+    function settle(c) {
+        var x = c.at[0] + c.size[0] / 2, y = c.at[1] + c.size[1] / 2
+        for (var i = 0; i < monitors.length; i++) {
+            var m = monitors[i]
+            if (x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h) { c.monitor = m.id; return }
+        }
     }
 
     // ── What StashService calls ───────────────────────────────────
@@ -83,12 +98,37 @@ QtObject {
             if (op.show && !op.keep) { c.minimized = false; c.maximized = false }
             if (op.x !== undefined) {
                 c.normal = { x: op.x, y: op.y, w: op.w, h: op.h }
-                if (!c.minimized && !c.maximized) { c.at = [op.x, op.y]; c.size = [op.w, op.h] }
+                if (!c.minimized && !c.maximized) { c.at = [op.x, op.y]; c.size = [op.w, op.h]; settle(c) }
             }
             if (op.maximize) c.maximized = true
         }
     }
-    function animate(list, ms) { apply(list) }
+    function animate(list, ms) {
+        if (!lag) { apply(list); return }
+        for (var i = 0; i < list.length; i++) {
+            var op = list[i], c = client(op.hwnd)
+            ops.push(op)
+            if (!c) continue
+            if (op.show && !op.keep) { c.minimized = false; c.maximized = false }
+            if (op.x === undefined) continue
+            if (c.minimized || c.maximized) { c.normal = { x: op.x, y: op.y, w: op.w, h: op.h }; continue }
+            c.at = [Math.round(c.at[0] + (c.size[0] - op.w) / 2), Math.round(c.at[1] + (c.size[1] - op.h) / 2)]
+            c.size = [op.w, op.h]
+            c.normal = { x: c.at[0], y: c.at[1], w: op.w, h: op.h }
+            flying.push(op)
+        }
+    }
+    // Every window in flight arrives.
+    function land() {
+        var list = flying
+        flying = []
+        for (var i = 0; i < list.length; i++) {
+            var op = list[i], c = client(op.hwnd)
+            if (!c) continue
+            c.normal = { x: op.x, y: op.y, w: op.w, h: op.h }
+            if (!c.minimized && !c.maximized) { c.at = [op.x, op.y]; c.size = [op.w, op.h]; settle(c) }
+        }
+    }
     function moveWindow(h, x, y) {
         moves.push({ hwnd: h, x: x, y: y })
         if (dialogs[h]) { dialogs[h].x = x; dialogs[h].y = y }
