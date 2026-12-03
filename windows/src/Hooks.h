@@ -201,7 +201,8 @@ private:
     // wasn't. m_before: the one that had the keyboard when the switcher took
     // it, which a switcher closed without a choice hands it back to.
     // m_trailing: the switcher has the keyboard again straight after a
-    // pick, on its way out. m_pick, m_restore: the last pick and the last window that
+    // pick, on its way out (until TRAIL_MS after the pick: a switcher seen
+    // later is a new one). m_pick, m_restore: the last pick and the last window that
     // came back from minimized, and when, whichever of the two Windows
     // reports first.
     void onForeground(HWND h);

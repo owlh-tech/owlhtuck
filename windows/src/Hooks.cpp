@@ -729,6 +729,15 @@ void Hooks::onForeground(HWND h)
         if (!was) {
             m_trailing = m_pick.h && now - m_pick.at < TRAIL_MS;
             if (!m_trailing) { m_before = m_fgApp; m_went = nullptr; }
+        } else if (m_trailing && now - m_pick.at >= TRAIL_MS) {
+            // The switcher on its way out is often the last foreground
+            // change there is: the window picked keeps the keyboard and
+            // nothing says so. A switcher seen later than that is a new
+            // one, opened over the window picked, though none other was
+            // seen in between.
+            m_trailing = false;
+            m_before = m_fgApp;
+            m_went = nullptr;
         }
         return;
     }
