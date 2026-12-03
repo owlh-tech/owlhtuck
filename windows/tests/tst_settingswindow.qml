@@ -69,11 +69,12 @@ TestCase {
     }
 
     // The gap shows only with tiling on, and both are drafts until Apply.
-    function test_tiling_shows_its_gap() {
+    function test_gap_shows_with_tiling() {
         var titles = function() { return _cards().map(function(c) { return c.title }) }
         verify(titles().indexOf("Gap between tiles") < 0)
-        mouseClick(findChild(page, "tilingToggle"))
-        compare(page.val("tiling"), true)
+        verify(!findChild(page, "tilingToggle").checked)
+        page.put("tiling", true)
+        verify(findChild(page, "tilingToggle").checked)
         compare(svc.tiling, false)
         compare(titles().indexOf("Gap between tiles"), titles().indexOf("Tiling") + 1)
         page.discard()

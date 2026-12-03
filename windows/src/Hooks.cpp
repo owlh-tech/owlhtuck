@@ -632,7 +632,8 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_SYSTEM_MOVESIZESTART: dragBegin(h); break;
     case EVENT_SYSTEM_MOVESIZEEND: dragEnd(h); break;
     case EVENT_SYSTEM_MINIMIZESTART:
-        if (isStash(h) && m_ev.minimized) m_ev.minimized(h);
+        // A tile too: it gives its tile back.
+        if ((isStash(h) || isTile(h)) && m_ev.minimized) m_ev.minimized(h);
         break;
     case EVENT_SYSTEM_MINIMIZEEND: onRestored(h); break;
     case EVENT_OBJECT_UNCLOAKED:
@@ -648,7 +649,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
         if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); }
-        if (isStash(h)) {
+        if (isStash(h) || isTile(h)) {
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
         }
         break;

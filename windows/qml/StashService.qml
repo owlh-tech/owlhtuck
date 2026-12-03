@@ -487,8 +487,7 @@ QtObject {
                 return
             }
             if (_tilingOn() && z && c.resizable && _eligible(c)) {
-                c.minimized = false          // the layout's op shows it
-                _tileWindow(st, c, z)
+                _tileWindow(st, c, z)        // shown from minimized too
                 Backend.focus(hwnd)
                 return
             }
@@ -1005,7 +1004,7 @@ QtObject {
         // joined (where it goes if it comes back with tiling off).
         var tile = !prev ? _tileEntry(a) : null
         if (tile) {
-            if (!pre) pre = { maximized: false, rect: tile.pre || _rectOf(c) }
+            pre = { maximized: false, rect: tile.pre || (pre ? pre.rect : _rectOf(c)) }
             _removeTile(a)
         }
         // A window that filled the stage comes back filling it.
@@ -1281,8 +1280,10 @@ QtObject {
             // With tiling it is left alone on the stage, as on the Mac: the
             // others on it go to the stash, and it takes the whole tiling
             // (back to normal, so its corners stay round).
+            // Only one the user maximized: in front, and not one just opened
+            // (an app maximizing itself late) which only takes its tile.
             if (_tilingOn()) {
-                _stashOthers(st, h)
+                if (st.active === h && !_placed[h]) _stashOthers(st, h)
                 _tileWindow(st, c, z)
                 return
             }
@@ -1583,12 +1584,18 @@ QtObject {
         return out
     }
     function _tileGapPx(z) { return zonePx(z, tileGap) }
+    // Tiles are compared exactly (a pixel for rounding): a gap a few px
+    // wider, or a slot a live resize left a step short, still moves.
+    function _same(p, q) {
+        return !!p && !!q && Math.abs(p.x - q.x) <= 1 && Math.abs(p.y - q.y) <= 1
+            && Math.abs(p.w - q.w) <= 1 && Math.abs(p.h - q.h) <= 1
+    }
     // A window that can be a tile on zone z: on its stage, resizable, not
     // stashed and not excluded. Maximized counts (it is put back to normal
     // in its tile); minimized and cloaked don't.
     function _tileable(c, z) {
         return !!c && !!z && !records[c.addr] && _eligible(c) && c.resizable && !c.minimized && !c.cloaked
-            && (c.maximized ? z.id === c.monitor : _onStage(c, z))
+            && z.id === c.monitor && (c.maximized || _onStage(c, z))
     }
     // A tile's slot as last laid out, or null.
     function _tileFrame(a) {
@@ -1607,7 +1614,13 @@ QtObject {
     // already (then it keeps its place). It leaves any other stage's tiling
     // and stops being a fill. `pre`: where it was before.
     function _addTile(a, mon, pre) {
-        for (var m in _tiles) if (m !== mon) _setTiles(m, Geo.tileRemove(_tiles[m], a))
+        for (var m in _tiles) if (m !== mon && _tiles[m].list.some(function(t) { return t.addr === a })) {
+            _setTiles(m, Geo.tileRemove(_tiles[m], a))
+            if (_tileFocus[m] === a) {
+                if (_tiles[m]) _tileFocus[m] = _tiles[m].list[_tiles[m].list.length - 1].addr
+                else delete _tileFocus[m]
+            }
+        }
         delete _fills[a]
         _setTiles(mon, Geo.tileAdd(_tiles[mon], a, pre))
         _tileFocus[mon] = a
@@ -1637,6 +1650,7 @@ QtObject {
         if (!_tilingOn() || !c || !z || records[c.addr] || !_eligible(c) || !c.resizable) return false
         var e = _tileEntry(c.addr)
         _addTile(c.addr, z.id, e ? e.pre : c.maximized || c.minimized ? c.normal : _rectOf(c))
+        c.minimized = false             // the layout's op shows it
         _tilesChanged(st, c.addr)
         return true
     }
@@ -1665,14 +1679,18 @@ QtObject {
                 return !!c && !c.minimized && !c.cloaked && !records[t.addr]
             }).map(function(t) { return t.addr })
             var area = _fillRect(z), gap = _tileGapPx(z)
-            var rects = Geo.dwindle(area, shown.length, gap, _tiles[m].splits)
-            _laid[m] = { addrs: shown, rects: rects, area: area, gap: gap }
+            // The splits belong to the whole order: while some of it is away
+            // (on another virtual desktop) the rest share the stage evenly,
+            // and their edges can't be dragged (`whole`).
+            var whole = shown.length === _tiles[m].list.length
+            var rects = Geo.dwindle(area, shown.length, gap, whole ? _tiles[m].splits : [])
+            _laid[m] = { addrs: shown, rects: rects, area: area, gap: gap, whole: whole }
             for (var i = 0; i < shown.length; i++) {
                 var a = shown[i], c = st.byAddr[a], r = rects[i]
                 if ((dragging && a === dragAddr) || a === _resizing || c.fullscreen) continue
                 var must = force === true || force === a
-                var off = c.maximized || !_near(_rectOf(c), r)
-                var skip = must ? !off : (_near(_tileAt[a], r) || !off)
+                var off = c.maximized || !_same(_rectOf(c), r)
+                var skip = must ? !off : (_same(_tileAt[a], r) || !off)
                 _tileAt[a] = r
                 if (!skip) ops.push({ hwnd: a, show: true, x: r.x, y: r.y, w: r.w, h: r.h })
             }
@@ -1732,7 +1750,8 @@ QtObject {
             var t = _tiles[m]
             if (t.list.length !== 1) continue
             var a = t.list[0].addr, c = st.byAddr[a], pre = t.list[0].pre
-            if (c && !c.minimized && pre) ops.push({ hwnd: a, x: pre.x, y: pre.y, w: pre.w, h: pre.h, maximize: true })
+            // Only one still in its tile (not moved, minimized or away).
+            if (c && !c.minimized && !c.cloaked && !c.maximized && pre && _same(_rectOf(c), _tileAt[a])) ops.push({ hwnd: a, x: pre.x, y: pre.y, w: pre.w, h: pre.h, maximize: true })
         }
         _tiles = ({}); _tileAt = ({}); _laid = ({}); _tileFocus = ({}); _resizing = ""
         return ops
@@ -1767,9 +1786,12 @@ QtObject {
     function _tileFocused(st) {
         var c = st.byAddr[st.active]
         if (!c || records[c.addr] || _opening[c.addr]) return      // just opened: Opening places it
-        var m = _tileMon(c.addr)
-        if (m) { _tileFocus[m] = c.addr; _layoutTiles(st); return }   // back from another desktop: its slot again
-        var z = zones[c.monitor]
+        var m = _tileMon(c.addr), z = zones[c.monitor]
+        // Moved to another monitor by the keyboard (Win+Shift+Arrow): it
+        // joins the tiling there. Otherwise, back from another desktop
+        // perhaps: its slot again.
+        if (m && m !== c.monitor && _tileable(c, z)) { _tileWindow(st, c, z); return }
+        if (m) { _tileFocus[m] = c.addr; _layoutTiles(st); return }
         if (_tileable(c, z)) _tileWindow(st, c, z)
     }
 
@@ -1804,8 +1826,9 @@ QtObject {
         if (!_tilingOn()) return
         var m = _tileMon(h), L = _laid[m], t = _tiles[m]
         var i = L ? L.addrs.indexOf(h) : -1
-        if (i < 0 || L.addrs.length < 2) return
-        _resizing = h
+        if (i < 0) return
+        _resizing = h                   // even if nothing follows: the release puts it back
+        if (L.addrs.length < 2 || !L.whole) return
         var splits = Geo.resizedTileRatios(L.area, L.addrs.length, L.gap, t.splits, i, { x: x, y: y, w: w, h: ht })
         var was = []
         for (var k = 0; k < splits.length; k++) was.push(k < t.splits.length ? t.splits[k] : 0.5)
@@ -1815,7 +1838,7 @@ QtObject {
         var ops = []
         for (var j = 0; j < L.addrs.length; j++) {
             var a = L.addrs[j], r = L.rects[j]
-            if (a === h || _near(_tileAt[a], r)) continue
+            if (a === h || _same(_tileAt[a], r)) continue
             _tileAt[a] = r
             ops.push({ hwnd: a, x: r.x, y: r.y, w: r.w, h: r.h })
         }
@@ -1827,7 +1850,7 @@ QtObject {
     function _tileResized(st, a) {
         var m = _tileMon(a), L = _laid[m], c = st.byAddr[a]
         var i = L ? L.addrs.indexOf(a) : -1
-        if (i >= 0 && c && L.addrs.length > 1)
+        if (i >= 0 && c && L.addrs.length > 1 && L.whole)
             _tiles[m].splits = Geo.resizedTileRatios(L.area, L.addrs.length, L.gap, _tiles[m].splits, i, _rectOf(c))
         _resizing = ""
         delete _tileAt[a]
@@ -1868,7 +1891,7 @@ QtObject {
             r = _tileFrame(over || a)
         } else {
             var L = _laid[z.id], n = L ? L.addrs.length : 0
-            r = Geo.dwindle(_fillRect(z), n + 1, _tileGapPx(z), _tiles[z.id] ? _tiles[z.id].splits : [])[n]
+            r = Geo.dwindle(_fillRect(z), n + 1, _tileGapPx(z), _tiles[z.id] && (!L || L.whole) ? _tiles[z.id].splits : [])[n]
         }
         return r ? { x: r.x, y: r.y, w: r.w, h: r.h, scale: z.scale } : null
     }
@@ -1910,6 +1933,7 @@ QtObject {
             var list = s.list.filter(function(t) {
                 var c = t && st.byAddr[t.addr]
                 return !!c && c.exe === t.exe && !records[t.addr] && !_isTile(t.addr)
+                    && c.resizable && !c.minimized && c.monitor === m
             }).map(function(t) { return { addr: t.addr, pre: t.pre || null, exe: t.exe } })
             if (!list.length) continue
             var splits = list.length === s.list.length && Array.isArray(s.splits) ? s.splits.slice(0, list.length - 1) : []
@@ -2030,6 +2054,13 @@ QtObject {
     function _outGhost(rec, x, y) {
         var w = _wayBack(rec, _ghostClient, { x: x, y: y }, true)
         if (!w.z) return null
+        // With tiling it joins the tiling there, last (_unstash).
+        if (_tilingOn() && _ghostClient && _ghostClient.resizable && !excluded(_ghostClient.exe || "")) {
+            var L = _laid[w.z.id], n = L ? L.addrs.length : 0
+            var whole = !L || L.whole
+            var t = Geo.dwindle(_fillRect(w.z), n + 1, _tileGapPx(w.z), _tiles[w.z.id] && whole ? _tiles[w.z.id].splits : [])[n]
+            return { x: t.x, y: t.y, w: t.w, h: t.h, scale: w.z.scale }
+        }
         var r = w.fill ? _fillRect(w.z) : w.max ? _stage(w.z) : w.r
         return r ? { x: r.x, y: r.y, w: r.w, h: r.h, scale: w.z.scale } : null
     }
