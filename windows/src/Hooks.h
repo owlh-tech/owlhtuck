@@ -72,6 +72,10 @@ public:
         // A top-level app window shown for the first time (not a dialog, a
         // popup or a tool window), and where the pointer was then.
         std::function<void(HWND, int, int)> opened;
+        // A dialog or settings-style window (Windows::dialogLike) shown for
+        // the first time: the window that owns it at the root (or null), and
+        // where the pointer was then.
+        std::function<void(HWND, HWND, int, int)> dialog;
         std::function<void()> windows;                            // a top-level window came, went or changed state
         std::function<void(const QString &)> fullscreen;          // monitors showing a fullscreen window, joined by '|', or ""
         std::function<void()> taskbarShown;                       // Explorer showed a taskbar

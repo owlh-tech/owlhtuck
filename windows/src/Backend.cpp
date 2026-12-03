@@ -151,6 +151,9 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.picked = [=](HWND h, bool restored) { post([=] { emit picked(H(h), restored); }); };
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
     ev.opened = [=](HWND h, int x, int y) { post([=] { emit windowOpened(H(h), x, y); }); };
+    ev.dialog = [=](HWND h, HWND owner, int x, int y) {
+        post([=] { emit dialogOpened(H(h), owner ? H(owner) : QString(), x, y); });
+    };
     ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };
     // At most one windowsChanged per beat, however busy the event stream;
     // the flag keeps the hook thread from posting once per event meanwhile.
@@ -314,6 +317,10 @@ void Backend::refreshTouchpad()
 }
 
 bool Backend::focus(const QString &hwnd) { return m_win.focus(Windows::fromHex(hwnd)); }
+
+QVariantMap Backend::dialogInfo(const QString &hwnd) { return m_win.dialog(Windows::fromHex(hwnd)); }
+
+void Backend::moveWindow(const QString &hwnd, int x, int y) { Windows::moveOnly(Windows::fromHex(hwnd), x, y); }
 
 bool Backend::hasJson(const QString &name) const { return QFileInfo::exists(m_store.path(name)); }
 

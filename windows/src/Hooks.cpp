@@ -737,9 +737,16 @@ void Hooks::onShown(HWND h)
     DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
     if (cloaked) return;
     m_known.insert(h);
-    if (!m_enabled || !m_ev.opened || !isAppWindow(h)) return;
+    if (!m_enabled) return;
     POINT p{};
     GetCursorPos(&p);
+    // A dialog is no new app window: it is only centred on its stage.
+    if (Windows::dialogLike(h)) {
+        const HWND owner = GetAncestor(h, GA_ROOTOWNER);
+        if (m_ev.dialog) m_ev.dialog(h, owner != h ? owner : nullptr, p.x, p.y);
+        return;
+    }
+    if (!m_ev.opened || !isAppWindow(h)) return;
     m_ev.opened(h, p.x, p.y);
 }
 

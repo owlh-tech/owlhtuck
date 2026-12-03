@@ -87,6 +87,11 @@ public:
     // its place in the gutter. A pointer anywhere else is left alone.
     Q_INVOKABLE void carryPointer(const QString &hwnd, int x, int y);
     Q_INVOKABLE bool focus(const QString &hwnd);
+    // A dialog's place, program and monitor (Windows::dialog), and a move
+    // that leaves its size alone (Windows::moveOnly): how dialogs are
+    // centred on their stage.
+    Q_INVOKABLE QVariantMap dialogInfo(const QString &hwnd);
+    Q_INVOKABLE void moveWindow(const QString &hwnd, int x, int y);
     // A window's title as it is now: the rail's window list keeps up with
     // tabs and folders while it is open.
     Q_INVOKABLE QString titleOf(const QString &hwnd) const;
@@ -182,6 +187,10 @@ signals:
     void picked(const QString &hwnd, bool restored);
     // A new app window shown (Hooks::onShown), and where the pointer was.
     void windowOpened(const QString &hwnd, int x, int y);
+    // A dialog or settings-style window shown for the first time
+    // (Hooks::onShown): the window that owns it ("" for none), and where the
+    // pointer was.
+    void dialogOpened(const QString &hwnd, const QString &owner, int x, int y);
     void titleChanged(const QString &hwnd, const QString &title);
     void fullscreen(const QString &monitor);
     // Windows opened, closed, minimized, restored or focused (throttled).

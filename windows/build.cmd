@@ -27,6 +27,11 @@ if exist "%IMPORTS%" rmdir /s /q "%IMPORTS%"
 mkdir "%IMPORTS%\TuckWin"
 copy /y "%~dp0qml\*" "%IMPORTS%\TuckWin\" >nul
 powershell -NoProfile -Command "(Get-Content -LiteralPath '%~dp0build\TuckWin\qmldir') -notmatch '^(prefer|typeinfo) ' -replace ' qml/', ' ' | Set-Content -LiteralPath '%IMPORTS%\TuckWin\qmldir'" || exit /b 1
+rem And a stand-in for the C++ side under the name StashService knows it by
+rem (`Backend`, a context property in the app), so tst_service.qml can run the
+rem real service over a made-up desktop.
+copy /y "%~dp0tests\FakeBackend.qml" "%IMPORTS%\TuckWin\" >nul
+echo singleton Backend 1.0 FakeBackend.qml>> "%IMPORTS%\TuckWin\qmldir"
 rem Offscreen: the tests never open a window on the desktop. Offscreen Qt
 rem looks for fonts in its own folder; Windows' are the ones the page uses.
 set QT_QPA_PLATFORM=offscreen

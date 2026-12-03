@@ -1,0 +1,116 @@
+pragma Singleton
+import QtQml
+
+// A stand-in for Backend (the C++ side) for the tests that run the real
+// StashService (tst_service.qml): a made-up desktop of windows and monitors
+// that it reads through snapshot() and changes through apply(), state files
+// kept in memory, and Backend's signals to send by hand. `build.cmd test`
+// lists it in the test copy of the TuckWin module as the singleton
+// `Backend`, the name StashService knows the real one by.
+QtObject {
+    id: fake
+
+    property bool debug: false
+    // The desktop: clients as Windows::snapshot lists them (without
+    // `order`: the list is front first), and the monitors.
+    property var clients: []
+    property var monitors: []
+    property string active: ""
+    // name -> what the state file holds.
+    property var files: ({})
+    // What was asked: every op of apply and animate, every moveWindow
+    // ({ hwnd, x, y }) and every focus.
+    property var ops: []
+    property var moves: []
+    property var focuses: []
+    // hwnd -> what dialogInfo answers.
+    property var dialogs: ({})
+    property var tracking: ({})
+
+    signal pointer(var h, var where)
+    signal pressed(var h)
+    signal released()
+    signal dragHover(var zone, var x, var y, var h, var cx, var cy, var armed)
+    signal dragIdle()
+    signal dropped(var d)
+    signal shaken(var h)
+    signal hotkey(var n)
+    signal command(var n, var args)
+    signal stageWindow(var h)
+    signal touchSwipe(var dir, var dx, var dy)
+    signal swap(var h)
+    signal foreground(var h)
+    signal minimized(var h)
+    signal tileResizing(var h, var x, var y, var w, var ht)
+    signal maximized(var h)
+    signal picked(var h, var restored)
+    signal windowOpened(var h, var x, var y)
+    signal dialogOpened(var h, var owner, var x, var y)
+    signal windowGone(var h, var destroyed)
+    signal fullscreen(var m)
+    signal displaysChanged()
+    signal fileChanged(var n)
+
+    function reset() {
+        clients = []; monitors = []; active = ""; files = ({})
+        ops = []; moves = []; focuses = []; dialogs = ({}); tracking = ({})
+    }
+    function client(h) {
+        for (var i = 0; i < clients.length; i++) if (clients[i].addr === h) return clients[i]
+        return null
+    }
+    // A window comes to the front (and, with `key`, gets the keyboard).
+    function raise(h, key) {
+        var c = client(h)
+        if (!c) return
+        clients = [c].concat(clients.filter(function(o) { return o !== c }))
+        if (key) active = h
+    }
+
+    // ── What StashService calls ───────────────────────────────────
+    function snapshot() {
+        var out = JSON.parse(JSON.stringify({ clients: clients, monitors: monitors, active: active }))
+        for (var i = 0; i < out.clients.length; i++) out.clients[i].order = i
+        return out
+    }
+    // As Windows::apply: a move of a minimized or maximized window is its
+    // restored rect; `show` brings it back to normal first.
+    function apply(list) {
+        for (var i = 0; i < list.length; i++) {
+            var op = list[i], c = client(op.hwnd)
+            ops.push(op)
+            if (!c) continue
+            if (op.show && !op.keep) { c.minimized = false; c.maximized = false }
+            if (op.x !== undefined) {
+                c.normal = { x: op.x, y: op.y, w: op.w, h: op.h }
+                if (!c.minimized && !c.maximized) { c.at = [op.x, op.y]; c.size = [op.w, op.h] }
+            }
+            if (op.maximize) c.maximized = true
+        }
+    }
+    function animate(list, ms) { apply(list) }
+    function moveWindow(h, x, y) {
+        moves.push({ hwnd: h, x: x, y: y })
+        if (dialogs[h]) { dialogs[h].x = x; dialogs[h].y = y }
+    }
+    function dialogInfo(h) { return dialogs[h] || ({}) }
+    function focus(h) { focuses.push(h); raise(h, true); return true }
+    function setTracking(t) { tracking = t }
+    function setGutters(list) {}
+    function setTopBars(list, bottom) {}
+    function topBar(id) { return { x: 0, y: 0, w: 0, h: 0 } }
+    function resetPointer() {}
+    function carryPointer(h, x, y) {}
+    function stashColor(h) { return "#808080" }
+    function setTrayState(enabled, count) {}
+    function suppressSnap(on) {}
+    function suppressTaskbar(on) {}
+    function setPocketScreen(s) {}
+    function hostPocket(on, motion, enabled) {}
+    function showSettings() {}
+    function quit() {}
+    function readJson(name) { return files[name] === undefined ? null : JSON.parse(JSON.stringify(files[name])) }
+    function hasJson(name) { return files[name] !== undefined }
+    function writeJson(name, v) { files[name] = JSON.parse(JSON.stringify(v)); return true }
+    function watchJson(name) {}
+}

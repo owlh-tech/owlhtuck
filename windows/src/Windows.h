@@ -23,7 +23,9 @@ public:
     // { clients: [...], monitors: [...], active: hwnd | "" }. A client:
     //   { addr, cls, exe, app, appId, title, at: [x, y], size: [w, h],
     //     normal: { x, y, w, h }, maximized, minimized, fullscreen,
-    //     monitor, cloaked, eligible, resizable, stashed, order }
+    //     monitor, cloaked, eligible, resizable, dialog, stashed, order }
+    // `dialog`: a dialog or settings-style window (dialogLike), which the
+    // service never stashes on its own and never gives a stage.
     // `appId` is the AppUserModelID the window names, if any (a packaged
     // app's frame, an installed web app). `order` is the z-order, 0 on top. `normal` is the restored rect (the
     // one a maximized or minimized window comes back to).
@@ -61,6 +63,22 @@ public:
     void apply(const QVariantList &ops);
 
     bool focus(HWND h);
+
+    // A dialog or a settings-style window, as far as its styles tell: it has
+    // a title bar, is no tool window, and is either owned by another window
+    // (a dialog of its app), or has no maximize button and is of the dialog
+    // class (#32770) or can't be resized. Menus, tooltips and popups have no
+    // title bar; a dialog-based app's main window has a maximize button.
+    static bool dialogLike(HWND h);
+    // What the service needs to centre a dialog (StashService's Dialogs):
+    // { exe, x, y, w, h (visible bounds), monitor, movable }, or empty when
+    // the window is gone, hidden, minimized or maximized. `movable`: not
+    // hung, and not elevated above us (Windows refuses those moves).
+    QVariantMap dialog(HWND h);
+    // Move only: the window's visible bounds get their top left corner at
+    // (x, y), its size is not touched and nothing is activated or restacked.
+    // Posted, so a busy app can't hold us up.
+    static void moveOnly(HWND h, int x, int y);
 
     // Our gutters' AppBars, by monitor id: (left, right). So each monitor's
     // `base` can add its own back.

@@ -17,6 +17,9 @@ import "Settings.js" as Settings
 // gutter and keep a record of, and unstashing puts it back where it was
 // before (`pre`), or fills the stage with it if it was maximized. Filling
 // is not maximizing (see Fill): Windows 11 squares a maximized window.
+// One normal window owns each stage, its main window: when another takes
+// the stage, what lay there goes to the stash (see The main window). With
+// `tiling` the tiles together are the stage instead.
 //
 // THREE PARTS, as in tuck.
 //   StashGeometry.js  pure numbers: zones, sizes, and `place`
@@ -191,6 +194,9 @@ QtObject {
     // fill it was given, mon: the zone it fills }. Saved (_saveFills), so a
     // restart doesn't lose the size a fill goes back to.
     property var _fills: ({})
+    // Monitor id -> the window that owns its stage (The main window). Not
+    // saved: at start the window in focus gets the stage (_takeOver).
+    property var _mains: ({})
     // The monitor showing a fullscreen foreground window, or "".
     // The monitors showing a fullscreen window (Hooks: focused or not).
     property var _fsMons: []
@@ -331,6 +337,11 @@ QtObject {
             // ... and its tiles leave the tiling, staying where they are.
             var loose = _tileAddrs().filter(function(a) { return st.byAddr[a] && root.excluded(st.byAddr[a].exe || "") })
             if (loose.length) { loose.forEach(_removeTile); _afterTiles(st) }
+            // ... and it owns no stage any more.
+            for (var m in _mains) {
+                var mc = st.byAddr[_mains[m]]
+                if (mc && root.excluded(mc.exe || "")) delete _mains[m]
+            }
         })
         return true
     }
@@ -415,7 +426,7 @@ QtObject {
         if (hwnd || !stashAppWindows || !records[a] || records[a].side !== side) return
         var along = Geo.appWindows(st.clients, a, function(o) {
             return o.monitor === mon && !o.minimized && !o.cloaked && !records[o.addr]
-                && _eligible(o) && _onStage(o, z)
+                && _canMain(o) && _onStage(o, z)
         })
         for (var i = 0; i < along.length; i++) {
             var o = st.byAddr[along[i]]
@@ -439,8 +450,14 @@ QtObject {
             _stashFocused(st, a, c, rec, dir, "", cy)
         })
     }
+    // Win+Alt+Return: a stash comes out and takes the stage; a normal
+    // window takes the stage it is on, and every other window there goes to
+    // the stash (as on the Mac).
     function unstashActive(hwnd) {
-        return _onActive(function(st, a, c, rec) { if (rec) _unstash(st, [a], null, true) }, hwnd)
+        return _onActive(function(st, a, c, rec) {
+            if (rec) _unstash(st, [a], null, true)
+            else _alone(st, c)
+        }, hwnd)
     }
     function stashOthersOfActive(hwnd) {
         return _onActive(function(st, a) { _stashOthers(st, a) }, hwnd)
@@ -467,9 +484,11 @@ QtObject {
     // it, and focused, whatever it was doing. Which stage: `monitorId`'s
     // (the rail that was clicked) if tuck runs there; else the window's own
     // monitor's, else the main zone's. A stash on that monitor trades places
-    // with the window in front (a swap); one from another monitor comes out
+    // with the main window (a swap); one from another monitor comes out
     // onto this stage. Anything else (minimized, behind, on another monitor)
-    // is restored there.
+    // is restored there. Either way it takes the stage: what lay there goes
+    // to the stash (_takeStage). A dialog, or a window of an app that is
+    // never stashed, is only shown and focused.
     function present(hwnd, monitorId) {
         if (!enabled) return "off"
         _query(function(st) {
@@ -486,8 +505,13 @@ QtObject {
                 Backend.focus(hwnd)
                 return
             }
-            if (_tilingOn() && z && c.resizable && _eligible(c)) {
+            if (_tilingOn() && z && c.resizable && _canMain(c)) {
                 _tileWindow(st, c, z)        // shown from minimized too
+                Backend.focus(hwnd)
+                return
+            }
+            if (!_tilingOn() && z && _canMain(c)) {
+                _takeStage(st, c, z, true)
                 Backend.focus(hwnd)
                 return
             }
@@ -505,12 +529,16 @@ QtObject {
         return "ok"
     }
     // Pocket's "Switch to" on a window: a stash comes out as a click on it in
-    // the rail brings it (present); any other window is only focused, as
-    // Pocket would do on its own, so switching never moves or resizes it.
+    // the rail brings it (present); any other window is focused and treated
+    // as one picked on the taskbar (_picked): it takes its stage.
     function stage(hwnd) {
         var a = _hwndArg(hwnd)
         if (enabled && records[a]) return present(a)
         Backend.focus(a)
+        if (enabled) _query(function(st) {
+            var c = st.byAddr[a]
+            if (c && !root._tilingOn()) root._picked(st, a, !!c.minimized)
+        })
         return "ok"
     }
     function restoreAll() {
@@ -601,7 +629,7 @@ QtObject {
             enabled: enabled, count: count, sides: sides, leftOn: leftOn, rightOn: rightOn,
             narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
             compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMons,
-            disabledMonitors: disabledMonitors, tiling: tiling, tiles: _tiles,
+            disabledMonitors: disabledMonitors, tiling: tiling, tiles: _tiles, mains: _mains,
             zones: zones, spines: spines, records: records
         }
     }
@@ -708,6 +736,7 @@ QtObject {
     // DPI change or an app resizing itself overwrote the size you gave.
     function _sync(st) {
         for (var f in _fills) if (!st.byAddr[f]) delete _fills[f]
+        _syncMains(st)
         // A tile whose window is gone gives its tile back.
         var lost = _tileAddrs().filter(function(t) { return !st.byAddr[t] })
         if (lost.length) {
@@ -756,6 +785,7 @@ QtObject {
             if (c && _filled(c)) ops.push({ hwnd: a, x: f.rect.x, y: f.rect.y, w: f.rect.w, h: f.rect.h, maximize: true })
         }
         _fills = ({})
+        _mains = ({})
         _model.replace({})
         _send(ops)
         hairLeft = 0; hairRight = 0
@@ -912,8 +942,9 @@ QtObject {
     // monitor its window is on if tuck runs there, else the main zone. One
     // whose monitor was switched off, or whose zone stashes nothing any
     // more, is put back where it is. A monitor tuck now runs on that it
-    // didn't (switched on, plugged in) is taken over as at start: what is
-    // maximized there fills its stage.
+    // didn't (switched on, plugged in) is taken over as at start
+    // (_takeOver): the window in focus keeps its stage and the rest go to
+    // the stash.
     function _relayout(st) {
         var back = []
         for (var a in records) {
@@ -959,13 +990,20 @@ QtObject {
         }
         var fresh = Object.keys(zones).filter(function(id) { return _zoneIds.indexOf(id) < 0 })
         _zoneIds = Object.keys(zones)
+        // A main window whose monitor tuck no longer runs on (switched off,
+        // unplugged, or named anew by Windows) owns the stage of the monitor
+        // it is on now, if tuck runs there and that stage is free.
+        for (var mm in _mains) {
+            if (zones[mm]) continue
+            var mc = st.byAddr[_mains[mm]]
+            if (mc && zones[mc.monitor] && !_mains[mc.monitor]) _mains[mc.monitor] = _mains[mm]
+            delete _mains[mm]
+        }
         // And the stash in its depth order, which a restart or a new layout
         // may have lost.
         _emit(st, fops, _model.dispatch({ type: "zonesChanged" }), true)
-        if (_tilingOn()) {
-            _retile(st)
-            if (fresh.length) _tileAll(st, fresh)
-        } else if (fresh.length) _fillMaximized(st, fresh)
+        if (_tilingOn()) _retile(st)
+        if (fresh.length) _takeOver(st, fresh)
         _model.touched()
         _tidySoon()
     }
@@ -1007,6 +1045,8 @@ QtObject {
             pre = { maximized: false, rect: tile.pre || (pre ? pre.rect : _rectOf(c)) }
             _removeTile(a)
         }
+        // The main window leaves its stage empty.
+        if (!prev) _dropMain(a)
         // A window that filled the stage comes back filling it.
         if (!prev && _fills[a]) {
             if (_near(pre ? pre.rect : _rectOf(c), _fills[a].at)) pre = { maximized: true, rect: _fills[a].rect }
@@ -1045,36 +1085,246 @@ QtObject {
         _stashAt(st, a, side, cy, prev ? prev.monitor : c.monitor)
     }
 
-    // Every other window on the stage of that monitor goes to the gutter
-    // nearest its centre, at its own height. A window as near one as the
-    // other (within `_tieSlop`, so a filled one is) goes where fewer are
-    // stashed, counting as they go, and to the left when that is even too.
+    // Win+Alt+Space, a shake: every other window on the stage of that
+    // monitor goes to the stash (_clearStage), and the one kept owns the
+    // stage, where and as it is.
     function _stashOthers(st, keep) {
         var held = st.byAddr[keep]
         if (!held) return
         var mon = records[keep] ? records[keep].monitor : held.monitor
         var z = zones[mon]
         if (!_anySide(z)) return
+        _clearStage(st, z, keep)
+        if (records[keep]) return
+        // With tiling the one kept takes the whole tiling.
+        if (_tilingOn()) _tileWindow(st, held, z)
+        else if (_canMain(held) && !held.minimized) _setMain(z.id, keep)
+    }
+    readonly property int _tieSlop: 16   // logical px
+
+    // ── The main window ───────────────────────────────────────────
+    // One normal window owns each stage: its main window (`_mains`). When
+    // another window takes the stage (_takeStage: picked on the taskbar,
+    // with Alt+Tab or in Task View, clicked in the rail, opened, taken out
+    // of the stash, maximized, Win+Alt+Return, or dropped there from another
+    // monitor), every other normal window lying on that stage goes to the
+    // stash: the main window before it, and any that came to lie there
+    // without taking it (shown again by its app, restored some other way,
+    // moved over by Windows when a monitor went). So nothing is left behind
+    // the new one. The Mac stashes only the window in front; the rest of
+    // the rule is the Mac's.
+    //
+    // Dialogs and settings-style windows (the snapshot's `dialog`, see
+    // Windows::dialogLike) never own a stage and are never sent to the
+    // stash by this; neither are the windows of apps that are never
+    // stashed. They lie loose over the stage.
+    //
+    // With `tiling` the tiles together are the stage: a window that would
+    // take it joins the tiling instead, and nothing is stashed for it.
+    // `_mains` is empty meanwhile.
+    //
+    // The main window is not kept in place: Windows' AppBars already keep
+    // the gutters clear, so it may be moved and resized freely and stays the
+    // main window. Not saved either: at start, and on a monitor tuck starts
+    // to run on, the window in focus gets the stage (_takeOver).
+
+    // A window that can own a stage (or be a tile, or be sent to the stash
+    // on its own): eligible, and no dialog.
+    function _canMain(c) { return _eligible(c) && !c.dialog }
+    // ... and lying loose on monitor z now.
+    function _stageCand(c, z) {
+        return c.monitor === z.id && !c.minimized && !c.cloaked && !records[c.addr] && _canMain(c)
+    }
+    function _setMain(mon, a) {
+        for (var m in _mains) if (_mains[m] === a && m !== mon) delete _mains[m]
+        if (_mains[mon] !== a) _dbg("main", mon, a)
+        _mains[mon] = a
+    }
+    function _dropMain(a) {
+        for (var m in _mains) if (_mains[m] === a) delete _mains[m]
+    }
+    // Is monitor `mon`'s main window still there: open, not stashed or
+    // minimized, and on that monitor.
+    function _hasMain(st, mon) {
+        var c = st.byAddr[_mains[mon] || ""]
+        return !!c && !records[c.addr] && !c.minimized && c.monitor === mon
+    }
+    // Every snapshot: a main window that is gone or was stashed owns
+    // nothing. One that is on another monitor now (Win+Shift+Arrow, dragged
+    // there) owns that stage if it is free, and lies loose there if not.
+    function _syncMains(st) {
+        for (var m in _mains) {
+            var a = _mains[m], c = st.byAddr[a]
+            if (!c || records[a]) { delete _mains[m]; continue }
+            if (c.monitor === m || c.minimized || (dragging && a === dragAddr)) continue
+            delete _mains[m]
+            if (zones[c.monitor] && !_hasMain(st, c.monitor)) _mains[c.monitor] = a
+        }
+    }
+
+    // Every normal window on the stage of zone z but `keep` goes to the
+    // gutter nearest its centre, at its own height. A window as near one as
+    // the other (within `_tieSlop`, so a filled one is) goes where fewer
+    // are stashed, counting as they go, and to the left when that is even
+    // too (Geo.stashSide). `all`: those on that monitor that lie off its
+    // stage too (at start). `spare`: windows left alone (c -> bool).
+    function _clearStage(st, z, keep, all, spare) {
+        if (!_anySide(z)) return
         var list = st.clients.filter(function(c) {
-            return c.addr !== keep && c.monitor === mon && !c.minimized && !c.cloaked
-                && !records[c.addr] && _eligible(c) && _onStage(c, z)
+            return c.addr !== keep && _stageCand(c, z) && (all || c.maximized || _onStage(c, z)) && !(spare && spare(c))
         })
         list.sort(function(p, q) { return (p.at[1] - q.at[1]) || (p.at[0] - q.at[0]) })
         var n = { left: 0, right: 0 }
-        for (var k in records) if (records[k].monitor === mon) n[records[k].side]++
-        var mid = (z.fl + z.fr) / 2
+        for (var k in records) if (records[k].monitor === z.id) n[records[k].side]++
         for (var i = 0; i < list.length; i++) {
-            var c = list[i], off = c.at[0] + c.size[0] / 2 - mid
-            var side = !(z.leftOn && z.rightOn) ? (z.leftOn ? "left" : "right")
-                     : off < -zonePx(z, _tieSlop) ? "left" : off > zonePx(z, _tieSlop) ? "right"
-                     : n.right < n.left ? "right" : "left"
+            var c = list[i]
+            var side = Geo.stashSide(z, c.at[0] + c.size[0] / 2, n, zonePx(z, _tieSlop))
             n[side]++
             _stashScattered(st, c.addr, side, c.at[1] + c.size[1] / 2)
         }
-        // With tiling the one kept takes the whole tiling.
-        if (_tilingOn() && !records[keep]) _tileWindow(st, held, z)
     }
-    readonly property int _tieSlop: 16   // logical px
+
+    // Window `c` (a snapshot's, not a stash) takes the stage of zone z:
+    // the others on it go to the stash, and it fills the stage (with its
+    // rect before to go back to); one that can't be resized keeps its size,
+    // and is centred there if it comes from another monitor. With tiling it
+    // joins the tiling instead. `jump`: placed at once, without motion.
+    // False if it can't own a stage.
+    function _takeStage(st, c, z, jump) {
+        if (!c || !z || records[c.addr] || !_canMain(c)) return false
+        if (_tilingOn()) return _tileWindow(st, c, z)
+        var a = c.addr
+        _clearStage(st, z, a)
+        _setMain(z.id, a)
+        var op = null
+        if (c.resizable) {
+            var f = _fills[a]
+            // A fill that was minimized goes back to the size it had before
+            // it filled, not to the fill.
+            if (!_filled(c, z)) op = _fillOp(a, f && _near(_rectOf(c), f.at) ? f.rect : _clampStage(_rectOf(c), z), z)
+        } else if (c.monitor !== z.id) {
+            var S = _stage(z), n = _rectOf(c)
+            var r = _clampStage({ x: S.x + (S.w - n.w) / 2, y: S.y + (S.h - n.h) / 2, w: n.w, h: n.h }, z)
+            op = { hwnd: a, show: true, x: r.x, y: r.y, w: r.w, h: r.h }
+        } else if (c.minimized) op = { hwnd: a, show: true }
+        if (!op) return true
+        if (jump) Backend.apply([op])
+        else _send([op])
+        return true
+    }
+
+    // Win+Alt+Return on a normal window: it is left alone on its stage.
+    function _alone(st, c) {
+        var z = zones[c.monitor]
+        if (!z || c.minimized || !_canMain(c)) return
+        if (_tilingOn()) _stashOthers(st, c.addr)      // and takes the whole tiling
+        else _takeStage(st, c, z)
+    }
+
+    // Window `h` (no stash) was picked in one of Windows' switchers:
+    // it takes its stage. The main window picked again keeps its place and
+    // size, and only what else lies on its stage goes. `restored`: it was
+    // minimized; it comes back filling the stage, as a new one opens.
+    // With tiling a restored window joins the tiling again, last; one only
+    // focused joins by its focus (_tileFocused).
+    function _picked(st, h, restored) {
+        var c = st.byAddr[h], z = c ? zones[c.monitor] : null
+        if (!c || !z || records[h]) return
+        if (_tilingOn()) {
+            if (restored && c.resizable && !c.minimized && _canMain(c)) _tileWindow(st, c, z)
+            return
+        }
+        if (!_canMain(c) || (c.minimized && !restored)) return
+        if (c.maximized) return                        // Fill takes it from here (_onMaximized)
+        if (!restored && _mains[z.id] === h) { _clearStage(st, z, h); return }
+        _takeStage(st, c, z)
+    }
+
+    // Taking monitors over (`ids`: the mode switched on, tuck started, a
+    // monitor switched on or plugged in), as the Mac does at start: on each
+    // the window in focus keeps the stage, else the frontmost one on it, and
+    // every other normal window on that monitor goes to the stash. The one
+    // kept stays where and as it is; maximized, it fills the stage instead.
+    // With tiling the tiles a restart took back (_adoptTiles) stay, the
+    // window in focus joins them, and only the rest go; with no tiles to
+    // take back, the one kept is the first tile.
+    // A monitor that stashes on neither side has nowhere to send them: what
+    // is maximized there fills its stage, or all of it tiles, as before.
+    function _takeOver(st, ids) {
+        var bare = [], ops = []
+        for (var i = 0; i < ids.length; i++) {
+            var z = zones[ids[i]]
+            if (!z) continue
+            if (_anySide(z)) _takeOverZone(st, z, ops)
+            else bare.push(z.id)
+        }
+        if (_tilingOn()) {
+            if (bare.length) _tileAll(st, bare)
+            else _afterTiles(st)
+            return
+        }
+        _send(ops)
+        if (bare.length) _fillMaximized(st, bare)
+    }
+    function _takeOverZone(st, z, ops) {
+        var tiles = _tilingOn()
+        function cand(c) { return root._stageCand(c, z) && (!tiles || c.resizable) }
+        function on(c) { return c.maximized || root._onStage(c, z) }
+        var keep
+        if (tiles) {
+            var has = !!_tiles[z.id]
+            keep = Geo.stageKeep(st.clients, st.active, "", cand, function(c) { return !has && on(c) })
+            _clearStage(st, z, keep ? keep.addr : "", true, function(c) { return root._isTile(c.addr) })
+            if (keep && !_isTile(keep.addr)) {
+                var kf = _fills[keep.addr]
+                _addTile(keep.addr, z.id, kf && _filled(keep) ? kf.rect : keep.maximized ? keep.normal : _rectOf(keep))
+            }
+            return
+        }
+        keep = Geo.stageKeep(st.clients, st.active, _mains[z.id] || "", cand, on)
+        _clearStage(st, z, keep ? keep.addr : "", true)
+        if (!keep) { delete _mains[z.id]; return }
+        _setMain(z.id, keep.addr)
+        if (keep.maximized && keep.resizable) {
+            var op = _fillOp(keep.addr, _clampStage(keep.normal, z), z)
+            if (op) ops.push(op)
+        }
+    }
+
+    // ── Dialogs ───────────────────────────────────────────────────
+    // A dialog or settings-style window (Hooks::onShown: owned by another
+    // window and with a title bar, or unowned with a title bar, no maximize
+    // button and either the dialog class or no resize frame) opens centred
+    // on a stage: its owner's, else that of its app's frontmost window, else
+    // the one under the pointer. Moved only, never resized, and once, when
+    // it first shows: after that it is its user's. One too big for the
+    // stage is centred anyway and kept inside the screen. Left alone: those
+    // of apps that are never stashed, of apps running as administrator
+    // (Windows refuses the move), and any on a monitor tuck doesn't run on.
+    // Menus, tooltips and popups have no title bar and never come here.
+    function _onDialog(h, owner, x, y) {
+        if (!enabled) return
+        var d = Backend.dialogInfo(h)
+        if (!d || !(d.w > 0) || !d.movable || excluded(d.exe || "")) return
+        _query(function(st) {
+            var z = null, o = owner ? st.byAddr[owner] : null
+            if (!o && d.exe) {
+                // No owner tuck knows (none, or a hidden one): its app's
+                // frontmost window.
+                for (var i = 0; i < st.clients.length; i++) {
+                    var c = st.clients[i]
+                    if (c.addr !== h && c.exe === d.exe && !c.minimized && !c.cloaked && (!o || c.order < o.order)) o = c
+                }
+            }
+            if (o) z = zones[records[o.addr] ? records[o.addr].monitor : o.monitor]
+            else z = Geo.zoneAt(zones, x, y)
+            if (!z) return
+            var p = Geo.centred({ w: d.w, h: d.h }, _stage(z), { x: z.mx, y: z.my, w: z.mw, h: z.mh })
+            _dbg("dialog", h, d.exe, "to", p.x, p.y, "on", z.id)
+            if (Math.abs(p.x - d.x) <= 1 && Math.abs(p.y - d.y) <= 1) return
+            Backend.moveWindow(h, p.x, p.y)
+        })
+    }
 
     // drop: { x, y } when it was dragged out: it lands on the stage of the
     // monitor it was dropped on. `fill`: one window taken out (hotkey, drag,
@@ -1082,20 +1332,30 @@ QtObject {
     // the mode off put every window back where it was.
     // With tiling, what comes out onto a stage joins the tiling there, last
     // (as on the Mac), instead of filling it or going back where it was.
+    // Without, the one window taken out (`fill`) takes the stage it lands
+    // on: what lay there goes to the stash (The main window).
     function _unstash(st, addrs, drop, fill) {
         if (!addrs.length) return
-        var tiled = []
+        var tiled = [], takers = []
         if (_tilingOn()) {
             addrs = addrs.filter(function(a) {
                 var rec = records[a], c = st.byAddr[a]
                 var w = rec && c ? _wayBack(rec, c, drop, fill) : null
-                if (!w || !w.z || !c.resizable || excluded(c.exe || "")) return true
+                if (!w || !w.z || !c.resizable || c.dialog || excluded(c.exe || "")) return true
                 tiled.push({ addr: a, z: w.z, pre: rec.pre && rec.pre.rect ? rec.pre.rect : null })
                 return false
             })
+        } else if (fill && enabled) {
+            for (var k = 0; k < addrs.length; k++) {
+                var tr = records[addrs[k]], tc = st.byAddr[addrs[k]]
+                var tw = tr && tc && _canMain(tc) ? _wayBack(tr, tc, drop, fill) : null
+                if (tw && tw.z) takers.push({ addr: addrs[k], z: tw.z })
+            }
+            for (var t = 0; t < takers.length; t++) _clearStage(st, takers[t].z, takers[t].addr)
         }
         var ops = _unstashOps(st, addrs, drop, "", fill)
         _model.remove(addrs.concat(tiled.map(function(t) { return t.addr })))
+        for (var j = 0; j < takers.length; j++) _setMain(takers[j].z.id, takers[j].addr)
         _send(ops)
         for (var i = 0; i < tiled.length; i++) _addTile(tiled[i].addr, tiled[i].z.id, tiled[i].pre)
         if (tiled.length) _afterTiles(st)
@@ -1171,13 +1431,15 @@ QtObject {
     }
 
     // ── Swap (Win+Alt+click on a stash, or Win+Alt+J) ─────────────
-    // The stash and the window on stage trade places, not sizes: the stash
-    // fills the stage (as any window taken out does; one that can't be
-    // resized keeps its size, centred where the stage window was), and the
-    // stage window lands where the stash was (its centre, side and depth)
-    // at its own app's size in the stash. Taking the stash's size, it came
-    // out the next time at a size nobody gave it. With several on stage it
-    // replaces the one in front; an empty stage just takes the stash.
+    // The stash and the main window trade places, not sizes: the stash
+    // fills the stage and owns it (as any window taken out does; one that
+    // can't be resized keeps its size, centred where the main window was),
+    // and the main window lands where the stash was (its centre, side and
+    // depth) at its own app's size in the stash. Taking the stash's size,
+    // it came out the next time at a size nobody gave it. A stage whose
+    // main window is gone trades its frontmost window; any other normal
+    // window lying there goes to the stash too (_clearStage); an empty
+    // stage just takes the stash.
     function _swap(st, a) {
         var S = st.byAddr[a], rec = records[a]
         var z = rec ? zones[rec.monitor] : null
@@ -1186,12 +1448,19 @@ QtObject {
         // order and so its tile; with no tile there it joins last.
         var tiles = _tilingOn()
         var T = null
-        for (var i = 0; i < st.clients.length; i++) {
-            var c = st.clients[i]
-            if (c.addr === a || records[c.addr] || c.minimized || c.cloaked || c.monitor !== rec.monitor) continue
-            if (!_eligible(c) || !_onStage(c, z)) continue
-            if (tiles && _tileMon(c.addr) !== z.id) continue
-            if (!T || c.order < T.order) T = c
+        if (tiles) {
+            for (var i = 0; i < st.clients.length; i++) {
+                var c = st.clients[i]
+                if (c.addr === a || records[c.addr] || c.minimized || c.cloaked || c.monitor !== rec.monitor) continue
+                if (!_eligible(c) || !_onStage(c, z)) continue
+                if (_tileMon(c.addr) !== z.id) continue
+                if (!T || c.order < T.order) T = c
+            }
+        } else {
+            T = Geo.stageKeep(st.clients, "", _mains[z.id] || "",
+                              function(c) { return root._stageCand(c, z) },
+                              function(c) { return c.maximized || root._onStage(c, z) })
+            if (T) _clearStage(st, z, a, false, function(c) { return c.addr === T.addr })
         }
         if (!T || (tiles && !S.resizable)) { _unstash(st, [a], null, true); Backend.focus(a); return }
         var t = T.addr, tf = _filled(T)
@@ -1228,6 +1497,10 @@ QtObject {
         delete next[a]
         next[t] = nr
         _model.replace(next)
+        if (!tiles) {
+            _dropMain(t)
+            if (_canMain(S)) _setMain(z.id, a)
+        }
         var ch = {}
         ch[t] = "rest"           // arrives tucked: behind the stage
         _emit(st, ops, ch)
@@ -1269,8 +1542,9 @@ QtObject {
     }
 
     // Maximized by its user (the button, a double click, Win+Up). A stash
-    // leaves the stash; on a stage it fills, and a fill goes back to its
-    // size before (made up if a restart forgot it).
+    // leaves the stash; on a stage it fills and takes the stage (what else
+    // lay there goes to the stash), and a fill goes back to its size before
+    // (made up if a restart forgot it), still the main window.
     function _onMaximized(h) {
         if (!enabled) return
         if (records[h]) _release(h, "max")
@@ -1295,6 +1569,7 @@ QtObject {
                 delete _fills[h]
                 _send([{ hwnd: h, show: true, x: r.x, y: r.y, w: r.w, h: r.h }])
             } else {
+                if (_canMain(c)) { _clearStage(st, z, h); _setMain(z.id, h) }
                 _send([_fillOp(h, _clampStage(c.normal, z), z)])
             }
         })
@@ -1324,9 +1599,8 @@ QtObject {
         _fillStore.save(out)
     }
 
-    // Taking a monitor over (the mode switched on, a monitor switched on or
-    // plugged in): what is maximized there fills its stage instead. `ids`:
-    // those zones (_relayout).
+    // Taking over a monitor that stashes on neither side (_takeOver): what
+    // is maximized there fills its stage instead. `ids`: those zones.
     function _fillMaximized(st, ids) {
         var ops = []
         for (var i = 0; i < st.clients.length; i++) {
@@ -1340,9 +1614,12 @@ QtObject {
     }
 
     // ── Opening ───────────────────────────────────────────────────
-    // A new app window (Hooks::onShown: unowned, framed, not a tool window
-    // or a popup) goes onto the stage of the monitor the pointer is on,
-    // filling it; one that can't be resized keeps its size, centred there.
+    // A new app window (Hooks::onShown: unowned, framed, not a tool window,
+    // a popup or a dialog) goes onto the stage of the monitor the pointer is
+    // on, filling it, and takes that stage: it fills an empty one, and on
+    // one that has a main window it is the main window from now on and the
+    // one before goes to the stash (_clearStage). One that can't be resized
+    // keeps its size, centred there. Dialogs are only centred (Dialogs).
     // Wherever the app put it (the spot of a stashed window of the same
     // app, the last monitor it was on) doesn't count. Taken a beat after it
     // shows, so the app has placed it and maximized it if it does: a
@@ -1390,6 +1667,7 @@ QtObject {
             if (t) { _placed[h] = { z: z.id, at: t, left: 2 }; _recheckT.restart() }
             return
         }
+        if (_canMain(c)) { _clearStage(st, z, h); _setMain(z.id, h) }
         var op = _openPlace(c, z)
         if (!op) return
         Backend.apply([op])
@@ -1591,10 +1869,10 @@ QtObject {
             && Math.abs(p.w - q.w) <= 1 && Math.abs(p.h - q.h) <= 1
     }
     // A window that can be a tile on zone z: on its stage, resizable, not
-    // stashed and not excluded. Maximized counts (it is put back to normal
-    // in its tile); minimized and cloaked don't.
+    // stashed, not excluded and no dialog. Maximized counts (it is put back
+    // to normal in its tile); minimized and cloaked don't.
     function _tileable(c, z) {
-        return !!c && !!z && !records[c.addr] && _eligible(c) && c.resizable && !c.minimized && !c.cloaked
+        return !!c && !!z && !records[c.addr] && _canMain(c) && c.resizable && !c.minimized && !c.cloaked
             && z.id === c.monitor && (c.maximized || _onStage(c, z))
     }
     // A tile's slot as last laid out, or null.
@@ -1647,7 +1925,7 @@ QtObject {
     // Window `c` (a snapshot's) joins the tiling of zone z, and the tiles
     // are laid out again. False if it can't be a tile.
     function _tileWindow(st, c, z) {
-        if (!_tilingOn() || !c || !z || records[c.addr] || !_eligible(c) || !c.resizable) return false
+        if (!_tilingOn() || !c || !z || records[c.addr] || !_canMain(c) || !c.resizable) return false
         var e = _tileEntry(c.addr)
         _addTile(c.addr, z.id, e ? e.pre : c.maximized || c.minimized ? c.normal : _rectOf(c))
         c.minimized = false             // the layout's op shows it
@@ -1721,11 +1999,12 @@ QtObject {
         _afterTiles(st)
     }
 
-    // Tiling switched on or off while the mode is on. Off: on each stage the
-    // tile that had the keyboard last is left filling it (with its size
-    // before to go back to); the others stay where they are.
+    // Tiling switched on or off while the mode is on. On: the windows on
+    // each stage share it, and no one owns it. Off: on each stage the tile
+    // that had the keyboard last is left filling it (with its size before
+    // to go back to) and is its main window; the others stay where they are.
     function _tilingToggled(st) {
-        if (tiling) { _tileAll(st); return }
+        if (tiling) { _mains = ({}); _tileAll(st); return }
         var ops = []
         for (var m in _tiles) {
             var z = zones[m], t = _tiles[m]
@@ -1734,6 +2013,7 @@ QtObject {
             if (z && c && !c.minimized) {
                 var op = _fillOp(keep, _clampStage(e && e.pre ? e.pre : _rectOf(c), z), z)
                 if (op) ops.push(op)
+                _setMain(m, keep)
             }
         }
         _tiles = ({}); _tileAt = ({}); _laid = ({}); _tileFocus = ({}); _resizing = ""
@@ -2012,6 +2292,15 @@ QtObject {
             // COMMIT); anything else was rearranging.
             if (d.armed) _unstash(st, [d.addr], { x: d.x, y: d.y }, true)
             else _settle(st, d.addr)
+        } else if (where.side === "focus" && !rec && c && !_tilingOn()) {
+            // A normal window let go on another monitor's stage takes that
+            // stage, where and as it was dropped: what lay there goes to
+            // the stash. Moved about its own stage, nothing changes.
+            var from = _monitorAt(d.ax + d.w0 / 2, d.ay + d.h0 / 2)
+            if (from && from.id !== where.zone.id && c.monitor === where.zone.id && _canMain(c) && !c.minimized) {
+                _clearStage(st, where.zone, d.addr)
+                _setMain(where.zone.id, d.addr)
+            }
         }
     }
 
@@ -2055,7 +2344,7 @@ QtObject {
         var w = _wayBack(rec, _ghostClient, { x: x, y: y }, true)
         if (!w.z) return null
         // With tiling it joins the tiling there, last (_unstash).
-        if (_tilingOn() && _ghostClient && _ghostClient.resizable && !excluded(_ghostClient.exe || "")) {
+        if (_tilingOn() && _ghostClient && _ghostClient.resizable && !_ghostClient.dialog && !excluded(_ghostClient.exe || "")) {
             var L = _laid[w.z.id], n = L ? L.addrs.length : 0
             var whole = !L || L.whole
             var t = Geo.dwindle(_fillRect(w.z), n + 1, _tileGapPx(w.z), _tiles[w.z.id] && whole ? _tiles[w.z.id].splits : [])[n]
@@ -2107,6 +2396,7 @@ QtObject {
         function onMaximized(h) { if (!root._opening[h]) root._onMaximized(h) }
         function onPicked(h, restored) { root._onPicked(h, restored) }
         function onWindowOpened(h, x, y) { root._onOpened(h, x, y) }
+        function onDialogOpened(h, owner, x, y) { root._onDialog(h, owner, x, y) }
         function onWindowGone(h, destroyed) {
             root._untile(h)
             if (!root.records[h]) return
@@ -2120,9 +2410,8 @@ QtObject {
     // Picked in Windows' own switchers (its taskbar button, Alt+Tab, Task
     // View), where the rail has no say: a stash comes onto the stage as a
     // click on it in the rail brings it (present), instead of only getting
-    // the keyboard where it hangs; a window that was minimized comes back
-    // filling its stage, as a new one opens. Any other window is left as
-    // it is: on the stage already, where Windows has just put it in front.
+    // the keyboard where it hangs; any other normal window takes its stage
+    // (_picked), one that was minimized filling it, as a new one opens.
     function _onPicked(h, restored) {
         _dbg("picked", h, restored ? "restored" : "")
         if (!enabled) return
@@ -2133,14 +2422,8 @@ QtObject {
             present(h)
             return
         }
-        if (!restored) return
-        _query(function(st) {
-            var c = st.byAddr[h], z = c ? zones[c.monitor] : null
-            if (!c || !z || records[h] || !c.resizable || !_eligible(c)) return
-            if (_tilingOn()) { if (!c.minimized) _tileWindow(st, c, z); return }   // back in the tiling, last
-            if (c.maximized || _filled(c, z)) return
-            _send([_fillOp(h, _clampStage(_rectOf(c), z), z)])
-        })
+        if (!restored && _tilingOn()) return
+        _query(function(st) { root._picked(st, h, restored) })
     }
 
     function _release(h, keep) {

@@ -307,6 +307,47 @@ function appWindows(clients, focus, isCandidate) {
     return out
 }
 
+// ── The main window ───────────────────────────────────────────────
+// One normal window owns each stage (StashService's "The main window").
+//
+// The gutter a window leaving the stage goes to, its centre at `cx`: the
+// only side that stashes, else the nearer one; one as near one as the other
+// (within `slop`, so a window filling the stage is) goes where fewer are
+// stashed (`counts`: { left, right }), and to the left when that is even.
+function stashSide(z, cx, counts, slop) {
+    if (!(z.leftOn && z.rightOn)) return z.leftOn ? "left" : "right"
+    var off = cx - (z.fl + z.fr) / 2
+    if (off < -slop) return "left"
+    if (off > slop) return "right"
+    return counts.right < counts.left ? "right" : "left"
+}
+
+// The window a stage is left to, among those `isCandidate` lets count
+// (clients as in the snapshot, `order` 0 in front): the one with the
+// keyboard (`active`), else the one that had the stage (`tracked`), else the
+// frontmost that `onStage` says lies on it. Null if there is none.
+function stageKeep(clients, active, tracked, isCandidate, onStage) {
+    var a = null, t = null, top = null
+    for (var i = 0; i < clients.length; i++) {
+        var c = clients[i]
+        if (!isCandidate(c)) continue
+        if (active && c.addr === active) a = c
+        if (tracked && c.addr === tracked) t = c
+        if (onStage(c) && (!top || c.order < top.order)) top = c
+    }
+    return a || t || top
+}
+
+// Where a dialog of `size` ({ w, h }) goes: centred on `stage`, then kept
+// inside `screen` (one too big for the stage still is; one too big for the
+// screen keeps its top left corner on it). Its size is never changed.
+function centred(size, stage, screen) {
+    var x = stage.x + (stage.w - size.w) / 2, y = stage.y + (stage.h - size.h) / 2
+    x = Math.max(screen.x, Math.min(screen.x + screen.w - size.w, x))
+    y = Math.max(screen.y, Math.min(screen.y + screen.h - size.h, y))
+    return { x: Math.round(x), y: Math.round(y) }
+}
+
 // THE geometry: where a record's window belongs for its pose.
 //   rest, landing,  in its place in the pile: on the tuck line (pileX), at
 //   tucked          the top edge the pile gave it (pile)
