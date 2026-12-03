@@ -170,10 +170,19 @@ public func clipVertically(_ r: Rect, to screen: Rect) -> Rect {
 
 /// Var ett fönster som skulle fylla `area` hamnar i den storlek det faktiskt tog. Fönster med fast
 /// storlek centreras, per led. `slop`: appar som avrundar till sin egen cellstorlek räknas som att de
-/// fyller. Ett fönster större än ytan ligger kvar mot hörnet.
-public func fitted(_ got: Rect, in area: Rect, slop: Double = 32) -> Rect {
-    Rect(x: area.w - got.w > slop ? floor(area.x + (area.w - got.w) / 2) : area.x,
-         y: area.h - got.h > slop ? floor(area.y + (area.h - got.h) / 2) : area.y, w: got.w, h: got.h)
+/// fyller. Ett fönster större än ytan ligger kvar mot hörnet. `stage`: ytan är en ruta i tilingen på
+/// den scenen. Ett avrundat fönster läggs då mot sin granne, så att det som blir över hamnar vid
+/// scenens kant och inte i mellanrummet mellan rutorna.
+public func fitted(_ got: Rect, in area: Rect, slop: Double = 32, stage: Rect? = nil) -> Rect {
+    func at(_ lo: Double, _ size: Double, _ want: Double, _ stageLo: Double?, _ stageHi: Double?) -> Double {
+        let short = size - want
+        if short > slop { return floor(lo + short / 2) }
+        // Avrundat: mot den kant som delas med en granne, om bara den ena gör det.
+        if short > 0, let sLo = stageLo, let sHi = stageHi, abs(lo - sLo) < 1, abs(lo + size - sHi) >= 1 { return lo + short }
+        return lo
+    }
+    return Rect(x: at(area.x, area.w, got.w, stage?.x, stage?.maxX),
+                y: at(area.y, area.h, got.h, stage?.y, stage?.maxY), w: got.w, h: got.h)
 }
 
 /// Startramen när ett fönster ska glida från `cur` till `target` som en låda: redan i målets

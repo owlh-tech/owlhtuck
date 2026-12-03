@@ -164,6 +164,21 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(fitted(Rect(x: 100, y: 40, w: 700, h: 1200), in: stage), Rect(x: 650, y: 40, w: 700, h: 1200))
     }
 
+    func testFittedPutsARoundedTileAgainstItsNeighbour() {
+        // Övre rutan i en kolumn: Terminal avrundar höjden, glappet hamnar mot scenens överkant.
+        let top = Rect(x: 1000, y: 40, w: 900, h: 598)
+        XCTAssertEqual(fitted(Rect(x: 1000, y: 40, w: 900, h: 590), in: top, stage: stage),
+                       Rect(x: 1000, y: 48, w: 900, h: 590))
+        // Undre rutan ligger redan mot grannen ovanför.
+        let bottom = Rect(x: 1000, y: 642, w: 900, h: 598)
+        XCTAssertEqual(fitted(Rect(x: 1000, y: 642, w: 900, h: 590), in: bottom, stage: stage),
+                       Rect(x: 1000, y: 642, w: 900, h: 590))
+        // Vänster ruta som avrundar bredden läggs mot grannen till höger.
+        let left = Rect(x: 100, y: 40, w: 898, h: 1200)
+        XCTAssertEqual(fitted(Rect(x: 100, y: 40, w: 890, h: 1200), in: left, stage: stage),
+                       Rect(x: 108, y: 40, w: 890, h: 1200))
+    }
+
     func testFittedLeavesAnOversizedWindowInTheCorner() {
         XCTAssertEqual(fitted(Rect(x: 100, y: 40, w: 2000, h: 1300), in: stage), Rect(x: 100, y: 40, w: 2000, h: 1300))
     }

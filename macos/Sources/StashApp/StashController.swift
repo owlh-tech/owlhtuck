@@ -375,7 +375,7 @@ final class StashController {
     @discardableResult
     private func fill(_ w: AXWindow, _ area: Rect) -> Rect? {
         guard let got = w.place(area) else { return nil }
-        let at = fitted(got, in: area)
+        let at = fitted(got, in: area, stage: ids[w].flatMap(tileStage))
         let end = at.nearlyEquals(got) ? got : w.place(at)
         if let id = ids[w] { filled[id] = end; userShaped.remove(id); insisted[id] = nil }
         return end
@@ -407,6 +407,12 @@ final class StashController {
     /// Var fönstret ska ligga på scenen: sin ruta med tiling, annars hela scenen.
     private func stageFrame(_ id: Int, on z: Zones) -> Rect {
         settings.tiling ? model.tileFrame(id, stage: z.stage, gap: settings.tileGap) ?? z.stage : z.stage
+    }
+
+    /// Scenen ett tilat fönster delar, annars nil.
+    private func tileStage(_ id: Int) -> Rect? {
+        guard settings.tiling, let sid = model.tileScreen(id) else { return nil }
+        return zones[sid]?.stage
     }
 
     /// Fönstret blir huvud på `z`: med tiling delar det scenen med de andra, annars är det ensamt.
@@ -713,7 +719,7 @@ final class StashController {
         }
         let start = drawerStart(from: cur, to: f)
         let got = w.place(start) ?? start          // vägrad storlek: glid i den storlek appen tog
-        let end = fitted(got, in: f)               // fast storlek: glid till mitten
+        let end = fitted(got, in: f, stage: tileStage(id))   // fast storlek: glid till mitten
         animator.move(id, w, from: got, to: end) { [weak self] in
             self?.filled[id] = w.place(end.x == f.x && end.y == f.y ? f : end)
             then()
