@@ -977,7 +977,44 @@ QtObject {
     }
     property Timer _resettleT: Timer {
         interval: 1200
-        onTriggered: if (root.enabled) root._query(function(st) { root._dbg("relayout: resettle"); root._emit(st, [], null) })
+        onTriggered: if (root.enabled) root._query(function(st) {
+            root._dbg("relayout: resettle")
+            var ops = []
+            root._mainsHome(st, ops)
+            root._emit(st, ops, null)
+        })
+    }
+    // A main window whose monitor is still there but which Windows moved to
+    // another one while monitors came or went (it puts windows back on a
+    // monitor it remembers them on): back on its own stage, filling it if it
+    // filled it, else at its size in the middle. Its ops go into `ops`.
+    function _mainsHome(st, ops) {
+        var any = false
+        for (var m in _mains) {
+            var a = _mains[m], c = st.byAddr[a], z = zones[m]
+            if (!c || !z || records[a] || c.minimized || c.cloaked || c.fullscreen || c.monitor === m) continue
+            if (_tilingOn() || (dragging && a === dragAddr)) continue
+            var f = _fills[a], op = null
+            if (f && c.resizable) {
+                op = _fillOp(a, _clampStage(f.rect, z), z)
+                if (op) _placed[a] = { z: z.id, at: { x: op.x, y: op.y, w: op.w, h: op.h }, left: 2, fill: true }
+            } else {
+                var r = _rectOf(c), S = _stage(z)
+                var mid = _clampStage({ x: S.x + (S.w - r.w) / 2, y: S.y + (S.h - r.h) / 2, w: r.w, h: r.h }, z)
+                op = { hwnd: a, show: true, x: mid.x, y: mid.y, w: mid.w, h: mid.h }
+            }
+            if (!op) continue
+            _dbg("relayout: main", a, "moved by Windows to", c.monitor, "goes back to", m, f ? "filling" : "in the middle")
+            ops.push(op)
+            any = true
+        }
+        if (any) _recheckT.restart()
+        return any
+    }
+    // Is `a` the main window of a monitor other than `mon`?
+    function _mainElsewhere(a, mon) {
+        for (var m in _mains) if (_mains[m] === a && m !== mon) return true
+        return false
     }
     function _relayout(st) {
         var back = [], moved = false
@@ -1090,6 +1127,7 @@ QtObject {
                 displaced.push({ addr: ma, z: mz, pre: { maximized: !!mf, rect: mf ? mf.rect : _rectOf(mc) } })
             }
         }
+        if (_mainsHome(st, fops)) moved = true
         // And the stash in its depth order, which a restart or a new layout
         // may have lost.
         _emit(st, fops, _model.dispatch({ type: "zonesChanged" }), true)
@@ -1131,7 +1169,10 @@ QtObject {
         _dbg("relayout: done, put back", back.length, "| displaced", displaced.length, "| homed",
              Object.keys(homed).join(" ") || "none", "| take over", fresh.join(" ") || "none",
              (moved || fresh.length || displaced.length) ? "| resettle soon" : "")
-        if (moved || fresh.length || displaced.length) _resettleT.restart()
+        if (moved || fresh.length || displaced.length) {
+            _resettleT.restart()
+            if (_settling()) _settleFor(_resettleT.interval + 300)   // a display change: held through the resettle
+        }
         if (_tilingOn()) _retile(st)
         if (fresh.length) _takeOver(st, fresh)
         _model.touched()
@@ -1314,6 +1355,7 @@ QtObject {
             var a = _mains[m], c = st.byAddr[a]
             if (!c || records[a]) { delete _mains[m]; continue }
             if (!zones[m]) continue                     // its monitor is gone: _relayout's
+            if (_settling()) continue                   // Windows is moving it: _mainsHome's
             if (c.minimized || (dragging && a === dragAddr) || _shifted[a]) continue   // a drop's, or _settleShifted's
             if (c.cloaked) {
                 var act = st.byAddr[st.active], az = zones[m]
@@ -1466,7 +1508,9 @@ QtObject {
     }
     function _takeOverZone(st, z, ops) {
         var tiles = _tilingOn()
-        function cand(c) { return root._stageCand(c, z) && (!tiles || c.resizable) }
+        // Another monitor's main window that Windows put here (a monitor
+        // plugged in) is on its way back (_mainsHome): not this one's.
+        function cand(c) { return root._stageCand(c, z) && (!tiles || c.resizable) && !root._mainElsewhere(c.addr, z.id) }
         function on(c) { return c.maximized || root._onStage(c, z) }
         var keep
         if (tiles) {
@@ -1483,7 +1527,7 @@ QtObject {
             return
         }
         keep = Geo.stageKeep(st.clients, st.active, _mains[z.id] || "", cand, on)
-        _clearStage(st, z, keep ? keep.addr : "", true)
+        _clearStage(st, z, keep ? keep.addr : "", true, function(c) { return root._mainElsewhere(c.addr, z.id) })
         if (!keep) { delete _mains[z.id]; return }
         _setMain(z.id, keep.addr)
         if (keep.maximized && keep.resizable) {
@@ -2643,9 +2687,14 @@ QtObject {
             else root._release(h, "hidden")
         }
         function onFullscreen(m) { root._onFullscreen(m) }
+        function onDisplaysChanging() {
+            root._dbg("displays changing: main windows held")
+            root._settleFor(3000)
+        }
         function onDisplaysChanged() {
             root._dbg("displays changed:", (Backend.monitors || []).map(function(m) { return m.id }).join(" "),
                       root.enabled ? "" : "(off)")
+            root._settleFor(2000)
             if (root.enabled) root._relayoutSoon()
         }
     }
@@ -2672,7 +2721,7 @@ QtObject {
         onTriggered: if (root.enabled) root._query(function(st) { root._settleShifted(st) })
     }
     function _onMonitorChanged(h) {
-        var why = !enabled ? "off" : (dragging && dragAddr === h) ? "in the hand" : _relayoutT.running ? "monitors changing" : ""
+        var why = !enabled ? "off" : (dragging && dragAddr === h) ? "in the hand" : (_settling() || _relayoutT.running) ? "monitors changing" : ""
         if (why) { _dbg("monitor changed", h, "left:", why); return }
         if (!records[h] && _tilingOn()) { _dbg("monitor changed", h, "tiling"); _tileFocusT.restart(); return }
         var was = _shifted[h] ? _shifted[h].from : ""
@@ -2777,6 +2826,15 @@ QtObject {
         })
     }
     function _relayoutSoon() { _shifted = ({}); _relayoutT.restart() }
+    // Monitors coming or going (Backend's displaysChanging, displaysChanged):
+    // for a while Windows moves windows about by itself, and none of that is a
+    // window going anywhere. Meanwhile each stage keeps its main window,
+    // whatever monitor Windows has it on (_syncMains), a window Windows
+    // moves takes no stage (_onMonitorChanged), and _relayout and the
+    // resettle after it put the main windows back (_mainsHome).
+    property double _settleUntil: 0
+    function _settleFor(ms) { _settleUntil = Math.max(_settleUntil, Date.now() + ms) }
+    function _settling() { return Date.now() < _settleUntil }
 
     // ── The channel to Windows ────────────────────────────────────
     // A snapshot is synchronous and cheap (one EnumWindows), so every handler

@@ -798,6 +798,26 @@ TestCase {
         compare(Backend.client("c").size, [800, 600])
     }
 
+    // Plugged in, a monitor gets back the windows Windows remembers on it,
+    // the main window of the one left among them: that one goes back to its
+    // stage, and the takeover of the new monitor doesn't stash it.
+    function test_a_main_window_windows_moves_to_a_monitor_plugged_in_goes_back() {
+        start([win("a", 300, 100, 800, 600), win("s", 500, 200, 800, 600)], "a", {}, [mon("A", 0, true)])
+        svc.command("unstash", ["a"])                    // Win+Alt+Return: a fills A
+        compare(rectOf("a"), fillOf("A"))
+        Backend.displaysChanging()
+        Backend.monitors = two
+        var a = Backend.client("a")
+        a.at = [2220, 100]; a.monitor = "B"
+        svc.pressed("")                                  // events meanwhile: tuck looks again
+        compare(mains(), { A: "a" })                     // held while monitors change
+        Backend.displaysChanged()
+        wait(300)
+        compare(mains(), { A: "a" })
+        verify(!stashed("a"))
+        compare(rectOf("a"), fillOf("A"))
+    }
+
     function test_the_rail_puts_a_window_on_the_stage() {
         start([win("b", 500, 200, 800, 600), win("m", 400, 100, 700, 500, { minimized: true })], "b")
         svc.present("m", "A")

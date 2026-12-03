@@ -76,16 +76,33 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
+        QElapsedTimer t;
+        t.start();
         refreshMonitors();
+        if (debug() && t.elapsed() > 100) qWarning("[slow] refreshMonitors %lld ms", t.elapsed());
         emit displaysChanged();
     });
+    // A tick every 100 ms: one that comes much later means this thread was
+    // held up (and with it the service, the rails and Pocket).
+    if (debug()) {
+        m_stallT.setInterval(100);
+        m_stallAt.start();
+        connect(&m_stallT, &QTimer::timeout, this, [this] {
+            const qint64 gap = m_stallAt.restart();
+            if (gap > 500) qWarning("[slow] main thread held up %lld ms", gap);
+        });
+        m_stallT.start();
+    }
     // The names go at once, not when the burst has settled: a monitor
     // swapped for another on the same output keeps its GDI name, and a
     // snapshot meanwhile would hand the service the old one's key (and with
     // it the old one's on or off).
     // With TUCK_DEBUG, what started a burst (the first of it only).
     auto displays = [this](const char *why) {
-        if (debug() && !m_displayT.isActive()) qWarning("[display] change: %s", why);
+        if (!m_displayT.isActive()) {
+            if (debug()) qWarning("[display] change: %s", why);
+            emit displaysChanging();
+        }
         m_win.forgetMonitorNames();
         m_displayT.start();
     };
@@ -218,12 +235,22 @@ void Backend::post(std::function<void()> fn)
     QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
 }
 
-QVariantMap Backend::snapshot() { return m_win.snapshot(m_stashes); }
+QVariantMap Backend::snapshot()
+{
+    QElapsedTimer t;
+    t.start();
+    QVariantMap s = m_win.snapshot(m_stashes);
+    if (debug() && t.elapsed() > 100) qWarning("[slow] snapshot %lld ms", t.elapsed());
+    return s;
+}
 
 void Backend::apply(const QVariantList &ops)
 {
+    QElapsedTimer t;
+    t.start();
     m_motion.cancelMoves(ops);
     m_win.apply(ops);
+    if (debug() && t.elapsed() > 100) qWarning("[slow] apply of %d ops %lld ms", int(ops.size()), t.elapsed());
 }
 
 void Backend::animate(const QVariantList &ops, int ms) { m_motion.animate(ops, ms); }
@@ -303,9 +330,10 @@ void Backend::carryPointer(const QString &hwnd, int x, int y)
     RECT was;
     if (!SystemParametersInfoW(SPI_GETACTIVEWINDOWTRACKING, 0, &tracking, 0) || !tracking
             || !GetWindowRect(Windows::fromHex(hwnd), &was)) return;
-    auto carry = [was, x, y] {
+    auto carry = [this, hwnd, was, x, y] {
         POINT p;
         if (!GetCursorPos(&p) || !PtInRect(&was, p)) return false;
+        if (debug()) qWarning("[pointer] tuck carries it from %ld %ld to %d %d with %s", p.x, p.y, x, y, qPrintable(hwnd));
         SetCursorPos(x, y);
         return true;
     };

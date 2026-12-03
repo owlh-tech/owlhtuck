@@ -198,6 +198,9 @@ signals:
     void fullscreen(const QString &monitor);
     // Windows opened, closed, minimized, restored or focused (throttled).
     void windowsChanged();
+    // The first display event of a burst: displaysChanged follows once it
+    // has settled. Windows is moving windows about meanwhile.
+    void displaysChanging();
     void displaysChanged();
     void monitorsChanged();
     void fileChanged(const QString &name);
@@ -236,6 +239,9 @@ private:
     QList<HWND> m_backdrops;
     QVariantList m_monitors;
     QTimer m_displayT;
+    // TUCK_DEBUG only: notes when this thread was kept from its events.
+    QTimer m_stallT;
+    QElapsedTimer m_stallAt;
     QTimer m_windowsT;
     std::atomic<bool> m_windowsDue{ false };   // a windowsChanged is on its way
     // A tile's resize: the newest rect from the hook thread (guarded by

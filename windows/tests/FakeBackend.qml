@@ -54,6 +54,7 @@ QtObject {
     signal dialogOpened(var h, var owner, var x, var y)
     signal windowGone(var h, var destroyed)
     signal fullscreen(var m)
+    signal displaysChanging()
     signal displaysChanged()
     signal fileChanged(var n)
 
