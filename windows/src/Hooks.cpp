@@ -29,6 +29,14 @@ const Hotkey kHotkeys[] = {
     { 5, 'U', "restoreAll" },
     { 6, 'J', "swap" },
 };
+// Win+Alt+Shift plus a key, only while the stage tiles: the focused tile
+// goes that way among the others.
+const Hotkey kTileHotkeys[] = {
+    { 11, 'H', "tileLeft" },
+    { 12, 'J', "tileDown" },
+    { 13, 'K', "tileUp" },
+    { 14, 'L', "tileRight" },
+};
 
 constexpr int PT_MS = 50, PT_TICKS = 3;
 constexpr int DRAG_MS = 16;
@@ -72,6 +80,7 @@ void Hooks::setTracking(const Tracking &t)
         m_t = t;
     }
     m_enabled = t.enabled;
+    m_tiling = t.tiling;
     PostThreadMessageW(m_tid, MsgTracking, 0, 0);
 }
 
@@ -139,6 +148,8 @@ void Hooks::onMessage(MSG &msg)
     case WM_HOTKEY:
         for (auto &k : kHotkeys)
             if (int(msg.wParam) == k.id && m_ev.hotkey) m_ev.hotkey(QString::fromLatin1(k.name));
+        for (auto &k : kTileHotkeys)
+            if (int(msg.wParam) == k.id && m_ev.hotkey) m_ev.hotkey(QString::fromLatin1(k.name));
         break;
     case MsgReset:
         m_sent = {};
@@ -189,15 +200,27 @@ void Hooks::stopTimer(HANDLE t, bool &on)
 void Hooks::syncHotkeys()
 {
     bool want = m_enabled;
-    if (want == m_hotkeys) return;
-    m_hotkeys = want;
-    for (auto &k : kHotkeys) {
+    if (want != m_hotkeys) {
+        m_hotkeys = want;
+        for (auto &k : kHotkeys) {
+            if (!want) { UnregisterHotKey(nullptr, k.id); continue; }
+            if (!RegisterHotKey(nullptr, k.id, MOD_WIN | MOD_ALT | MOD_NOREPEAT, k.vk) && m_ev.log)
+                m_ev.log(QStringLiteral("hotkey Win+Alt+%1 (%2) is taken by another app")
+                             .arg(k.vk == VK_RETURN ? QStringLiteral("Return") : k.vk == VK_SPACE ? QStringLiteral("Space")
+                                                                                                  : QString(QChar(k.vk)))
+                             .arg(QString::fromLatin1(k.name)));
+        }
+    }
+    // The tile keys come and go with the setting, on their own: the others
+    // stay registered as they are.
+    want = m_enabled && m_tiling;
+    if (want == m_tileKeys) return;
+    m_tileKeys = want;
+    for (auto &k : kTileHotkeys) {
         if (!want) { UnregisterHotKey(nullptr, k.id); continue; }
-        if (!RegisterHotKey(nullptr, k.id, MOD_WIN | MOD_ALT | MOD_NOREPEAT, k.vk) && m_ev.log)
-            m_ev.log(QStringLiteral("hotkey Win+Alt+%1 (%2) is taken by another app")
-                         .arg(k.vk == VK_RETURN ? QStringLiteral("Return") : k.vk == VK_SPACE ? QStringLiteral("Space")
-                                                                                              : QString(QChar(k.vk)))
-                         .arg(QString::fromLatin1(k.name)));
+        if (!RegisterHotKey(nullptr, k.id, MOD_WIN | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, k.vk) && m_ev.log)
+            m_ev.log(QStringLiteral("hotkey Win+Alt+Shift+%1 (%2) is taken by another app")
+                         .arg(QString(QChar(k.vk)), QString::fromLatin1(k.name)));
     }
 }
 
@@ -361,6 +384,9 @@ void Hooks::pointerTick()
 // The clip can already have pulled the cursor (and the window with it) onto
 // the stage by the time we hear of the move, so the drag is measured from
 // where the button went down, and the cursor goes back there.
+// A tile (tiling on the stage) is followed more closely: its move streams
+// its hover over the stage too, so where it would land among the others can
+// be shown, and its resize is reported as it goes (tileResize).
 
 void Hooks::dragBegin(HWND h)
 {
@@ -379,6 +405,8 @@ void Hooks::dragBegin(HWND h)
     D.mon0 = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
     D.stashed = isStash(h);
     D.max0 = IsZoomed(h);
+    D.tiled = isTile(h);
+    D.sent = r;   // nothing to say until it differs from where it started
     DWORD_PTR hit = 0;
     if (D.max0) D.sized = false;
     else if (!m_btn && down(VK_RBUTTON)) D.sized = true;
@@ -439,6 +467,7 @@ void Hooks::dragTick()
             if (m_ev.dragIdle) m_ev.dragIdle();
         }
     }
+    tileResize();
     // A resize lands nowhere: no hairline flash, no arming.
     if (D.sized) { D.prev = p; return; }
     unclip();
@@ -467,11 +496,35 @@ void Hooks::dragTick()
     bool armChanged = holdTick(p, z);
     bool inGutter = side(z) || (D.stashed && z == Area::Focus);
     bool moved = std::abs(p.y - D.lastY) > px(6) || (byCenter && p.x != D.prev.x);
+    // A tile over the stage streams as well: which tile it is over, and
+    // which side of that one, changes as it goes, sideways as much as up
+    // and down.
+    if (D.tiled && z == Area::Focus) {
+        inGutter = true;
+        moved = moved || std::abs(p.x - D.lastX) > px(6);
+    }
     if (D.zone != z || armChanged || (inGutter && moved && D.ticks - D.lastWrite >= 2)) {
-        D.zone = z; D.lastY = p.y; D.lastWrite = D.ticks;
+        D.zone = z; D.lastX = p.x; D.lastY = p.y; D.lastWrite = D.ticks;
         if (m_ev.dragHover) m_ev.dragHover(QString::fromLatin1(name(z)), p.x, p.y, D.h, cx, cy, D.armed);
     }
     D.prev = p;
+}
+
+// A tile's resize, live: its visible rect, whenever it differs from the one
+// last reported. Called as the window says it moved (LOCATIONCHANGE, which
+// follows the hand as closely as the app keeps up, closer than the tick) and
+// from every drag tick (the frame bounds can settle a moment after the
+// event, and the tick is what finds AltSnap's resizes). The other tiles are
+// moved to fit from this, so only this window's own rect is ever read:
+// theirs changing meanwhile says nothing here. A window that started
+// maximized is being restored by its drag, never resized as a tile.
+void Hooks::tileResize()
+{
+    if (!D.active || !D.tiled || !D.sized || D.max0) return;
+    RECT r;
+    if (!Windows::visibleRect(D.h, r) || EqualRect(&r, &D.sent)) return;
+    D.sent = r;
+    if (m_ev.tileResizing) m_ev.tileResizing(D.h, r.left, r.top, r.right - r.left, r.bottom - r.top);
 }
 
 // Where the dragged window's centre is: where it started plus the cursor's
@@ -554,6 +607,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
 
     switch (ev) {
     case EVENT_OBJECT_LOCATIONCHANGE: {
+        if (D.active && h == D.h) tileResize();
         if (h == GetForegroundWindow()) checkFullscreen();
         // A top-level window going maximized, reported once: a stash leaves
         // the stash, and on the stage it fills instead (StashService's Fill).
@@ -747,6 +801,12 @@ bool Hooks::isStash(HWND h)
 {
     std::lock_guard<std::mutex> g(m_mx);
     return m_t.stashes.count(h) > 0;
+}
+
+bool Hooks::isTile(HWND h)
+{
+    std::lock_guard<std::mutex> g(m_mx);
+    return m_t.tiles.count(h) > 0;
 }
 
 // The stash under a point: the window there, or the stash owning it (a

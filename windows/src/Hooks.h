@@ -39,6 +39,11 @@ public:
         double scale = 1.0;            // primary DPI / 96
         std::vector<Zone> zones;
         std::unordered_set<HWND> stashes;
+        // Tiling on the stage (the setting `tiling`): the windows that share
+        // the stage as tiles. Their drags stream over the stage and their
+        // resizes are reported as they go, so the other tiles can follow.
+        std::unordered_set<HWND> tiles;
+        bool tiling = false;
     };
     struct Drop {
         HWND hwnd; int x, y, moved, cx, cy, maxd, ax, ay, w0, h0; bool armed, resized, maximized0;
@@ -50,6 +55,9 @@ public:
         std::function<void(const QString &, int, int, HWND, int, int, bool)> dragHover;
         std::function<void(HWND)> dragBegin;
         std::function<void()> dragIdle;
+        // A tile being resized, as it goes: its visible rect (x, y, w, h),
+        // only when it changed. `dropped` (resized) ends it.
+        std::function<void(HWND, int, int, int, int)> tileResizing;
         std::function<void(const Drop &)> dropped;
         std::function<void(HWND)> shaken;                         // shaken while dragged (ShakeDetector.h)
         std::function<void(const QString &)> hotkey;
@@ -98,6 +106,7 @@ private:
     void dragBegin(HWND h);
     void dragTick();
     void dragEnd(HWND h);
+    void tileResize();
     bool releaseClip(RECT &was);
     void unclip();
     std::pair<int, int> dragCentre(POINT p);
@@ -116,6 +125,7 @@ private:
     HWND stashAt(POINT p);
     HWND stashAt(HWND root);          // root, or the first of its owners that is a stash
     bool isStash(HWND h);
+    bool isTile(HWND h);
     Area zoneAt(int x, int y);
     bool onStage(POINT p);
     int px(int v) const { return int(v * m_t.scale + 0.5); }
@@ -128,7 +138,8 @@ private:
     std::atomic<bool> m_enabled{ false };
     std::mutex m_mx;
     Tracking m_t;                     // guarded by m_mx
-    bool m_hotkeys = false;
+    std::atomic<bool> m_tiling{ false };
+    bool m_hotkeys = false, m_tileKeys = false;   // what is registered now
     HHOOK m_mouse = nullptr;
     HANDLE m_topTimer = nullptr;      // one-shot: put the mouse hook back on top
 
@@ -155,9 +166,11 @@ private:
     // Drag tracker.
     struct {
         bool active = false, stashed = false, armed = false, sized = false, max0 = false, unclipped = false;
+        bool tiled = false;           // a tile when the drag began
+        RECT sent{};                  // a tile's resize: the rect last reported
         HWND h = nullptr;
         HMONITOR mon0 = nullptr;      // the window's monitor at the start
-        int ticks = 0, lastWrite = -100, lastY = -1;
+        int ticks = 0, lastWrite = -100, lastX = -1, lastY = -1;
         POINT p0{}, prev{};
         int cx0 = 0, cy0 = 0, ax = 0, ay = 0, w0 = 0, h0 = 0, maxd = 0;
         POINT hold{};

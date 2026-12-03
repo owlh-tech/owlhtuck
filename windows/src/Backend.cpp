@@ -116,6 +116,25 @@ Backend::Backend(QObject *parent) : QObject(parent)
     };
     ev.dragBegin = [=](HWND h) { post([=] { m_motion.cancel(h); }); };   // in the hand now
     ev.dragIdle = [=] { post([=] { emit dragIdle(); }); };
+    // The other tiles are moved on every one of these, so they must not
+    // queue up behind a busy Qt thread: one is on its way at most, and it
+    // carries the newest rect.
+    ev.tileResizing = [=](HWND h, int x, int y, int w, int ht) {
+        {
+            std::lock_guard<std::mutex> g(m_tileMx);
+            m_tileRect = { h, x, y, w, ht };
+        }
+        if (m_tileDue.exchange(true)) return;
+        post([=] {
+            m_tileDue = false;
+            TileRect r;
+            {
+                std::lock_guard<std::mutex> g(m_tileMx);
+                r = m_tileRect;
+            }
+            emit tileResizing(H(r.hwnd), r.x, r.y, r.w, r.h);
+        });
+    };
     ev.dropped = [=](const Hooks::Drop &o) {
         QVariantMap m{ { "addr", H(o.hwnd) }, { "x", o.x }, { "y", o.y }, { "moved", o.moved },
                        { "cx", o.cx }, { "cy", o.cy }, { "maxd", o.maxd }, { "ax", o.ax }, { "ay", o.ay },
@@ -252,6 +271,10 @@ void Backend::setTracking(const QVariantMap &t)
         HWND h = Windows::fromHex(v.toString());
         if (h) { m_stashes.insert(h); k.stashes.insert(h); }
     }
+    for (const QVariant &v : t.value("tiles").toList()) {
+        if (HWND h = Windows::fromHex(v.toString())) k.tiles.insert(h);
+    }
+    k.tiling = t.value("tiling", false).toBool();
     m_hooks.setTracking(k);
     m_win.setPeek(!k.enabled);
     StashBorders::Overrides own;

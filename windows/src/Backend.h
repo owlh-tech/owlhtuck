@@ -20,6 +20,7 @@
 #include <QVariant>
 #include <atomic>
 #include <memory>
+#include <mutex>
 
 class QSystemTrayIcon;
 class QAction;
@@ -70,7 +71,8 @@ public:
     Q_INVOKABLE void setGutters(const QVariantList &list);
     // What the trackers need: { enabled, byCenter, scale, zones: [{ x0, x1,
     // y0, y1, uy, fl, fr, left, right, byCenter? }], stashes: [hwnd],
-    // borders, borderColors }. `borders` (the setting `stashColor` is
+    // tiles: [hwnd], tiling, borders, borderColors }. `tiles`: the windows
+    // sharing the stage as tiles, with the setting `tiling` on. `borders` (the setting `stashColor` is
     // "border"): the stashes get their app's
     // colour as their window border, or the user's own for that program
     // (`borderColors`, lowercase exe -> "#rrggbb"; StashBorders.h). A
@@ -160,6 +162,9 @@ signals:
     void released();
     void dragHover(const QString &zone, int x, int y, const QString &hwnd, int cx, int cy, bool armed);
     void dragIdle();
+    // A tile being resized by hand, as it goes: its visible rect now. The
+    // newest only: rects the Qt thread had no time for are skipped.
+    void tileResizing(const QString &hwnd, int x, int y, int w, int h);
     // { addr, x, y, moved, cx, cy, maxd, ax, ay, w0, h0, armed, resized, maximized0 }
     void dropped(const QVariantMap &d);
     // A stage window shaken while dragged.
@@ -221,6 +226,12 @@ private:
     QTimer m_displayT;
     QTimer m_windowsT;
     std::atomic<bool> m_windowsDue{ false };   // a windowsChanged is on its way
+    // A tile's resize: the newest rect from the hook thread (guarded by
+    // m_tileMx), and whether a tileResizing that will read it is on its way.
+    struct TileRect { HWND hwnd = nullptr; int x = 0, y = 0, w = 0, h = 0; };
+    std::mutex m_tileMx;
+    TileRect m_tileRect;
+    std::atomic<bool> m_tileDue{ false };
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_enableAct = nullptr;
     bool m_taskbarHidden = false;
