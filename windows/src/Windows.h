@@ -28,6 +28,12 @@ public:
     // app's frame, an installed web app). `order` is the z-order, 0 on top. `normal` is the restored rect (the
     // one a maximized or minimized window comes back to).
     QVariantMap snapshot(const QSet<HWND> &stashes);
+    // Peek: resting on a window's taskbar thumbnail shows that window alone
+    // and turns every other one to glass. Off: the windows snapshot() lists
+    // are kept out of that (DWMWA_EXCLUDED_FROM_PEEK, which Windows takes
+    // from us for another app's window; DWMWA_DISALLOW_PEEK it accepts and
+    // ignores), so resting there changes nothing; on: they get it back.
+    void setPeek(bool on);
 
     // [{ id, name, key, label, x, y, w, h, work: {x, y, w, h},
     //    base: {x, y, w, h}, dpi, primary }]. `base` is the work area without
@@ -96,6 +102,8 @@ private:
     QHash<DWORD, Proc> m_procs;
     QHash<HWND, RECT> m_margins;        // last frame margins seen in the normal state
     QHash<HWND, QString> m_appIds;      // the AppUserModelIDs windows have named
+    bool m_peek = true;
+    QSet<HWND> m_noPeek;                // windows told to stay out of Peek (setPeek)
     QHash<QString, QString> m_appNames; // AppUserModelID -> the app's name in Start (empty: none)
     QMap<QString, std::pair<RECT, RECT>> m_bars;
     // GDI device name -> { key, label }. Asked for every snapshot, and the

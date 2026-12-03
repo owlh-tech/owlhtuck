@@ -77,6 +77,13 @@ public:
     // zone's own `byCenter` (its monitor is wide) stands over the global one.
     Q_INVOKABLE void setTracking(const QVariantMap &t);
     Q_INVOKABLE void resetPointer();
+    // With "activate a window by hovering over it" on, Windows puts the
+    // pointer on a window picked with Alt+Tab, where the window is then: a
+    // stash in its gutter. If it did (the pointer is on the window now, or
+    // gets there in a moment), the pointer goes on to (x, y), where the
+    // window is about to be, instead of staying behind on whatever takes
+    // its place in the gutter. A pointer anywhere else is left alone.
+    Q_INVOKABLE void carryPointer(const QString &hwnd, int x, int y);
     Q_INVOKABLE bool focus(const QString &hwnd);
     // A window's title as it is now: the rail's window list keeps up with
     // tabs and folders while it is open.

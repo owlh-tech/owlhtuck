@@ -168,6 +168,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
 Backend::~Backend()
 {
     m_borders.clear();
+    m_win.setPeek(true);
     suppressSnap(false);
     suppressTaskbar(false);
     m_hooks.stop();
@@ -252,6 +253,7 @@ void Backend::setTracking(const QVariantMap &t)
         if (h) { m_stashes.insert(h); k.stashes.insert(h); }
     }
     m_hooks.setTracking(k);
+    m_win.setPeek(!k.enabled);
     StashBorders::Overrides own;
     const QVariantMap colours = t.value("borderColors").toMap();
     for (auto it = colours.cbegin(); it != colours.cend(); ++it) {
@@ -262,6 +264,22 @@ void Backend::setTracking(const QVariantMap &t)
 }
 
 void Backend::resetPointer() { m_hooks.resetPointer(); }
+
+void Backend::carryPointer(const QString &hwnd, int x, int y)
+{
+    BOOL tracking = FALSE;
+    RECT was;
+    if (!SystemParametersInfoW(SPI_GETACTIVEWINDOWTRACKING, 0, &tracking, 0) || !tracking
+            || !GetWindowRect(Windows::fromHex(hwnd), &was)) return;
+    auto carry = [was, x, y] {
+        POINT p;
+        if (!GetCursorPos(&p) || !PtInRect(&was, p)) return false;
+        SetCursorPos(x, y);
+        return true;
+    };
+    // Windows may move it just after it reports the window in front.
+    if (!carry()) QTimer::singleShot(80, this, [carry] { carry(); });
+}
 
 void Backend::refreshTouchpad()
 {

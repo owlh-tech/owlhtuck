@@ -430,6 +430,17 @@ QString Windows::appName(const QString &aumid)
     return name;
 }
 
+void Windows::setPeek(bool on)
+{
+    if (on == m_peek) return;
+    m_peek = on;
+    if (!on) return;        // snapshot() tells each window as it lists it
+    const BOOL no = FALSE;
+    for (HWND h : std::as_const(m_noPeek))
+        if (IsWindow(h)) DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &no, sizeof(no));
+    m_noPeek.clear();
+}
+
 QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
 {
     std::vector<HWND> all;
@@ -523,12 +534,19 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         c.insert("stashed", stashes.contains(h));
         c.insert("order", order++);
         clients.append(c);
+        if (!m_peek && !m_noPeek.contains(h)) {
+            const BOOL yes = TRUE;
+            DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &yes, sizeof(yes));
+            m_noPeek.insert(h);
+        }
     }
     m_procs = seen;
     for (auto it = m_margins.begin(); it != m_margins.end();)
         it = IsWindow(it.key()) ? std::next(it) : m_margins.erase(it);
     for (auto it = m_appIds.begin(); it != m_appIds.end();)
         it = IsWindow(it.key()) ? std::next(it) : m_appIds.erase(it);
+    for (auto it = m_noPeek.begin(); it != m_noPeek.end();)
+        it = IsWindow(*it) ? std::next(it) : m_noPeek.erase(it);
 
     HWND fg = GetForegroundWindow();
     return { { "clients", clients }, { "monitors", monitors() }, { "active", fg ? hex(fg) : QString() } };

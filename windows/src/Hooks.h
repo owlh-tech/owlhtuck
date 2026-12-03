@@ -144,6 +144,7 @@ private:
     bool m_ptOn = false;
     Rest m_cand, m_sent;
     int m_n = 0;
+    RECT m_candAt{};        // where the stash under the pointer was at the last sample
 
     // Click watch.
     bool m_pStash = false, m_pDown = false;
@@ -174,14 +175,17 @@ private:
     QString m_fsMon;
     // Picks (onForeground; hook thread only). m_fgShell: the foreground
     // window is one of Windows' switchers. m_fgApp: the last one that
-    // wasn't, which a switcher closed without a choice hands the keyboard
-    // back to. m_pick, m_restore: the last pick and the last window that
+    // wasn't. m_before: the one that had the keyboard when the switcher took
+    // it, which a switcher closed without a choice hands it back to.
+    // m_trailing: the switcher has the keyboard again straight after a
+    // pick, on its way out. m_pick, m_restore: the last pick and the last window that
     // came back from minimized, and when, whichever of the two Windows
     // reports first.
     void onForeground(HWND h);
     void onRestored(HWND h);
     bool m_fgShell = false;
-    HWND m_fgApp = nullptr;
+    HWND m_fgApp = nullptr, m_before = nullptr;
+    bool m_trailing = false;
     struct Stamp { HWND h = nullptr; ULONGLONG at = 0; bool restored = false; };
     Stamp m_pick, m_restore;
 };

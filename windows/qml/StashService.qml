@@ -1616,7 +1616,13 @@ QtObject {
     function _onPicked(h, restored) {
         _dbg("picked", h, restored ? "restored" : "")
         if (!enabled) return
-        if (records[h]) { present(h); return }
+        if (records[h]) {
+            // Where it is going: the middle of its stage (carryPointer).
+            var pz = zones[records[h].monitor]
+            if (pz) { var PS = _stage(pz); Backend.carryPointer(h, Math.round(PS.x + PS.w / 2), Math.round(PS.y + PS.h / 2)) }
+            present(h)
+            return
+        }
         if (!restored) return
         _query(function(st) {
             var c = st.byAddr[h], z = c ? zones[c.monitor] : null

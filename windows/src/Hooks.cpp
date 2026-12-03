@@ -316,8 +316,15 @@ void Hooks::pointerTick()
     if (!skip) {
         HWND s = stashAt(root);
         Rest now{ s, s ? Where::On : onStage(p) ? Where::Stage : Where::Edge };
-        if (now == m_cand) ++m_n;
-        else { m_cand = now; m_n = 1; }
+        // The pointer rests on a stash only while the stash is still: one
+        // that is travelling passed under the pointer, the pointer didn't
+        // come to it (a window swapped off the stage slides out from under
+        // a pointer lying there, and would be taken for hovered and come
+        // straight back out). Counted again from where it stops.
+        RECT at{};
+        if (s) GetWindowRect(s, &at);
+        if (now == m_cand && EqualRect(&at, &m_candAt)) ++m_n;
+        else { m_cand = now; m_candAt = at; m_n = 1; }
         if (m_n < PT_TICKS) return;
         if (now != m_sent) {
             m_sent = now;
@@ -601,6 +608,12 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
 // there. Not the window that had the keyboard before the switcher did: it
 // gets it back when the switcher is closed without a choice (Escape in
 // Alt+Tab, a click on the clock), and nobody picked that.
+// Alt+Tab takes the keyboard once more as it closes, a moment after handing
+// it to the pick (measured: 30 ms after), and whatever comes to the front
+// after that wasn't picked either: with Windows activating the window
+// under the pointer, that was the window just swapped off the stage,
+// sliding into its gutter under a pointer lying there, which was then
+// swapped straight back.
 namespace {
 
 // The taskbar and its thumbnails, Alt+Tab and Task View (and the window
@@ -618,6 +631,7 @@ bool switcher(HWND h)
 }
 
 constexpr ULONGLONG PICK_MS = 1000;   // a pick and its restore belong together within this
+constexpr ULONGLONG TRAIL_MS = 300;   // a switcher back this soon after a pick is the same one, closing
 
 } // namespace
 
@@ -625,11 +639,22 @@ void Hooks::onForeground(HWND h)
 {
     const bool was = m_fgShell;
     m_fgShell = switcher(h) && !Windows::ownProcess(h);
-    if (m_fgShell) return;
-    const HWND before = m_fgApp;
-    m_fgApp = h;
-    if (!was || h == before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
+    if (m_debug) {
+        wchar_t cls[64] = {};
+        GetClassNameW(h, cls, 64);
+        debug(QStringLiteral("foreground %1 %2%3").arg(Windows::hex(h), QString::fromWCharArray(cls),
+                                                    m_fgShell ? QStringLiteral(" (switcher)") : QString()));
+    }
     const ULONGLONG now = GetTickCount64();
+    if (m_fgShell) {
+        if (!was) {
+            m_trailing = m_pick.h && now - m_pick.at < TRAIL_MS;
+            if (!m_trailing) m_before = m_fgApp;
+        }
+        return;
+    }
+    m_fgApp = h;
+    if (!was || m_trailing || h == m_before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
     const bool restored = IsIconic(h) || (m_restore.h == h && now - m_restore.at < PICK_MS);
     m_pick = { h, now, restored };
     m_ev.picked(h, restored);
