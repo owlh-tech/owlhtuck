@@ -7,6 +7,7 @@
 #include <functional>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -205,4 +206,8 @@ private:
     bool m_trailing = false;
     struct Stamp { HWND h = nullptr; ULONGLONG at = 0; bool restored = false; };
     Stamp m_pick, m_restore;
+    // When each top-level window last went from hidden to shown: one an app
+    // has just shown (a new window, one brought back from its tray icon)
+    // was not picked, whatever had the keyboard before it.
+    std::unordered_map<HWND, ULONGLONG> m_shownAt;
 };

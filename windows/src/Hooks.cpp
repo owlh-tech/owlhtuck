@@ -638,6 +638,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     case EVENT_SYSTEM_MINIMIZEEND: onRestored(h); break;
     case EVENT_OBJECT_UNCLOAKED:
     case EVENT_OBJECT_SHOW: {
+        if (ev == EVENT_OBJECT_SHOW && GetAncestor(h, GA_ROOT) == h) m_shownAt[h] = GetTickCount64();
         onShown(h);
         wchar_t cls[32];
         if (!GetClassNameW(h, cls, 32)) break;
@@ -648,7 +649,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     }
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
-        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); }
+        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); m_shownAt.erase(h); }
         if (isStash(h) || isTile(h)) {
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
         }
@@ -710,9 +711,30 @@ void Hooks::onForeground(HWND h)
     }
     m_fgApp = h;
     if (!was || m_trailing || h == m_before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
-    const bool restored = IsIconic(h) || (m_restore.h == h && now - m_restore.at < PICK_MS);
-    m_pick = { h, now, restored };
-    m_ev.picked(h, restored);
+    // The window that had the keyboard went away in this very interaction
+    // (minimized or closed from its taskbar button or thumbnail): Windows
+    // hands the keyboard to the next window down, and nobody picked that.
+    if (m_before && (!IsWindow(m_before) || !IsWindowVisible(m_before) || IsIconic(m_before))) {
+        debug(QStringLiteral("no pick: %1 went away").arg(Windows::hex(m_before)));
+        return;
+    }
+    // A modal dialog in front of the window picked: the pick is its owner's.
+    HWND t = h;
+    const HWND owner = GetAncestor(h, GA_ROOTOWNER);
+    if (owner && owner != h && IsWindowVisible(owner) && !IsWindowEnabled(owner)) t = owner;
+    const bool restored = IsIconic(t) || (m_restore.h == t && now - m_restore.at < PICK_MS);
+    // A window its app has only just shown (a new one, started from a pinned
+    // taskbar button; one brought back by a click on its icon in the
+    // notification area) was shown, not picked. It still counts as the last
+    // pick for a restore that follows, and for the switcher on its way out.
+    const auto shown = m_shownAt.find(t);
+    const bool fresh = !m_known.count(t) || (shown != m_shownAt.end() && now - shown->second < PICK_MS);
+    m_pick = { t, now, restored };
+    if (fresh && !restored) {
+        debug(QStringLiteral("no pick: %1 was just shown").arg(Windows::hex(t)));
+        return;
+    }
+    m_ev.picked(t, restored);
 }
 
 // Back from minimized. Windows reports this before or after the window
@@ -740,10 +762,13 @@ void Hooks::onShown(HWND h)
     if (!m_enabled) return;
     POINT p{};
     GetCursorPos(&p);
-    // A dialog is no new app window: it is only centred on its stage.
+    // A dialog is no new app window: it is only centred on its stage. Not
+    // one that shows in the middle of a drag (a pane or a tab torn off its
+    // window): that one is going where the hand takes it.
     if (Windows::dialogLike(h)) {
-        const HWND owner = GetAncestor(h, GA_ROOTOWNER);
-        if (m_ev.dialog) m_ev.dialog(h, owner != h ? owner : nullptr, p.x, p.y);
+        const bool dragged = m_btn && (std::abs(p.x - m_downAt.x) > px(8) || std::abs(p.y - m_downAt.y) > px(8));
+        const HWND owner = Windows::realOwner(h) ? GetAncestor(h, GA_ROOTOWNER) : nullptr;
+        if (m_ev.dialog && !dragged) m_ev.dialog(h, owner != h ? owner : nullptr, p.x, p.y);
         return;
     }
     if (!m_ev.opened || !isAppWindow(h)) return;
