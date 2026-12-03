@@ -143,7 +143,14 @@ public:
     Q_INVOKABLE void openShell(const QString &what, const QString &monitorId = QString());
     // Pocket is hosted while `startButton` is "pocket" (PocketHosting.h);
     // `motion` is passed on to it.
-    Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) { m_pocket.setWanted(on, motion, stashing); }
+    Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) {
+        m_pocket.setWanted(on && !tuckOff("pocket"), motion, stashing);
+    }
+    // TUCK_OFF (a comma list): parts of tuck left out, for finding which one
+    // causes a misbehaviour (pocket, touchpad, borders; the hooks read it too).
+    static bool tuckOff(const char *what) {
+        return qEnvironmentVariable("TUCK_OFF").split(QLatin1Char(',')).contains(QLatin1String(what));
+    }
     // Where Pocket opens: "cursor", "primary" or a monitor's key
     // (PocketHosting::setScreen).
     Q_INVOKABLE void setPocketScreen(const QString &screen) { m_pocket.setScreen(screen); }

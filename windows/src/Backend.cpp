@@ -67,7 +67,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
         m_borders.reassert();
         if (m_bordersSince.elapsed() > 700) m_bordersT.stop();
     });
-    connect(this, &Backend::foreground, this, [this] {
+    if (!tuckOff("borders")) connect(this, &Backend::foreground, this, [this] {
         m_borders.reassert();
         m_bordersSince.start();
         m_bordersT.start();
@@ -204,7 +204,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_hooks.start(std::move(ev));
 
     refreshTouchpad();
-    m_touchpad.start({
+    if (!tuckOff("touchpad")) m_touchpad.start({
         [=](bool left, double dx, double dy) {
             post([=] { emit touchSwipe(left ? QStringLiteral("left") : QStringLiteral("right"), dx, dy); });
         },

@@ -90,11 +90,20 @@ void Hooks::setTracking(const Tracking &t)
 
 void Hooks::resetPointer() { PostThreadMessageW(m_tid, MsgReset, 0, 0); }
 
+// TUCK_OFF (a comma list, for finding which part of tuck causes a
+// misbehaviour): mousehook, keyhook, winevents leave that hook out.
+static bool tuckOff(const char *what)
+{
+    return qEnvironmentVariable("TUCK_OFF").split(QLatin1Char(',')).contains(QLatin1String(what));
+}
+
 void Hooks::run()
 {
-    m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
-    if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
-    HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
+    if (!tuckOff("mousehook")) m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
+    if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed or off: %1").arg(GetLastError()));
+    HHOOK keys = tuckOff("keyhook") ? nullptr : SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
+    const bool events = !tuckOff("winevents");
+    if (!events && m_ev.log) m_ev.log(QStringLiteral("window event hooks off"));
     const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
     // What is there already is not new. But for the frames of packaged apps
     // that turn out to be parked (watchFrame): the probe says so in a moment.
@@ -105,15 +114,17 @@ void Hooks::run()
         self->watchFrame(h);
         return TRUE;
     }, reinterpret_cast<LPARAM>(this));
+    auto hook = [events](DWORD a, DWORD b, WINEVENTPROC p, DWORD pid, DWORD f) {
+        return events ? SetWinEventHook(a, b, nullptr, p, pid, 0, f) : nullptr;
+    };
     HWINEVENTHOOK hooks[] = {
-        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, winEventProc, 0, 0, flags),
+        hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, winEventProc, 0, flags),
+        hook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZEEND, winEventProc, 0, flags),
+        hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, winEventProc, 0, flags),
+        hook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, winEventProc, 0, flags),
+        hook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, winEventProc, 0, flags),
         // Only tuck's own process: the other hooks skip it.
-        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, ownForegroundProc,
-                        GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT),
+        hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, ownForegroundProc, GetCurrentProcessId(), WINEVENT_OUTOFCONTEXT),
     };
 
     // The ticks run on waitable timers the loop waits on next to its
