@@ -879,6 +879,27 @@ bool switcher(HWND h)
     HWND root = GetAncestor(h, GA_ROOT);
     if (!root || !GetClassNameW(root, cls, 64)) return false;
     for (const wchar_t *c : classes) if (!wcscmp(cls, c)) return true;
+    // The shell's own popups, opened from the taskbar: Start, Search, the
+    // notification area's overflow, Quick Settings. Part of the taskbar, as
+    // a switcher: closing one hands the keyboard back to the window that
+    // had it, which nobody picked (it came out of the stash, measured).
+    if (wcscmp(cls, L"Windows.UI.Core.CoreWindow") && wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland")
+        && wcscmp(cls, L"ControlCenterWindow") && wcscmp(cls, L"NotifyIconOverflowWindow"))
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(root, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return false;
+    wchar_t path[MAX_PATH];
+    DWORD n = MAX_PATH;
+    const bool got = QueryFullProcessImageNameW(p, 0, path, &n);
+    CloseHandle(p);
+    if (!got) return false;
+    const wchar_t *exe = wcsrchr(path, L'\\');
+    exe = exe ? exe + 1 : path;
+    static const wchar_t *const shell[] = { L"explorer.exe", L"StartMenuExperienceHost.exe", L"SearchHost.exe",
+                                            L"ShellExperienceHost.exe", L"ShellHost.exe" };
+    for (const wchar_t *s : shell) if (!_wcsicmp(exe, s)) return true;
     return false;
 }
 
