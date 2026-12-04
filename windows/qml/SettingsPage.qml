@@ -581,6 +581,7 @@ Item {
                 width: parent.width
                 glyph: ""
                 title: "Win+Alt+H / L takes all the app's windows"
+                description: "Win+Alt+Left / Right too"
                 FluentToggle {
                     anchors.verticalCenter: parent.verticalCenter
                     checked: page.val("stashAppWindows")

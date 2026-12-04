@@ -22,11 +22,14 @@ enum : UINT {
     MsgJump,
 };
 
-// Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here.
+// Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here. The
+// arrows are the side keys too, as on the Mac.
 struct Hotkey { int id; UINT vk; const char *name; };
 const Hotkey kHotkeys[] = {
     { 1, 'H', "left" },
     { 2, 'L', "right" },
+    { 7, VK_LEFT, "left" },
+    { 8, VK_RIGHT, "right" },
     { 3, VK_RETURN, "unstash" },
     { 4, VK_SPACE, "others" },
     { 5, 'U', "restoreAll" },
@@ -47,6 +50,17 @@ constexpr int TOP_MS = 30;
 constexpr int HOLD_MS = 450, HOLD_SLOP = 12, DISARM = 48, TRAVEL = 80;
 
 bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
+
+QString keyName(UINT vk)
+{
+    switch (vk) {
+    case VK_RETURN: return QStringLiteral("Return");
+    case VK_SPACE: return QStringLiteral("Space");
+    case VK_LEFT: return QStringLiteral("Left");
+    case VK_RIGHT: return QStringLiteral("Right");
+    default: return QString(QChar(vk));
+    }
+}
 bool switcher(HWND h);   // Picks, below
 
 } // namespace
@@ -330,9 +344,7 @@ void Hooks::syncHotkeys()
             if (!want) { UnregisterHotKey(nullptr, k.id); continue; }
             if (!RegisterHotKey(nullptr, k.id, MOD_WIN | MOD_ALT | MOD_NOREPEAT, k.vk) && m_ev.log)
                 m_ev.log(QStringLiteral("hotkey Win+Alt+%1 (%2) is taken by another app")
-                             .arg(k.vk == VK_RETURN ? QStringLiteral("Return") : k.vk == VK_SPACE ? QStringLiteral("Space")
-                                                                                                  : QString(QChar(k.vk)))
-                             .arg(QString::fromLatin1(k.name)));
+                             .arg(keyName(k.vk), QString::fromLatin1(k.name)));
         }
     }
     // The tile keys come and go with the setting, on their own: the others

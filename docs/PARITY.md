@@ -32,7 +32,8 @@ The rail is Windows only by design and is not listed.
         button. Windows that are always on top are left alone too.)
 - [x] **Window title on spines**, setting `spineTitles`, off by default.
       (Windows side done. A last " - Name" repeating the app's name is left out.)
-- [ ] **Arrow keys:** Win+Alt+Left/Right as aliases for the side keys.
+- [x] **Arrow keys:** Win+Alt+Left/Right as aliases for the side keys.
+      (Windows side done. As on the Mac, no Shift variant: Win+Alt+Shift+H / L stay the tile keys.)
 - [ ] **Hairline off by default** (still a toggle).
 - [ ] **Unread badges on spines**, as a setting, off by default. Investigate first:
       Windows has no public API for taskbar badges; the taskbar's UI Automation

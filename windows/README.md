@@ -96,7 +96,7 @@ does). A change applies at once.
 
 | Keys | |
 | --- | --- |
-| Win+Alt+H / L | stash the focused window left / right (with `stashAppWindows`, its app's other windows on the stage go too) |
+| Win+Alt+H / L, Win+Alt+Left / Right | stash the focused window left / right (with `stashAppWindows`, its app's other windows on the stage go too) |
 | Win+Alt+Return | the focused window takes the stage, filling it: a stash comes out, and every other window on the stage is stashed |
 | Win+Alt+Space | stash every other window on the stage (the one kept is not resized) |
 | Win+Alt+U | restore all |
