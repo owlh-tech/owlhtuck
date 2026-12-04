@@ -103,7 +103,7 @@ QtObject {
     // A spine shows its app's unread count as a red badge (Backdrop.qml):
     // what the app's taskbar button says (Backend.watchBadges), else a
     // "(3)" in the window's title. Per app, as on the Mac.
-    property bool   badges: false
+    property bool   badges: true
     // What the taskbar's buttons say, while badges are read:
     // [{ appId, name, badge }] (Backend.taskbarBadges).
     property var    taskbarButtons: []

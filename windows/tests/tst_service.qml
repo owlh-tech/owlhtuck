@@ -1256,8 +1256,8 @@ TestCase {
         svc.command("right", ["n"])
         tryVerify(function() { return spineOf("t1") && spineOf("t2") && spineOf("o") && spineOf("n") })
     }
-    function test_badges_are_off_by_default() {
-        startBadged()
+    function test_no_badges_with_the_setting_off() {
+        startBadged({ badges: false })
         verify(!Backend.badgeWatch)
         Backend.taskbarBadges([teams, outlook])
         wait(250)
