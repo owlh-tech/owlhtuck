@@ -375,7 +375,7 @@ final class StashController {
     @discardableResult
     private func fill(_ w: AXWindow, _ area: Rect) -> Rect? {
         guard let got = w.place(area) else { return nil }
-        let at = fitted(got, in: area)
+        let at = fitted(got, in: area, stage: ids[w].flatMap(tileStage))
         let end = at.nearlyEquals(got) ? got : w.place(at)
         if let id = ids[w] { filled[id] = end; userShaped.remove(id); insisted[id] = nil }
         return end
@@ -407,6 +407,12 @@ final class StashController {
     /// Var fönstret ska ligga på scenen: sin ruta med tiling, annars hela scenen.
     private func stageFrame(_ id: Int, on z: Zones) -> Rect {
         settings.tiling ? model.tileFrame(id, stage: z.stage, gap: settings.tileGap) ?? z.stage : z.stage
+    }
+
+    /// Scenen ett tilat fönster delar, annars nil.
+    private func tileStage(_ id: Int) -> Rect? {
+        guard settings.tiling, let sid = model.tileScreen(id) else { return nil }
+        return zones[sid]?.stage
     }
 
     /// Fönstret blir huvud på `z`: med tiling delar det scenen med de andra, annars är det ensamt.
@@ -713,7 +719,7 @@ final class StashController {
         }
         let start = drawerStart(from: cur, to: f)
         let got = w.place(start) ?? start          // vägrad storlek: glid i den storlek appen tog
-        let end = fitted(got, in: f)               // fast storlek: glid till mitten
+        let end = fitted(got, in: f, stage: tileStage(id))   // fast storlek: glid till mitten
         animator.move(id, w, from: got, to: end) { [weak self] in
             self?.filled[id] = w.place(end.x == f.x && end.y == f.y ? f : end)
             then()
@@ -819,8 +825,12 @@ final class StashController {
         case .none:
             if let id = d.stashID { real[id] = nil; refresh() }      // tillbaka på sin plats
             else if settings.tiling, let id = ids[d.w], model.isTile(id) {
-                // Över ett annat tilat fönster: de byter rutor. Annars tillbaka i sin egen ruta.
+                // Över ett annat tilat fönster: de byter rutor. På en annan skärms scen: det läggs
+                // sist i tilingen där. På en skärm utan tuck: det lämnar tilingen och stannar där.
+                // Annars tillbaka i sin egen ruta.
                 if let t = d.swapWith { model.swapTiles(id, t) }
+                else if let z = d.zones, z.screenID != model.tileScreen(id) { model.addTile(id, pre: d.frame, on: z.screenID) }
+                else if d.zones == nil, Screen.at(p) != nil { model.removeTile(id) }
                 tileTargets[id] = nil
                 refresh()
             }
@@ -855,8 +865,11 @@ final class StashController {
         guard let z = d.zones else { return nil }
         switch d.drop {
         case .none:
-            guard let t = d.swapWith, let z = d.zones else { return nil }
-            return model.tileFrame(t, stage: z.stage, gap: settings.tileGap)
+            if let t = d.swapWith { return model.tileFrame(t, stage: z.stage, gap: settings.tileGap) }
+            // Ett tilat fönster över en annan skärms scen: rutan det får när det läggs sist där.
+            guard settings.tiling, d.stashID == nil, let id = ids[d.w], let from = model.tileScreen(id),
+                  from != z.screenID else { return nil }
+            return model.tileRects(on: z.screenID, stage: z.stage, gap: settings.tileGap, extra: 1).last
         case .side(let side):
             var m = model
             let id = d.stashID ?? -1
