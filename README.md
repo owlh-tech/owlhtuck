@@ -79,7 +79,7 @@ can't do what the spec says, it does the closest thing and its deviation file sa
 | Action | macOS | Windows |
 | --- | --- | --- |
 | Stash the focused window left / right | `⌘⌥H` / `⌘⌥L` | `Win+Alt+H` / `Win+Alt+L` |
-| Take a stash out (it fills the stage) | `⌘⌥Return` | `Win+Alt+Return` |
+| Take a stash out (it fills the stage), or leave the focused window alone on the stage | `⌘⌥Return` | `Win+Alt+Return` |
 | Stash every other window | `⌘⌥M` or shake | `Win+Alt+Space` or shake |
 | Swap a stash with the stage window | `⌘⌥J` or `⌘⌥`+click | `Win+Alt+J` or `Win+Alt`+click |
 | Put everything back | `⌘⌥U` | `Win+Alt+U` |

@@ -1,15 +1,19 @@
 #pragma once
 
+#include "ParkedProbe.h"
 #include "ShakeDetector.h"
 
 #include <QString>
 #include <atomic>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
 #include <windows.h>
 
 // The input half: everything that REPORTS what happened. It never moves a
@@ -72,6 +76,13 @@ public:
         // A top-level app window shown for the first time (not a dialog, a
         // popup or a tool window), and where the pointer was then.
         std::function<void(HWND, int, int)> opened;
+        // The window with the keyboard came to lie on another monitor
+        // without being dragged there (Win+Shift+Arrow, or its app's doing).
+        std::function<void(HWND)> moved;
+        // A dialog or settings-style window (Windows::dialogLike) shown for
+        // the first time: the window that owns it at the root (or null), and
+        // where the pointer was then.
+        std::function<void(HWND, HWND, int, int)> dialog;
         std::function<void()> windows;                            // a top-level window came, went or changed state
         std::function<void(const QString &)> fullscreen;          // monitors showing a fullscreen window, joined by '|', or ""
         std::function<void()> taskbarShown;                       // Explorer showed a taskbar
@@ -91,6 +102,9 @@ private:
     static LRESULT CALLBACK mouseProc(int code, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK keyProc(int code, WPARAM wp, LPARAM lp);
     static void CALLBACK winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD);
+    // The keyboard going to one of tuck's own windows (Pocket, the rail),
+    // which winEventProc never hears of: only m_fgApp is kept up to date.
+    static void CALLBACK ownForegroundProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD);
 
     void run();
     void onMessage(MSG &msg);
@@ -102,6 +116,12 @@ private:
     void onPress(POINT p);
     void onRelease();
     void onWinEvent(DWORD ev, HWND h);
+    void noteMove(POINT p, DWORD flags);
+    // TUCK_DEBUG only (hook thread): where the last move left the pointer,
+    // and a jump waiting to be told (noteMove).
+    POINT m_lastMove{};
+    bool m_moveSeen = false, m_jumpDue = false;
+    struct { POINT from, to; bool injected; } m_jump{};
     void pointerTick();
     void dragBegin(HWND h);
     void dragTick();
@@ -126,6 +146,11 @@ private:
     HWND stashAt(HWND root);          // root, or the first of its owners that is a stash
     bool isStash(HWND h);
     bool isTile(HWND h);
+    void fgMoved(HWND h);
+    void watchFrame(HWND h);
+    void askFrames();
+    void frameParked(HWND h, unsigned gen);
+    template <typename F> void alone(F work);
     Area zoneAt(int x, int y);
     bool onStage(POINT p);
     int px(int v) const { return int(v * m_t.scale + 0.5); }
@@ -191,14 +216,41 @@ private:
     // wasn't. m_before: the one that had the keyboard when the switcher took
     // it, which a switcher closed without a choice hands it back to.
     // m_trailing: the switcher has the keyboard again straight after a
-    // pick, on its way out. m_pick, m_restore: the last pick and the last window that
+    // pick, on its way out (until TRAIL_MS after the pick: a switcher seen
+    // later is a new one). m_pick, m_restore: the last pick and the last window that
     // came back from minimized, and when, whichever of the two Windows
     // reports first.
     void onForeground(HWND h);
     void onRestored(HWND h);
     bool m_fgShell = false;
     HWND m_fgApp = nullptr, m_before = nullptr;
+    // m_before, once it was seen minimized, hidden or destroyed while the
+    // switcher had the keyboard.
+    HWND m_went = nullptr;
     bool m_trailing = false;
+    // When a switcher was last pressed (onPress), until the change that
+    // press makes has been seen: a secondary monitor's taskbar never takes
+    // the keyboard, so the press stands in for it.
+    ULONGLONG m_pressShell = 0;
+    bool switcherPressed() const;
     struct Stamp { HWND h = nullptr; ULONGLONG at = 0; bool restored = false; };
     Stamp m_pick, m_restore;
+    // When each top-level window last went from hidden to shown: one an app
+    // has just shown (a new window, one brought back from its tray icon)
+    // was not picked, whatever had the keyboard before it.
+    std::unordered_map<HWND, ULONGLONG> m_shownAt;
+    // Packaged apps (hook thread only). m_frames: the known frames that are
+    // cloaked, each with the number of its cloaking, until they are
+    // uncloaked, destroyed or found parked (m_probe asks, on its own
+    // thread, and answers with MsgParked).
+    std::unordered_map<HWND, unsigned> m_frames;
+    unsigned m_frameGen = 0;
+    ParkedProbe m_probe;
+    // Some work of this thread is under way (alone), and the WinEvents that
+    // arrived meanwhile, in order.
+    bool m_busy = false;
+    std::deque<std::pair<DWORD, HWND>> m_late;
+    // The foreground window and the monitor it was last seen on (fgMoved).
+    HWND m_fgMonWin = nullptr;
+    HMONITOR m_fgMon = nullptr;
 };

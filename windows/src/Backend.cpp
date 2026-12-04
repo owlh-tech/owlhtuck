@@ -67,7 +67,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
         m_borders.reassert();
         if (m_bordersSince.elapsed() > 700) m_bordersT.stop();
     });
-    connect(this, &Backend::foreground, this, [this] {
+    if (!tuckOff("borders")) connect(this, &Backend::foreground, this, [this] {
         m_borders.reassert();
         m_bordersSince.start();
         m_bordersT.start();
@@ -76,20 +76,47 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
+        QElapsedTimer t;
+        t.start();
         refreshMonitors();
+        if (debug() && t.elapsed() > 100) qWarning("[slow] refreshMonitors %lld ms", t.elapsed());
         emit displaysChanged();
     });
+    // A tick every 100 ms: one that comes much later means this thread was
+    // held up (and with it the service, the rails and Pocket).
+    if (debug()) {
+        m_stall = std::make_unique<StallWatch>();
+        m_stallT.setInterval(100);
+        m_stallAt.start();
+        connect(&m_stallT, &QTimer::timeout, this, [this] {
+            m_stall->beat();
+            const qint64 gap = m_stallAt.restart();
+            const QStringList looks = m_stall->take();
+            if (gap <= 500) return;
+            qWarning("[slow] main thread held up %lld ms", gap);
+            for (const QString &l : looks) qWarning("[slow]   %s", qPrintable(l));
+        });
+        m_stallT.start();
+    }
     // The names go at once, not when the burst has settled: a monitor
     // swapped for another on the same output keeps its GDI name, and a
     // snapshot meanwhile would hand the service the old one's key (and with
     // it the old one's on or off).
-    auto displays = [this] { m_win.forgetMonitorNames(); m_displayT.start(); };
-    connect(qApp, &QGuiApplication::screenAdded, this, displays);
-    connect(qApp, &QGuiApplication::screenRemoved, this, displays);
-    connect(qApp, &QGuiApplication::primaryScreenChanged, this, displays);
+    // With TUCK_DEBUG, what started a burst (the first of it only).
+    auto displays = [this](const char *why) {
+        if (!m_displayT.isActive()) {
+            if (debug()) qWarning("[display] change: %s", why);
+            emit displaysChanging();
+        }
+        m_win.forgetMonitorNames();
+        m_displayT.start();
+    };
+    connect(qApp, &QGuiApplication::screenAdded, this, [displays] { displays("screen added"); });
+    connect(qApp, &QGuiApplication::screenRemoved, this, [displays] { displays("screen removed"); });
+    connect(qApp, &QGuiApplication::primaryScreenChanged, this, [displays] { displays("primary changed"); });
 
     m_bars = std::make_unique<AppBars>(AppBars::Events{
-        displays,
+        [displays] { displays("appbar window (display, dpi, work area or explorer)"); },
         [this](const QString &cmd) {
             QStringList parts = cmd.split(' ', Qt::SkipEmptyParts);
             if (!parts.isEmpty()) emit command(parts.takeFirst(), parts);
@@ -151,6 +178,10 @@ Backend::Backend(QObject *parent) : QObject(parent)
     ev.picked = [=](HWND h, bool restored) { post([=] { emit picked(H(h), restored); }); };
     ev.maximized = [=](HWND h) { post([=] { emit maximized(H(h)); }); };
     ev.opened = [=](HWND h, int x, int y) { post([=] { emit windowOpened(H(h), x, y); }); };
+    ev.moved = [=](HWND h) { post([=] { emit monitorChanged(H(h)); }); };
+    ev.dialog = [=](HWND h, HWND owner, int x, int y) {
+        post([=] { emit dialogOpened(H(h), owner ? H(owner) : QString(), x, y); });
+    };
     ev.title = [=](HWND h, const QString &t) { post([=] { emit titleChanged(H(h), t); }); };
     // At most one windowsChanged per beat, however busy the event stream;
     // the flag keeps the hook thread from posting once per event meanwhile.
@@ -173,7 +204,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_hooks.start(std::move(ev));
 
     refreshTouchpad();
-    m_touchpad.start({
+    if (!tuckOff("touchpad")) m_touchpad.start({
         [=](bool left, double dx, double dy) {
             post([=] { emit touchSwipe(left ? QStringLiteral("left") : QStringLiteral("right"), dx, dy); });
         },
@@ -209,12 +240,22 @@ void Backend::post(std::function<void()> fn)
     QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
 }
 
-QVariantMap Backend::snapshot() { return m_win.snapshot(m_stashes); }
+QVariantMap Backend::snapshot()
+{
+    QElapsedTimer t;
+    t.start();
+    QVariantMap s = m_win.snapshot(m_stashes);
+    if (debug() && t.elapsed() > 100) qWarning("[slow] snapshot %lld ms", t.elapsed());
+    return s;
+}
 
 void Backend::apply(const QVariantList &ops)
 {
+    QElapsedTimer t;
+    t.start();
     m_motion.cancelMoves(ops);
     m_win.apply(ops);
+    if (debug() && t.elapsed() > 100) qWarning("[slow] apply of %d ops %lld ms", int(ops.size()), t.elapsed());
 }
 
 void Backend::animate(const QVariantList &ops, int ms) { m_motion.animate(ops, ms); }
@@ -294,9 +335,10 @@ void Backend::carryPointer(const QString &hwnd, int x, int y)
     RECT was;
     if (!SystemParametersInfoW(SPI_GETACTIVEWINDOWTRACKING, 0, &tracking, 0) || !tracking
             || !GetWindowRect(Windows::fromHex(hwnd), &was)) return;
-    auto carry = [was, x, y] {
+    auto carry = [this, hwnd, was, x, y] {
         POINT p;
         if (!GetCursorPos(&p) || !PtInRect(&was, p)) return false;
+        if (debug()) qWarning("[pointer] tuck carries it from %ld %ld to %d %d with %s", p.x, p.y, x, y, qPrintable(hwnd));
         SetCursorPos(x, y);
         return true;
     };
@@ -314,6 +356,10 @@ void Backend::refreshTouchpad()
 }
 
 bool Backend::focus(const QString &hwnd) { return m_win.focus(Windows::fromHex(hwnd)); }
+
+QVariantMap Backend::dialogInfo(const QString &hwnd) { return m_win.dialog(Windows::fromHex(hwnd)); }
+
+void Backend::moveWindow(const QString &hwnd, int x, int y) { Windows::moveOnly(Windows::fromHex(hwnd), x, y); }
 
 bool Backend::hasJson(const QString &name) const { return QFileInfo::exists(m_store.path(name)); }
 

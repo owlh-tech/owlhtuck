@@ -578,13 +578,13 @@ Item {
             SettingsCard {
                 width: parent.width
                 glyph: ""
-                title: "Open new windows on the stage"
-                description: "Filling the stage of the monitor the pointer is on. Dialogs and popups open where their app puts them"
+                title: "New windows fill the stage"
+                description: "A new window opens on the stage of the monitor the pointer is on, as its main window: the one before is stashed. Off, it keeps the size its app gives it, centred on the stage"
                 FluentToggle {
-                    objectName: "openOnStageToggle"
+                    objectName: "fillNewWindowsToggle"
                     anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("openOnStage")
-                    onToggled: (on) => page.put("openOnStage", on)
+                    checked: page.val("fillNewWindows")
+                    onToggled: (on) => page.put("fillNewWindows", on)
                 }
             }
             SettingsCard {

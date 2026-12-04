@@ -4,6 +4,7 @@
 #include "Hooks.h"
 #include "Motion.h"
 #include "PocketHosting.h"
+#include "StallWatch.h"
 #include "StashBorders.h"
 #include "Status.h"
 #include "Store.h"
@@ -87,6 +88,11 @@ public:
     // its place in the gutter. A pointer anywhere else is left alone.
     Q_INVOKABLE void carryPointer(const QString &hwnd, int x, int y);
     Q_INVOKABLE bool focus(const QString &hwnd);
+    // A dialog's place, program and monitor (Windows::dialog), and a move
+    // that leaves its size alone (Windows::moveOnly): how dialogs are
+    // centred on their stage.
+    Q_INVOKABLE QVariantMap dialogInfo(const QString &hwnd);
+    Q_INVOKABLE void moveWindow(const QString &hwnd, int x, int y);
     // A window's title as it is now: the rail's window list keeps up with
     // tabs and folders while it is open.
     Q_INVOKABLE QString titleOf(const QString &hwnd) const;
@@ -137,7 +143,14 @@ public:
     Q_INVOKABLE void openShell(const QString &what, const QString &monitorId = QString());
     // Pocket is hosted while `startButton` is "pocket" (PocketHosting.h);
     // `motion` is passed on to it.
-    Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) { m_pocket.setWanted(on, motion, stashing); }
+    Q_INVOKABLE void hostPocket(bool on, bool motion, bool stashing) {
+        m_pocket.setWanted(on && !tuckOff("pocket"), motion, stashing);
+    }
+    // TUCK_OFF (a comma list): parts of tuck left out, for finding which one
+    // causes a misbehaviour (pocket, touchpad, borders; the hooks read it too).
+    static bool tuckOff(const char *what) {
+        return qEnvironmentVariable("TUCK_OFF").split(QLatin1Char(',')).contains(QLatin1String(what));
+    }
     // Where Pocket opens: "cursor", "primary" or a monitor's key
     // (PocketHosting::setScreen).
     Q_INVOKABLE void setPocketScreen(const QString &screen) { m_pocket.setScreen(screen); }
@@ -182,10 +195,20 @@ signals:
     void picked(const QString &hwnd, bool restored);
     // A new app window shown (Hooks::onShown), and where the pointer was.
     void windowOpened(const QString &hwnd, int x, int y);
+    // The window with the keyboard is on another monitor than it was, and
+    // was not dragged there (Hooks::fgMoved): Win+Shift+Arrow.
+    void monitorChanged(const QString &hwnd);
+    // A dialog or settings-style window shown for the first time
+    // (Hooks::onShown): the window that owns it ("" for none), and where the
+    // pointer was.
+    void dialogOpened(const QString &hwnd, const QString &owner, int x, int y);
     void titleChanged(const QString &hwnd, const QString &title);
     void fullscreen(const QString &monitor);
     // Windows opened, closed, minimized, restored or focused (throttled).
     void windowsChanged();
+    // The first display event of a burst: displaysChanged follows once it
+    // has settled. Windows is moving windows about meanwhile.
+    void displaysChanging();
     void displaysChanged();
     void monitorsChanged();
     void fileChanged(const QString &name);
@@ -224,6 +247,10 @@ private:
     QList<HWND> m_backdrops;
     QVariantList m_monitors;
     QTimer m_displayT;
+    // TUCK_DEBUG only: notes when this thread was kept from its events.
+    QTimer m_stallT;
+    QElapsedTimer m_stallAt;
+    std::unique_ptr<StallWatch> m_stall;
     QTimer m_windowsT;
     std::atomic<bool> m_windowsDue{ false };   // a windowsChanged is on its way
     // A tile's resize: the newest rect from the hook thread (guarded by

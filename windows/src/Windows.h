@@ -23,7 +23,11 @@ public:
     // { clients: [...], monitors: [...], active: hwnd | "" }. A client:
     //   { addr, cls, exe, app, appId, title, at: [x, y], size: [w, h],
     //     normal: { x, y, w, h }, maximized, minimized, fullscreen,
-    //     monitor, cloaked, eligible, resizable, stashed, order }
+    //     monitor, cloaked, eligible, resizable, dialog, topmost, stashed,
+    //     order }
+    // `dialog`: a dialog or settings-style window (dialogLike), which the
+    // service never stashes on its own and never gives a stage; neither one
+    // that is `topmost` (always on top: a picture-in-picture, a mini player).
     // `appId` is the AppUserModelID the window names, if any (a packaged
     // app's frame, an installed web app). `order` is the z-order, 0 on top. `normal` is the restored rect (the
     // one a maximized or minimized window comes back to).
@@ -61,6 +65,33 @@ public:
     void apply(const QVariantList &ops);
 
     bool focus(HWND h);
+
+    // A dialog or a settings-style window, as far as its styles tell: it has
+    // a title bar (WS_CAPTION) and is no tool window and not always on top
+    // (a picture-in-picture, a mini player). With an owner (realOwner) it
+    // is one only if it is of the dialog class (#32770: message boxes,
+    // property sheets, file dialogs) or modal (its owner is disabled while
+    // it is up): an app's palettes and floating document windows are owned
+    // too, and are the app's to place. Without one, if it has no maximize
+    // button: the old control panels and the settings windows apps build
+    // themselves, whether or not their frame can be dragged. Menus,
+    // tooltips and popups have no title bar; an app whose main window is a
+    // dialog gives it a maximize button, and then it is a window like any
+    // other.
+    static bool dialogLike(HWND h);
+    // The window that owns `h`, if it is one that can be seen: visible and
+    // with a size. A hidden one (the application window Delphi programs own
+    // every form with) is no owner to go by.
+    static HWND realOwner(HWND h);
+    // What the service needs to centre a dialog (StashService's Dialogs):
+    // { exe, x, y, w, h (visible bounds), monitor, movable }, or empty when
+    // the window is gone, hidden, minimized or maximized. `movable`: not
+    // hung, and not elevated above us (Windows refuses those moves).
+    QVariantMap dialog(HWND h);
+    // Move only: the window's visible bounds get their top left corner at
+    // (x, y), its size is not touched and nothing is activated or restacked.
+    // Posted, so a busy app can't hold us up.
+    static void moveOnly(HWND h, int x, int y);
 
     // Our gutters' AppBars, by monitor id: (left, right). So each monitor's
     // `base` can add its own back.

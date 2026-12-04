@@ -531,6 +531,8 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         c.insert("eligible", cloaked == 0 && !p.exe.isEmpty() && (m_selfElevated || !p.elevated)
                              && !IsHungAppWindow(h));
         c.insert("resizable", bool(st & WS_THICKFRAME));
+        c.insert("dialog", dialogLike(h));
+        c.insert("topmost", bool(ex & WS_EX_TOPMOST));
         c.insert("stashed", stashes.contains(h));
         c.insert("order", order++);
         clients.append(c);
@@ -550,6 +552,53 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
 
     HWND fg = GetForegroundWindow();
     return { { "clients", clients }, { "monitors", monitors() }, { "active", fg ? hex(fg) : QString() } };
+}
+
+HWND Windows::realOwner(HWND h)
+{
+    HWND o = GetWindow(h, GW_OWNER);
+    RECT r;
+    if (!o || !IsWindowVisible(o) || !GetWindowRect(o, &r) || r.right - r.left < 8 || r.bottom - r.top < 8)
+        return nullptr;
+    return o;
+}
+
+bool Windows::dialogLike(HWND h)
+{
+    const LONG st = GetWindowLongW(h, GWL_STYLE), ex = GetWindowLongW(h, GWL_EXSTYLE);
+    if (st & WS_CHILD) return false;
+    if (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST)) return false;
+    if ((st & WS_CAPTION) != WS_CAPTION) return false;
+    if (HWND o = realOwner(h)) {
+        wchar_t cls[16];
+        return (GetClassNameW(h, cls, 16) > 0 && !wcscmp(cls, L"#32770")) || !IsWindowEnabled(o);
+    }
+    return !(st & WS_MAXIMIZEBOX);
+}
+
+QVariantMap Windows::dialog(HWND h)
+{
+    RECT vr;
+    if (!h || !IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || IsZoomed(h) || !visibleRect(h, vr)) return {};
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    const Proc p = procOf(pid);
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi);
+    QVariantMap m = rectMap(vr);
+    m.insert("exe", p.exe);
+    m.insert("monitor", QString::fromWCharArray(mi.szDevice));
+    m.insert("movable", (m_selfElevated || !p.elevated) && !IsHungAppWindow(h));
+    return m;
+}
+
+void Windows::moveOnly(HWND h, int x, int y)
+{
+    RECT wr, vr;
+    if (!h || !IsWindow(h) || !GetWindowRect(h, &wr) || !visibleRect(h, vr)) return;
+    SetWindowPos(h, nullptr, x - (vr.left - wr.left), y - (vr.top - wr.top), 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 
 void Windows::apply(const QVariantList &ops)

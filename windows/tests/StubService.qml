@@ -18,7 +18,7 @@ QtObject {
     property bool clickHold: false
     property bool stashAppWindows: true
     property bool shake: true
-    property bool openOnStage: true
+    property bool fillNewWindows: true
     property bool tiling: false
     property int tileGap: 4
     property int motionMs: 500

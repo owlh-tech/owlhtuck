@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <dwmapi.h>
+
 #include <vector>
 #include <cstdlib>
 
@@ -17,6 +18,8 @@ enum : UINT {
     MsgRelease,
     MsgTracking,
     MsgOnTop,
+    MsgParked,
+    MsgJump,
 };
 
 // Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here.
@@ -44,6 +47,7 @@ constexpr int TOP_MS = 30;
 constexpr int HOLD_MS = 450, HOLD_SLOP = 12, DISARM = 48, TRAVEL = 80;
 
 bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
+bool switcher(HWND h);   // Picks, below
 
 } // namespace
 
@@ -86,23 +90,41 @@ void Hooks::setTracking(const Tracking &t)
 
 void Hooks::resetPointer() { PostThreadMessageW(m_tid, MsgReset, 0, 0); }
 
+// TUCK_OFF (a comma list, for finding which part of tuck causes a
+// misbehaviour): mousehook, keyhook, winevents leave that hook out.
+static bool tuckOff(const char *what)
+{
+    return qEnvironmentVariable("TUCK_OFF").split(QLatin1Char(',')).contains(QLatin1String(what));
+}
+
 void Hooks::run()
 {
-    m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
-    if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed: %1").arg(GetLastError()));
-    HHOOK keys = SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
+    if (!tuckOff("mousehook")) m_mouse = SetWindowsHookExW(WH_MOUSE_LL, mouseProc, GetModuleHandleW(nullptr), 0);
+    if (!m_mouse && m_ev.log) m_ev.log(QStringLiteral("mouse hook failed or off: %1").arg(GetLastError()));
+    HHOOK keys = tuckOff("keyhook") ? nullptr : SetWindowsHookExW(WH_KEYBOARD_LL, keyProc, GetModuleHandleW(nullptr), 0);
+    const bool events = !tuckOff("winevents");
+    if (!events && m_ev.log) m_ev.log(QStringLiteral("window event hooks off"));
     const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-    // What is there already is not new.
+    // What is there already is not new. But for the frames of packaged apps
+    // that turn out to be parked (watchFrame): the probe says so in a moment.
+    m_probe.start(m_tid, MsgParked);
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
-        reinterpret_cast<Hooks *>(lp)->m_known.insert(h);
+        auto *self = reinterpret_cast<Hooks *>(lp);
+        self->m_known.insert(h);
+        self->watchFrame(h);
         return TRUE;
     }, reinterpret_cast<LPARAM>(this));
+    auto hook = [events](DWORD a, DWORD b, WINEVENTPROC p, DWORD pid, DWORD f) {
+        return events ? SetWinEventHook(a, b, nullptr, p, pid, 0, f) : nullptr;
+    };
     HWINEVENTHOOK hooks[] = {
-        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, nullptr, winEventProc, 0, 0, flags),
-        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, winEventProc, 0, 0, flags),
+        hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, winEventProc, 0, flags),
+        hook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MINIMIZEEND, winEventProc, 0, flags),
+        hook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, winEventProc, 0, flags),
+        hook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, winEventProc, 0, flags),
+        hook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, winEventProc, 0, flags),
+        // Only tuck's own process: the other hooks skip it.
+        hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, ownForegroundProc, GetCurrentProcessId(), WINEVENT_OUTOFCONTEXT),
     };
 
     // The ticks run on waitable timers the loop waits on next to its
@@ -120,13 +142,13 @@ void Hooks::run()
     MSG msg;
     for (bool quit = false; !quit;) {
         DWORD r = MsgWaitForMultipleObjectsEx(3, timers, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-        if (r == WAIT_OBJECT_0) { if (m_ptOn) pointerTick(); continue; }
-        if (r == WAIT_OBJECT_0 + 1) { if (m_dragOn) dragTick(); continue; }
+        if (r == WAIT_OBJECT_0) { if (m_ptOn) alone([this] { pointerTick(); }); continue; }
+        if (r == WAIT_OBJECT_0 + 1) { if (m_dragOn) alone([this] { dragTick(); }); continue; }
         if (r == WAIT_OBJECT_0 + 2) { rehookMouse(); continue; }
         // A bounded batch, then the timers get a look in again.
         for (int n = 0; n < 64 && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE); ++n) {
             if (msg.message == WM_QUIT) { quit = true; break; }
-            onMessage(msg);
+            alone([this, &msg] { onMessage(msg); });
         }
     }
     stopTimer(m_ptTimer, m_ptOn);
@@ -140,6 +162,94 @@ void Hooks::run()
     for (auto h : hooks) if (h) UnhookWinEvent(h);
     if (keys) UnhookWindowsHookEx(keys);
     if (m_mouse) UnhookWindowsHookEx(m_mouse);
+    m_probe.stop();
+}
+
+// ── Packaged apps ──────────────────────────────────────────────────────
+// A packaged app (Settings, To Do) opens by being uncloaked in a frame that
+// was there all along (ParkedFrames.h), so its frame has to be forgotten
+// while it is parked for the uncloak to count as a new window. An uncloak
+// of a known window says nothing by itself: a window coming back with its
+// virtual desktop is uncloaked too, and so is every other window on that
+// desktop.
+// Whether a cloaked frame is parked is asked by ParkedProbe, on a thread of
+// its own, never here: the asking is a COM call that pumps messages, and on
+// this thread the WinEvent hook then runs again inside itself. This thread
+// only keeps the list (m_frames) and reads the answer from its own queue
+// (MsgParked). Every loop over the list runs over a copy.
+
+// A known top-level window that is cloaked: watched, if it is a frame.
+void Hooks::watchFrame(HWND h)
+{
+    wchar_t cls[32];
+    if (!GetClassNameW(h, cls, 32) || wcscmp(cls, L"ApplicationFrameWindow")) return;
+    DWORD cloaked = 0;
+    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    if (!cloaked) return;
+    const auto [it, fresh] = m_frames.try_emplace(h, 0u);
+    if (fresh) it->second = ++m_frameGen;
+    m_probe.ask(h, it->second);
+}
+
+// The frames still cloaked are asked about again whenever the keyboard
+// moves: Windows takes a moment to take a closed app off its desktop, and
+// the probe gives up on a frame after a few looks.
+void Hooks::askFrames()
+{
+    if (m_frames.empty()) return;
+    const std::vector<std::pair<HWND, unsigned>> all(m_frames.begin(), m_frames.end());
+    for (const auto &f : all) m_probe.ask(f.first, f.second);
+}
+
+// The probe's answer: the frame was parked, both times it looked. Only if
+// the frame has not been uncloaked since it was asked about (the number is
+// that of this cloaking). An uncloak this thread has yet to hear of came
+// after the looks, so it is the app opening, and by then the frame is new.
+// A stash or a tile whose app was closed this way is gone as one hidden is.
+void Hooks::frameParked(HWND h, unsigned gen)
+{
+    const auto it = m_frames.find(h);
+    if (it == m_frames.end() || it->second != gen) return;
+    m_frames.erase(it);
+    debug(QStringLiteral("parked %1: new when it shows again").arg(Windows::hex(h)));
+    m_known.erase(h);
+    m_shownAt.erase(h);
+    if ((isStash(h) || isTile(h)) && m_ev.gone) m_ev.gone(h, false);
+}
+
+// A WinEvent is never handled inside other work of this thread. Windows
+// delivers one whenever the thread waits for another (a message sent to an
+// app's window, as in dragBegin; asking what is under a point), which would
+// run onWinEvent in the middle of a tick, a message or another onWinEvent,
+// with the state half changed and the loops over it half way. One that
+// arrives meanwhile waits in m_late and is handled, in order, as soon as
+// that work is done.
+template <typename F>
+void Hooks::alone(F work)
+{
+    if (m_busy) { work(); return; }
+    m_busy = true;
+    work();
+    while (!m_late.empty()) {
+        const auto e = m_late.front();
+        m_late.pop_front();
+        onWinEvent(e.first, e.second);
+    }
+    m_busy = false;
+}
+
+// The window with the keyboard is on another monitor than it was, and no
+// hand moved it there (Win+Shift+Arrow, its app): told once.
+void Hooks::fgMoved(HWND h)
+{
+    if (!m_enabled || !m_ev.moved || D.active || m_btn || GetAncestor(h, GA_ROOT) != h || IsIconic(h)) return;
+    HMONITOR m = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
+    if (!m) return;
+    if (m_fgMonWin != h) { m_fgMonWin = h; m_fgMon = m; return; }
+    if (m == m_fgMon) return;
+    m_fgMon = m;
+    debug(QStringLiteral("moved to another monitor %1").arg(Windows::hex(h)));
+    m_ev.moved(h);
 }
 
 void Hooks::onMessage(MSG &msg)
@@ -158,6 +268,17 @@ void Hooks::onMessage(MSG &msg)
     case MsgPress:
         onPress({ LONG(msg.wParam), LONG(msg.lParam) });
         break;
+    case MsgJump: {
+        m_jumpDue = false;
+        HWND fg = GetForegroundWindow();
+        wchar_t cls[64] = {};
+        if (fg) GetClassNameW(fg, cls, 64);
+        debug(QStringLiteral("pointer jumped from %1 %2 to %3 %4%5, foreground %6 %7")
+                  .arg(m_jump.from.x).arg(m_jump.from.y).arg(m_jump.to.x).arg(m_jump.to.y)
+                  .arg(m_jump.injected ? QStringLiteral(" (injected input)") : QStringLiteral(" (set, not moved)"))
+                  .arg(Windows::hex(fg), QString::fromWCharArray(cls)));
+        break;
+    }
     case MsgRelease:
         onRelease();
         break;
@@ -167,6 +288,9 @@ void Hooks::onMessage(MSG &msg)
             due.QuadPart = -LONGLONG(TOP_MS) * 10000;
             SetWaitableTimer(m_topTimer, &due, 0, nullptr, nullptr, FALSE);
         }
+        break;
+    case MsgParked:
+        frameParked(HWND(msg.wParam), unsigned(msg.lParam));
         break;
     case MsgTracking:
         syncHotkeys();
@@ -231,7 +355,10 @@ LRESULT CALLBACK Hooks::mouseProc(int code, WPARAM wp, LPARAM lp)
     if (code == HC_ACTION && s_self && s_self->m_enabled) {
         auto *m = reinterpret_cast<MSLLHOOKSTRUCT *>(lp);
         switch (wp) {
-        case WM_MOUSEMOVE: s_self->onMove(); break;
+        case WM_MOUSEMOVE:
+            if (s_self->m_debug) s_self->noteMove(m->pt, m->flags);
+            s_self->onMove();
+            break;
         case WM_LBUTTONDOWN: if (s_self->onDown(m->pt)) return 1; break;
         case WM_LBUTTONUP: if (s_self->onUp()) return 1; break;
         }
@@ -260,6 +387,22 @@ void Hooks::rehookMouse()
     if (!h) return;
     if (m_mouse) UnhookWindowsHookEx(m_mouse);
     m_mouse = h;
+}
+
+// TUCK_DEBUG only: the pointer arriving far from where the last move left
+// it. A hand moves it a little at a time; a jump was put there (SetCursorPos
+// by some program, which the hook never sees, or injected input). Noted here
+// and told after the hook returns (MsgJump), with what has the keyboard.
+void Hooks::noteMove(POINT p, DWORD flags)
+{
+    const bool jumped = m_moveSeen && std::abs(p.x - m_lastMove.x) + std::abs(p.y - m_lastMove.y) > px(250);
+    if (jumped && !m_jumpDue) {
+        m_jump = { m_lastMove, p, (flags & LLMHF_INJECTED) != 0 };
+        m_jumpDue = true;
+        PostThreadMessageW(m_tid, MsgJump, 0, 0);
+    }
+    m_lastMove = p;
+    m_moveSeen = true;
 }
 
 void Hooks::onMove()
@@ -303,6 +446,17 @@ bool Hooks::onUp()
 void Hooks::onPress(POINT p)
 {
     if (m_ev.anyPress) m_ev.anyPress(p.x, p.y);
+    // A press on a switcher: what comes to the front next was picked there,
+    // as when the switcher takes the keyboard (onForeground). A click on a
+    // secondary monitor's taskbar never does (measured), so the press is
+    // what says it there.
+    if (HWND root = Windows::rootAt(p); root && switcher(root) && !Windows::ownProcess(root) && !m_fgShell) {
+        m_pressShell = GetTickCount64();
+        m_trailing = false;
+        m_before = m_fgApp;
+        m_went = nullptr;
+        debug(QStringLiteral("press on a switcher, before %1").arg(Windows::hex(m_before)));
+    }
     if (HWND s = stashAt(p)) {
         m_pStash = m_pDown = true;
         if (m_ev.pressed) m_ev.pressed(s);
@@ -561,7 +715,10 @@ void Hooks::unclip()
     RECT c;
     if (!releaseClip(c) || D.unclipped) return;
     D.unclipped = true;
-    if (!PtInRect(&c, D.p0)) SetCursorPos(D.p0.x, D.p0.y);
+    if (!PtInRect(&c, D.p0)) {
+        debug(QStringLiteral("pointer: tuck puts it back on the drag's grab point %1 %2").arg(D.p0.x).arg(D.p0.y));
+        SetCursorPos(D.p0.x, D.p0.y);
+    }
 }
 
 void Hooks::dragEnd(HWND h)
@@ -569,6 +726,10 @@ void Hooks::dragEnd(HWND h)
     debug(QStringLiteral("drag end %1 (active=%2 for %3)").arg(Windows::hex(h)).arg(D.active).arg(Windows::hex(D.h)));
     if (!D.active || h != D.h) return;
     D.active = false;
+    // Where the hand left it is the drop's to judge, not a move of its own.
+    // It has the keyboard now, whatever was last seen taking it (AltSnap's
+    // own window, during its drags).
+    if (HMONITOR m = MonitorFromWindow(h, MONITOR_DEFAULTTONULL)) { m_fgMonWin = h; m_fgMon = m; }
     stopTimer(m_dragTimer, m_dragOn);
     if (m_ev.dragIdle) m_ev.dragIdle();
     POINT p = D.prev;
@@ -588,7 +749,23 @@ void Hooks::dragEnd(HWND h)
 void CALLBACK Hooks::winEventProc(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD)
 {
     if (!s_self || !h || obj != OBJID_WINDOW || child != CHILDID_SELF) return;
-    s_self->onWinEvent(ev, h);
+    Hooks *self = s_self;
+    if (self->m_busy) { self->m_late.emplace_back(ev, h); return; }
+    self->alone([=] { self->onWinEvent(ev, h); });
+}
+
+namespace {
+// A private event number (in the range Windows leaves to apps) for
+// ownForegroundProc's events, so they queue in m_late with the rest.
+constexpr DWORD EVENT_OWN_FOREGROUND = 0xAF00;
+} // namespace
+
+void CALLBACK Hooks::ownForegroundProc(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG child, DWORD, DWORD)
+{
+    if (!s_self || !h || obj != OBJID_WINDOW || child != CHILDID_SELF) return;
+    Hooks *self = s_self;
+    if (self->m_busy) { self->m_late.emplace_back(EVENT_OWN_FOREGROUND, h); return; }
+    self->alone([=] { self->onWinEvent(EVENT_OWN_FOREGROUND, h); });
 }
 
 void Hooks::onWinEvent(DWORD ev, HWND h)
@@ -608,7 +785,7 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     switch (ev) {
     case EVENT_OBJECT_LOCATIONCHANGE: {
         if (D.active && h == D.h) tileResize();
-        if (h == GetForegroundWindow()) checkFullscreen();
+        if (h == GetForegroundWindow()) { checkFullscreen(); fgMoved(h); }
         // A top-level window going maximized, reported once: a stash leaves
         // the stash, and on the stage it fills instead (StashService's Fill).
         if (!m_enabled) { m_zoomed.clear(); break; }
@@ -626,18 +803,48 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
         break;
     case EVENT_SYSTEM_FOREGROUND:
         if (m_ev.foreground) m_ev.foreground(h);
+        askFrames();
         onForeground(h);
         checkFullscreen();
+        // Not a switcher: it gives the keyboard back to the window that had
+        // it, or on to the one picked, often with no word of that, and the
+        // window tracked would be lost with it (fgMoved).
+        if (!m_fgShell && GetAncestor(h, GA_ROOT) == h && !IsIconic(h)) {
+            m_fgMonWin = h;
+            m_fgMon = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
+        }
+        break;
+    case EVENT_OWN_FOREGROUND:
+        // One of tuck's windows has the keyboard (Pocket, say, which opens
+        // an app that doesn't take it): it is what a switcher took it from,
+        // so a click there on the window in front before is a pick. Never a
+        // pick itself, and nothing else is told.
+        if (GetAncestor(h, GA_ROOT) != h) break;
+        debug(QStringLiteral("foreground %1 (tuck)").arg(Windows::hex(h)));
+        m_fgShell = false;
+        m_fgApp = h;
         break;
     case EVENT_SYSTEM_MOVESIZESTART: dragBegin(h); break;
     case EVENT_SYSTEM_MOVESIZEEND: dragEnd(h); break;
     case EVENT_SYSTEM_MINIMIZESTART:
+        if (m_debug && GetAncestor(h, GA_ROOT) == h) {
+            POINT p{};
+            GetCursorPos(&p);
+            debug(QStringLiteral("minimized %1, pointer at %2 %3").arg(Windows::hex(h)).arg(p.x).arg(p.y));
+        }
+        if (h == m_before && (m_fgShell || switcherPressed())) m_went = h;
         // A tile too: it gives its tile back.
         if ((isStash(h) || isTile(h)) && m_ev.minimized) m_ev.minimized(h);
         break;
     case EVENT_SYSTEM_MINIMIZEEND: onRestored(h); break;
+    case EVENT_OBJECT_CLOAKED:
+        if (GetAncestor(h, GA_ROOT) == h && m_known.count(h)) watchFrame(h);
+        break;
     case EVENT_OBJECT_UNCLOAKED:
+        m_frames.erase(h);
+        [[fallthrough]];
     case EVENT_OBJECT_SHOW: {
+        if (ev == EVENT_OBJECT_SHOW && GetAncestor(h, GA_ROOT) == h) m_shownAt[h] = GetTickCount64();
         onShown(h);
         wchar_t cls[32];
         if (!GetClassNameW(h, cls, 32)) break;
@@ -648,7 +855,8 @@ void Hooks::onWinEvent(DWORD ev, HWND h)
     }
     case EVENT_OBJECT_DESTROY:
     case EVENT_OBJECT_HIDE:
-        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); }
+        if (h == m_before && (m_fgShell || switcherPressed())) m_went = h;
+        if (ev == EVENT_OBJECT_DESTROY) { m_zoomed.erase(h); m_known.erase(h); m_shownAt.erase(h); m_frames.erase(h); }
         if (isStash(h) || isTile(h)) {
             if (m_ev.gone) m_ev.gone(h, ev == EVENT_OBJECT_DESTROY);
         }
@@ -682,6 +890,27 @@ bool switcher(HWND h)
     HWND root = GetAncestor(h, GA_ROOT);
     if (!root || !GetClassNameW(root, cls, 64)) return false;
     for (const wchar_t *c : classes) if (!wcscmp(cls, c)) return true;
+    // The shell's own popups, opened from the taskbar: Start, Search, the
+    // notification area's overflow, Quick Settings. Part of the taskbar, as
+    // a switcher: closing one hands the keyboard back to the window that
+    // had it, which nobody picked (it came out of the stash, measured).
+    if (wcscmp(cls, L"Windows.UI.Core.CoreWindow") && wcscmp(cls, L"TopLevelWindowForOverflowXamlIsland")
+        && wcscmp(cls, L"ControlCenterWindow") && wcscmp(cls, L"NotifyIconOverflowWindow"))
+        return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(root, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return false;
+    wchar_t path[MAX_PATH];
+    DWORD n = MAX_PATH;
+    const bool got = QueryFullProcessImageNameW(p, 0, path, &n);
+    CloseHandle(p);
+    if (!got) return false;
+    const wchar_t *exe = wcsrchr(path, L'\\');
+    exe = exe ? exe + 1 : path;
+    static const wchar_t *const shell[] = { L"explorer.exe", L"StartMenuExperienceHost.exe", L"SearchHost.exe",
+                                            L"ShellExperienceHost.exe", L"ShellHost.exe" };
+    for (const wchar_t *s : shell) if (!_wcsicmp(exe, s)) return true;
     return false;
 }
 
@@ -690,6 +919,11 @@ constexpr ULONGLONG TRAIL_MS = 300;   // a switcher back this soon after a pick 
 
 } // namespace
 
+bool Hooks::switcherPressed() const
+{
+    return m_pressShell && GetTickCount64() - m_pressShell < PICK_MS;
+}
+
 void Hooks::onForeground(HWND h)
 {
     const bool was = m_fgShell;
@@ -697,22 +931,64 @@ void Hooks::onForeground(HWND h)
     if (m_debug) {
         wchar_t cls[64] = {};
         GetClassNameW(h, cls, 64);
-        debug(QStringLiteral("foreground %1 %2%3").arg(Windows::hex(h), QString::fromWCharArray(cls),
-                                                    m_fgShell ? QStringLiteral(" (switcher)") : QString()));
+        POINT p{};
+        GetCursorPos(&p);
+        debug(QStringLiteral("foreground %1 %2%3, pointer at %4 %5").arg(Windows::hex(h), QString::fromWCharArray(cls),
+                                                    m_fgShell ? QStringLiteral(" (switcher)") : QString())
+                  .arg(p.x).arg(p.y));
     }
     const ULONGLONG now = GetTickCount64();
     if (m_fgShell) {
         if (!was) {
             m_trailing = m_pick.h && now - m_pick.at < TRAIL_MS;
-            if (!m_trailing) m_before = m_fgApp;
+            if (!m_trailing) { m_before = m_fgApp; m_went = nullptr; }
+        } else if (m_trailing && now - m_pick.at >= TRAIL_MS) {
+            // The switcher on its way out is often the last foreground
+            // change there is: the window picked keeps the keyboard and
+            // nothing says so. A switcher seen later than that is a new
+            // one, opened over the window picked, though none other was
+            // seen in between.
+            m_trailing = false;
+            m_before = m_fgApp;
+            m_went = nullptr;
         }
         return;
     }
     m_fgApp = h;
-    if (!was || m_trailing || h == m_before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
-    const bool restored = IsIconic(h) || (m_restore.h == h && now - m_restore.at < PICK_MS);
-    m_pick = { h, now, restored };
-    m_ev.picked(h, restored);
+    // Or a switcher was pressed a moment ago (a secondary taskbar): this is
+    // the change that press made, and the next one is none of its doing.
+    const bool pressed = !was && switcherPressed();
+    m_pressShell = 0;
+    if (!(was || pressed) || m_trailing || h == m_before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
+    // The window that had the keyboard went away in this very interaction
+    // (minimized or closed from its taskbar button or thumbnail): Windows
+    // hands the keyboard to the next window down, and nobody picked that.
+    // Only when it was seen going while the switcher had the keyboard
+    // (m_went): what m_before is by now says nothing, as it can be any
+    // passing window that had the keyboard last.
+    if (m_went && m_went == m_before) {
+        debug(QStringLiteral("no pick: %1 went away").arg(Windows::hex(m_before)));
+        return;
+    }
+    // A modal dialog in front of the window picked: the pick is its owner's.
+    HWND t = h;
+    const HWND owner = GetAncestor(h, GA_ROOTOWNER);
+    if (owner && owner != h && IsWindowVisible(owner) && !IsWindowEnabled(owner)) t = owner;
+    const bool restored = IsIconic(t) || (m_restore.h == t && now - m_restore.at < PICK_MS);
+    // A window its app has only just shown (a new one, started from a pinned
+    // taskbar button; one brought back by a click on its icon in the
+    // notification area) was shown, not picked. It still counts as the last
+    // pick for a restore that follows, and for the switcher on its way out.
+    // Never a stash: that one is tuck's, and a pick always brings it out.
+    const auto shown = m_shownAt.find(t);
+    const bool fresh = !isStash(t)
+        && (!m_known.count(t) || (shown != m_shownAt.end() && now - shown->second < PICK_MS));
+    m_pick = { t, now, restored };
+    if (fresh && !restored) {
+        debug(QStringLiteral("no pick: %1 was just shown").arg(Windows::hex(t)));
+        return;
+    }
+    m_ev.picked(t, restored);
 }
 
 // Back from minimized. Windows reports this before or after the window
@@ -730,6 +1006,11 @@ void Hooks::onRestored(HWND h)
 // visible and not cloaked it is known, and reported if it is an app window.
 // Many apps show a window cloaked and uncloak it when it is painted, so a
 // cloaked one waits for its uncloak.
+// A packaged app's frame is new each time an app shows in it: it was
+// forgotten while it was parked (frameParked). It is uncloaked, not shown,
+// so it is stamped as just shown here: the foreground change that comes
+// with it is no pick. A window coming back with its virtual desktop was
+// never forgotten, and one back from minimized was never cloaked.
 void Hooks::onShown(HWND h)
 {
     if (GetAncestor(h, GA_ROOT) != h || m_known.count(h) || !IsWindowVisible(h)) return;
@@ -737,9 +1018,20 @@ void Hooks::onShown(HWND h)
     DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
     if (cloaked) return;
     m_known.insert(h);
-    if (!m_enabled || !m_ev.opened || !isAppWindow(h)) return;
+    m_shownAt[h] = GetTickCount64();
+    if (!m_enabled) return;
     POINT p{};
     GetCursorPos(&p);
+    // A dialog is no new app window: it is only centred on its stage. Not
+    // one that shows in the middle of a drag (a pane or a tab torn off its
+    // window): that one is going where the hand takes it.
+    if (Windows::dialogLike(h)) {
+        const bool dragged = m_btn && (std::abs(p.x - m_downAt.x) > px(8) || std::abs(p.y - m_downAt.y) > px(8));
+        const HWND owner = Windows::realOwner(h) ? GetAncestor(h, GA_ROOTOWNER) : nullptr;
+        if (m_ev.dialog && !dragged) m_ev.dialog(h, owner != h ? owner : nullptr, p.x, p.y);
+        return;
+    }
+    if (!m_ev.opened || !isAppWindow(h)) return;
     m_ev.opened(h, p.x, p.y);
 }
 

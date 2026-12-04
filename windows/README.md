@@ -44,7 +44,9 @@ python -m aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O C:\Qt
 tuck-win (its library only). On its own it builds with `pocket\build.cmd`
 (add `test` to run its tests), which also makes the standalone `pocket.exe`.
 
-`build.cmd` (Release; `build.cmd Debug` for a debug build). It runs
+`build.cmd` (Release; `build.cmd Debug` for a debug build; with
+`TUCK_BUILD_DIR` set it builds into that folder instead of `build`, for a
+second build beside a tuck-win.exe that is running). It runs
 `vcvars64`, CMake and Ninja from the Build Tools, and `windeployqt` the first
 time. The result is `build\tuck-win.exe`. `build.cmd Release test` also runs
 the QML tests in `tests/` (settings, geometry, the settings window), offscreen.
@@ -95,17 +97,34 @@ does). A change applies at once.
 | Keys | |
 | --- | --- |
 | Win+Alt+H / L | stash the focused window left / right (with `stashAppWindows`, its app's other windows on the stage go too) |
-| Win+Alt+Return | unstash the focused window (it fills the stage) |
-| Win+Alt+Space | stash every other window on the stage |
+| Win+Alt+Return | the focused window takes the stage, filling it: a stash comes out, and every other window on the stage is stashed |
+| Win+Alt+Space | stash every other window on the stage (the one kept is not resized) |
 | Win+Alt+U | restore all |
-| Win+Alt+J | swap: the focused stash trades places with the window on stage |
+| Win+Alt+J | swap: the focused stash trades places with the main window |
 | Win+Alt+click on a stash | swap that stash |
 | Win+Alt+Shift+H / J / K / L | with `tiling`: the focused tile trades places with the one left / below / above / right of it |
 
-Windows' own switchers work on stashes too: a click on a stash's taskbar
-button, or picking it with Alt+Tab or in Task View, brings it onto the stage
-as a click on it in the rail does, and a minimized window picked there comes
-back filling the stage.
+Each stage has one main window: the one normal window that owns it. When
+another window takes the stage, what lay there goes to the stash, so no
+window ends up behind another. A window takes the stage when you pick it on
+the taskbar, with Alt+Tab or in Task View (a stash trades places with the
+main window; a minimized one comes back filling the stage), click it in the
+rail, open it, take it out of the stash, maximize it, press Win+Alt+Return
+on it, drop it on another monitor's stage or send it there with
+Win+Shift+Arrow. When tuck
+starts, the window in focus keeps its stage and the rest are stashed. A
+monitor that is unplugged hands its stashes and its main window to one that
+is left, and gets them back when it is plugged in again. With
+`tiling` the tiles together are the stage and nothing is stashed for a
+window that joins them.
+
+Dialogs and settings-style windows (a title bar, and either a real dialog of
+the window that owns them or unowned and without a maximize button) are left
+out of all that: they never own a stage and are never stashed for one, and
+they open centred on the stage of the monitor they open on (their owner's,
+if that is another), moved but never resized. Windows that are always on top
+never own a stage either. The details are in
+[docs/WINDOWS.md](../docs/WINDOWS.md).
 
 Win+Alt+K, the plan's obvious swap key, is Windows 11's microphone mute.
 Hotkeys are registered only while the mode is on; any that another app owns
@@ -122,8 +141,8 @@ Drag a window by its title bar into a gutter to stash it. Dragging a stash
 over the stage takes it out only if you pause there (hold to commit); the
 hairline flashes when it arms, and an outline fades in where it will land.
 A window taken out of the stash fills the
-stage; restore all and switching the mode off put windows back where they
-were.
+stage and is its main window; restore all and switching the mode off put
+windows back where they were.
 
 Shake a window from the stage side to side while dragging it (by its title
 bar, or anywhere with AltSnap) to stash every other window, as Win+Alt+Space
@@ -222,8 +241,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   colour, taken from its icon: its window border, its spine's background,
   or nowhere; border by default), `borderColors`
   (program -> `#rrggbb`: your own colour for an app, set under
-  App colours in the settings), `clickHold`, `stashAppWindows`, `openOnStage` (a new app window fills the stage of
-  the pointer's monitor), `tiling` (the windows on a stage share it in
+  App colours in the settings), `clickHold`, `stashAppWindows`, `fillNewWindows` (a new app window always opens on the stage of
+  the pointer's monitor as its main window, the one before stashed; on, it fills the stage; off, it keeps
+  the size its app gives it, centred there; an `openOnStage` from an older file is read as this), `tiling` (the windows on a stage share it in
   tiles, as on the Mac; off by default; see docs/WINDOWS.md), `tileGap` (0
   to 40 px between tiles; 4 by default), `motionMs` (0 to 500; 0:
   windows jump), `rail`, `railPosition` (top | bottom), `startButton`
