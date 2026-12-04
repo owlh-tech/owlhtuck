@@ -619,7 +619,7 @@ Item {
                 title: "Touchpad swipes"
                 description: page.backend && page.backend.threeFingerFree
                     ? "Swipe with 3 fingers toward a side to stash the focused window, back to bring it out"
-                    : "Set Three-finger gestures > Swipes to Nothing in Windows' touchpad settings to use them"
+                    : "Set Three-finger gestures > Swipes to Nothing in Windows' touchpad settings to use them, or have Windows send Win+Alt+H / L"
                 FluentButton {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: page.backend !== null && !page.backend.threeFingerFree

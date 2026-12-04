@@ -204,13 +204,8 @@ Backend::Backend(QObject *parent) : QObject(parent)
     m_hooks.start(std::move(ev));
 
     refreshTouchpad();
-    if (!tuckOff("touchpad")) m_touchpad.start({
-        [=](bool left, double dx, double dy) {
-            post([=] { emit touchSwipe(left ? QStringLiteral("left") : QStringLiteral("right"), dx, dy); });
-        },
-        [=] { post([=] { if (!m_touchpadSeen) { m_touchpadSeen = true; emit touchpadChanged(); } }); },
-        [=](const QString &s) { post([=] { qWarning("[touchpad] %s", qPrintable(s)); }); },
-    });
+    listenTouchpad();
+    watchTouchpad();
 
     buildTray();
 }
@@ -223,6 +218,10 @@ Backend::~Backend()
     suppressTaskbar(false);
     m_hooks.stop();
     m_touchpad.stop();
+    delete m_touchpadWatch;
+    m_touchpadWatch = nullptr;
+    if (m_touchpadKey) RegCloseKey(m_touchpadKey);
+    if (m_touchpadEvent) CloseHandle(m_touchpadEvent);
     m_bars.reset();
     m_pocket.setWanted(false, false, false);   // its windows go while the app is still whole
     qApp->removeNativeEventFilter(this);
@@ -352,7 +351,44 @@ void Backend::refreshTouchpad()
     if (known == m_touchpadKnown && free == m_threeFree) return;
     m_touchpadKnown = known;
     m_threeFree = free;
+    listenTouchpad();
     emit touchpadChanged();
+}
+
+void Backend::listenTouchpad()
+{
+    const bool want = m_threeFree && !tuckOff("touchpad");
+    if (want == m_listening) return;
+    m_listening = want;
+    if (debug()) qWarning("[touchpad] listener %s", want ? "on" : "off (Windows has the swipes)");
+    if (!want) { m_touchpad.stop(); return; }
+    m_touchpad.start({
+        [=](bool left, double dx, double dy) {
+            post([=] { emit touchSwipe(left ? QStringLiteral("left") : QStringLiteral("right"), dx, dy); });
+        },
+        [=] { post([=] { if (!m_touchpadSeen) { m_touchpadSeen = true; emit touchpadChanged(); } }); },
+        [=](const QString &s) { post([=] { qWarning("[touchpad] %s", qPrintable(s)); }); },
+    });
+}
+
+// RegNotifyChangeKeyValue fires once per arming: re-armed on every change.
+void Backend::watchTouchpad()
+{
+    if (!m_touchpadKey
+        && RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\PrecisionTouchPad",
+                         0, KEY_NOTIFY, &m_touchpadKey) != ERROR_SUCCESS) {
+        m_touchpadKey = nullptr;
+        return;
+    }
+    if (!m_touchpadEvent) {
+        m_touchpadEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        m_touchpadWatch = new QWinEventNotifier(m_touchpadEvent, this);
+        connect(m_touchpadWatch, &QWinEventNotifier::activated, this, [this] {
+            watchTouchpad();
+            refreshTouchpad();
+        });
+    }
+    RegNotifyChangeKeyValue(m_touchpadKey, FALSE, REG_NOTIFY_CHANGE_LAST_SET, m_touchpadEvent, TRUE);
 }
 
 bool Backend::focus(const QString &hwnd) { return m_win.focus(Windows::fromHex(hwnd)); }

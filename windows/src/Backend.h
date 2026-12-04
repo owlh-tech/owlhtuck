@@ -9,6 +9,7 @@
 #include "Status.h"
 #include "Store.h"
 #include "Touchpad.h"
+#include <QWinEventNotifier>
 #include "Tray.h"
 #include "Windows.h"
 
@@ -236,6 +237,19 @@ private:
     Hooks m_hooks;
     Touchpad m_touchpad;
     bool m_touchpadSeen = false, m_touchpadKnown = false, m_threeFree = false;
+    // The listener runs only while Windows' 3-finger swipes are "Nothing":
+    // listening in the background is what makes Windows' hover activation
+    // set the pointer on each window it activates after a touchpad click.
+    // Otherwise the swipes are Windows' (a custom shortcut, such as
+    // Win+Alt+H / L, reaches tuck as keys) and tuck stays off the touchpad.
+    bool m_listening = false;
+    void listenTouchpad();
+    // Windows' touchpad settings key, watched so a change there takes
+    // effect at once.
+    HKEY m_touchpadKey = nullptr;
+    HANDLE m_touchpadEvent = nullptr;
+    QWinEventNotifier *m_touchpadWatch = nullptr;
+    void watchTouchpad();
     Motion m_motion{ &m_win };
     QSet<HWND> m_stashes;
     StashBorders m_borders{ [this](const QStringList &hwnds) {
