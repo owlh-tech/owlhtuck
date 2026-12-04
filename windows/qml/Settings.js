@@ -41,7 +41,7 @@ var SPEC = {
 
 var DEFAULTS = {
     sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
-    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: true, stashColor: "border", spineTitles: false,
+    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: false, stashColor: "border", spineTitles: false,
     clickHold: false, stashAppWindows: true, shake: true, fillNewWindows: true, tiling: false, tileGap: 4, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
     startLogo: "accent", pocketScreen: "cursor"

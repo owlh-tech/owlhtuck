@@ -237,7 +237,7 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   `defaultWidth` (0.15 to 0.50) and `defaultHeight` (0.20 to 0.90),
   `minHeight`, `jitter` (0 to 1: how far each stash steps out past the tuck
   line, by its own amount; 0 by default), `hairline` (the line around the
-  stage drawn or not; on by default), `stashColor` (border | spine | none: where a stash shows its app's
+  stage drawn or not; off by default), `stashColor` (border | spine | none: where a stash shows its app's
   colour, taken from its icon: its window border, its spine's background,
   or nowhere; border by default), `borderColors`
   (program -> `#rrggbb`: your own colour for an app, set under

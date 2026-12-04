@@ -23,7 +23,7 @@ QtObject {
     property int tileGap: 4
     property int motionMs: 500
     property bool hideTaskbar: false
-    property bool hairline: true
+    property bool hairline: false
     property string stashColor: "border"
     property bool spineTitles: false
     property var borderColors: ({})

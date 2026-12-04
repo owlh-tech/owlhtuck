@@ -91,7 +91,7 @@ QtObject {
     property bool   hideTaskbar: false
     // The hairline around the stage (Backdrop.qml) is drawn. Off: the stage
     // has no outline, though stashes still tuck behind where it would be.
-    property bool   hairline:    true
+    property bool   hairline:    false
     // Where a stash shows its app's own colour, from its icon
     // (StashBorders.h): "border" (its window border), "spine" (its spine's
     // background, solid; Backdrop.qml) or "none" (Windows' own border, the
