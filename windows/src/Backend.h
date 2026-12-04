@@ -23,6 +23,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 class QSystemTrayIcon;
 class QAction;
@@ -276,6 +277,9 @@ private:
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_enableAct = nullptr;
     bool m_taskbarHidden = false;
+    // The user's own Snap setting while tuck has Snap off (snap.json holds
+    // it too).
+    std::optional<bool> m_snapWas;
     Status m_status;
     Tray m_notifyArea;
     QPointer<QWindow> m_settingsWin;

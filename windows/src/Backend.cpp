@@ -461,21 +461,55 @@ bool Backend::writeJson(const QString &name, const QVariant &v)
     return m_store.write(name, v.metaType() == QMetaType::fromType<QJSValue>() ? v.value<QJSValue>().toVariant() : v);
 }
 
+namespace {
+
+// Snap (Windows' window arranging) on or off; true once Windows reads it
+// back so. Windows documents the value in pvParam. It went in uiParam here
+// before, and the restore then left Snap off, so tuck's own "off" was what
+// the next start saved as the user's setting. Should a Windows take it in
+// uiParam after all, that form is tried second.
+bool setWinArranging(bool on)
+{
+    auto is = [on] {
+        BOOL cur = !on;
+        return SystemParametersInfoW(SPI_GETWINARRANGING, 0, &cur, 0) && bool(cur) == on;
+    };
+    const UINT how = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
+    SystemParametersInfoW(SPI_SETWINARRANGING, 0, reinterpret_cast<PVOID>(INT_PTR(on)), how);
+    if (is()) return true;
+    SystemParametersInfoW(SPI_SETWINARRANGING, on, nullptr, how);
+    return is();
+}
+
+} // namespace
+
 void Backend::suppressSnap(bool on)
 {
     const QString name = QStringLiteral("snap.json");
-    QVariantMap saved = m_store.read(name).toMap();
+    const QVariantMap saved = m_store.read(name).toMap();
+    // The file first (it outlives a crash), else what this run saw: the file
+    // may not have been written, or was deleted meanwhile.
+    if (saved.contains("winArranging")) m_snapWas = saved.value("winArranging").toBool();
     if (on) {
-        if (!saved.contains("winArranging")) {
+        // Saved once only, before Snap is first switched off: read again
+        // later (a second suppress, a start after a crash) it would be
+        // tuck's own "off".
+        if (!m_snapWas) {
             BOOL cur = TRUE;
             SystemParametersInfoW(SPI_GETWINARRANGING, 0, &cur, 0);
-            m_store.write(name, QVariantMap{ { "winArranging", bool(cur) } });
+            m_snapWas = bool(cur);
         }
-        SystemParametersInfoW(SPI_SETWINARRANGING, FALSE, nullptr, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
-    } else if (saved.contains("winArranging")) {
-        SystemParametersInfoW(SPI_SETWINARRANGING, saved.value("winArranging").toBool(), nullptr,
-                              SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        if (!saved.contains("winArranging")) m_store.write(name, QVariantMap{ { "winArranging", *m_snapWas } });
+        if (!setWinArranging(false)) qWarning("[snap] Windows did not switch Snap off");
+    } else if (m_snapWas) {
+        // The file goes only once the setting is back: otherwise the next
+        // start tries again.
+        if (!setWinArranging(*m_snapWas)) {
+            qWarning("[snap] Windows did not put Snap back %s", *m_snapWas ? "on" : "off");
+            return;
+        }
         m_store.remove(name);
+        m_snapWas.reset();
     }
 }
 
