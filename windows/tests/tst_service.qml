@@ -1098,4 +1098,39 @@ TestCase {
         Backend.dialogOpened("dd", "b", 5, 5)
         compare(Backend.moves, [{ hwnd: "dd", x: 60, y: 0 }])
     }
+
+    // ── Window titles on spines ───────────────────────────────────
+    function spineOf(a) {
+        var l = svc.spines.filter(function(sp) { return sp.addr === a })
+        return l.length ? l[0] : null
+    }
+    function test_spines_show_only_the_app_name_by_default() {
+        start([win("b", 500, 200, 800, 600, { app: "Notepad", title: "notes.txt - Notepad" })], "b")
+        svc.command("left", ["b"])
+        tryVerify(function() { return spineOf("b") !== null })
+        compare(spineOf("b").name, "Notepad")
+        compare(spineOf("b").title, "")
+    }
+    function test_spine_titles_leave_out_a_repeat_of_the_app_name() {
+        start([win("b", 500, 200, 800, 600, { app: "Notepad", title: "notes.txt - Notepad" })], "b", { spineTitles: true })
+        svc.command("left", ["b"])
+        tryVerify(function() { return spineOf("b") !== null })
+        compare(spineOf("b").title, "notes.txt")
+    }
+    function test_a_spine_title_that_is_only_the_app_name_is_left_out() {
+        start([win("b", 500, 200, 800, 600, { app: "Notepad", title: "Notepad" })], "b", { spineTitles: true })
+        svc.command("left", ["b"])
+        tryVerify(function() { return spineOf("b") !== null })
+        compare(spineOf("b").title, "")
+    }
+    function test_a_spine_follows_its_windows_title_and_the_setting() {
+        start([win("b", 500, 200, 800, 600, { app: "Mail", title: "Inbox" })], "b", { spineTitles: true })
+        svc.command("left", ["b"])
+        tryVerify(function() { return spineOf("b") !== null && spineOf("b").title === "Inbox" })
+        Backend.client("b").title = "Drafts (2)"
+        Backend.titleChanged("b", "Drafts (2)")
+        tryVerify(function() { return spineOf("b").title === "Drafts (2)" })
+        svc.setValue("spineTitles", false)
+        tryVerify(function() { return spineOf("b").title === "" })
+    }
 }

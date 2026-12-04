@@ -97,6 +97,9 @@ QtObject {
     // background, solid; Backdrop.qml) or "none" (Windows' own border, the
     // plain spine).
     property string stashColor:  "border"
+    // A spine shows its window's title after the app's name (Backdrop.qml),
+    // following the title as it changes. Off: only the app's name.
+    property bool   spineTitles: false
     // The user's own colour per program (lowercase exe -> "#rrggbb"), in
     // place of the one from its icon (Settings.borderColors).
     property var    borderColors: ({})
@@ -175,7 +178,7 @@ QtObject {
     // tells a switched-off monitor from an unplugged one.
     property var _monById: ({})
     property string _zoneSig: ""
-    // spines: [{ addr, name, color ("" or "#rrggbb"), monitor, mx, my, side, edge, y, h }]
+    // spines: [{ addr, name, title ("" unless spineTitles), color ("" or "#rrggbb"), monitor, mx, my, side, edge, y, h }]
     property var spines: []
 
     // Drag state, streamed by the drag tracker while a title-bar drag runs.
@@ -283,6 +286,7 @@ QtObject {
         if (ch.clickHold === false) released()
         if (ch.shake !== undefined || ch.stashColor !== undefined) _pushTracking()
         if (ch.stashColor !== undefined) _tidySoon()            // the spines take or drop their colour
+        if (ch.spineTitles !== undefined) _tidySoon()           // ... or their windows' titles
         if (ch.hideTaskbar !== undefined) Backend.suppressTaskbar(ch.hideTaskbar)
         if (ch.rail !== undefined || ch.railPosition !== undefined) { _applyTopBar(); relayout = true }
         if (relayout) _relayoutSoon()
@@ -2041,6 +2045,15 @@ QtObject {
     // the frame they all share is "Microsoft To Do", not "Application Frame
     // Host"), else as its program names itself.
     function _spineName(c) { return c.name && c.name.length <= 32 ? c.name : _appName(c) }
+    // After the name, with spineTitles: the window's title, without a last
+    // " - Name" that only repeats it ("notes.txt - Notepad"). "" when it
+    // says nothing more than the name.
+    function _spineTitle(c, name) {
+        var t = ("" + (c.title || "")).trim()
+        var tail = /\s+[-–—|]\s+([^-–—|]+)$/.exec(t)
+        if (tail && tail[1].trim().toLowerCase() === name.toLowerCase()) t = t.slice(0, tail.index).trim()
+        return t.toLowerCase() === name.toLowerCase() ? "" : t
+    }
     function _appName(c) {
         if (c.app && c.app.length <= 32) return c.app
         var n = ("" + (c.exe || c.cls || "")).replace(/\.exe$/i, "")
@@ -2082,7 +2095,9 @@ QtObject {
                 if (run.len < zonePx(z, spineMinGlyph)) continue
                 var sa = laid[j].addr
                 if (tint) cols[sa] = _spineColors[sa] || Backend.stashColor(sa)
-                out.push({ addr: sa, name: _spineName(cl), color: tint ? cols[sa] : "", monitor: z.id,
+                var nm = _spineName(cl)
+                out.push({ addr: sa, name: nm, title: spineTitles ? _spineTitle(cl, nm) : "",
+                           color: tint ? cols[sa] : "", monitor: z.id,
                            mx: z.mx, my: z.my, side: side, edge: Geo.spineEdge(side, rects, run),
                            y: run.a, h: run.len })
             }
@@ -2691,6 +2706,8 @@ QtObject {
         function onCommand(n, args) { root.command(n, args) }
         function onStageWindow(h) { root.stage(h) }
         function onTouchSwipe(dir, dx, dy) { root.swipeAt(dir, dx, dy) }
+        // A stash's title changed (the hooks only report stashes).
+        function onTitleChanged(h, t) { if (root.enabled && root.spineTitles && root.records[h]) root._tidySoon() }
         function onSwap(h) { if (root.enabled && root.records[h]) root._query(function(st) { root._swap(st, h) }) }
         function onForeground(h) {
             if (root.enabled && !root.records[h] && root._ptr.where !== "on") root._focusT.restart()

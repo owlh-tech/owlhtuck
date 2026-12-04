@@ -30,7 +30,8 @@ The rail is Windows only by design and is not listed.
         (Windows side done. A dialog is a window with a title bar that is a real dialog of
         the window that owns it, class `#32770` or modal, or has no owner and no maximize
         button. Windows that are always on top are left alone too.)
-- [ ] **Window title on spines**, setting `spineTitles`, off by default.
+- [x] **Window title on spines**, setting `spineTitles`, off by default.
+      (Windows side done. A last " - Name" repeating the app's name is left out.)
 - [ ] **Arrow keys:** Win+Alt+Left/Right as aliases for the side keys.
 - [ ] **Hairline off by default** (still a toggle).
 - [ ] **Unread badges on spines**, as a setting, off by default. Investigate first:

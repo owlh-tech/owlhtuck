@@ -48,6 +48,7 @@ TestCase {
         verify(S.SPEC.enabled === undefined)
         verify(S.SPEC.gutterTint === undefined)
         verify(S.SPEC.motion === undefined)
+        verify(S.DEFAULTS.spineTitles === false)         // off, as on the Mac
         compare(S.DEFAULTS.gutterMax, 420)
         compare(S.DEFAULTS.defaultWidth, 0.30)
         compare(S.DEFAULTS.defaultHeight, 0.40)

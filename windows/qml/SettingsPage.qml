@@ -427,6 +427,18 @@ Item {
             }
             SettingsCard {
                 width: parent.width
+                glyph: ""
+                title: "Window title on spines"
+                description: "After the app's name, as the window's title changes"
+                FluentToggle {
+                    objectName: "spineTitlesToggle"
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.val("spineTitles")
+                    onToggled: (on) => page.put("spineTitles", on)
+                }
+            }
+            SettingsCard {
+                width: parent.width
                 glyph: ""
                 title: "App colour"
                 description: "Taken from the app's icon, on a stash's window border or on its spine"

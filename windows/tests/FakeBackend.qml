@@ -44,6 +44,7 @@ QtObject {
     signal stageWindow(var h)
     signal touchSwipe(var dir, var dx, var dy)
     signal swap(var h)
+    signal titleChanged(var h, var title)
     signal foreground(var h)
     signal minimized(var h)
     signal tileResizing(var h, var x, var y, var w, var ht)

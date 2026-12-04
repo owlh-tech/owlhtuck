@@ -25,6 +25,7 @@ QtObject {
     property bool hideTaskbar: false
     property bool hairline: true
     property string stashColor: "border"
+    property bool spineTitles: false
     property var borderColors: ({})
     property bool rail: true
     property string railPosition: "top"

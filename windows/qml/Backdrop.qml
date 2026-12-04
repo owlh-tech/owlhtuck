@@ -86,11 +86,12 @@ Window {
             if (row.side !== sp.side) rows.setProperty(j, "side", sp.side)
             if (row.edge !== sp.edge) rows.setProperty(j, "edge", sp.edge)
             if (row.name !== sp.name) rows.setProperty(j, "name", sp.name)
+            if (row.title !== (sp.title || "")) rows.setProperty(j, "title", sp.title || "")
             if (row.tint !== sp.color) rows.setProperty(j, "tint", sp.color)
         }
         for (var k = 0; k < mine.length; k++) {
             var m = mine[k]
-            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, tint: m.color || "", side: m.side, edge: m.edge, sy: m.y, sh: m.h })
+            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, title: m.title || "", tint: m.color || "", side: m.side, edge: m.edge, sy: m.y, sh: m.h })
         }
     }
 
@@ -103,6 +104,9 @@ Window {
         id: sp
         required property string addr
         required property string name
+        // The window's title after the name ("" for none: setting
+        // spineTitles), lighter, and the first to be cut short.
+        required property string title
         // "" (the plain plate) or the app's colour, "#rrggbb": then the plate
         // is that colour, solid, and the name black or white, whichever
         // stands out more against it (WCAG contrast).
@@ -155,6 +159,7 @@ Window {
         // for legibility over a busy wallpaper, not as a container.
         readonly property int padEnd: win.px(8)
         readonly property real textLen: padEnd * 2 + nameText.implicitWidth
+                                        + (title !== "" ? row.spacing + titleText.implicitWidth : 0)
         Rectangle {
             id: plate
             width: parent.width
@@ -193,6 +198,21 @@ Window {
                     color: !sp.tinted ? Theme.shell.textPrimary : sp.tintLum > 0.179 ? "#000000" : "#ffffff"
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, row.width - 2 * sp.padEnd))
+                }
+                Text {
+                    id: titleText
+                    // What is left after the name; hidden when that isn't
+                    // room for a few letters.
+                    readonly property real room: row.width - 2 * sp.padEnd - nameText.width - row.spacing
+                    visible: sp.title !== "" && room >= win.px(24)
+                    y: Math.round((row.height - height) / 2)
+                    text: sp.title
+                    font.family: Theme.fontSans
+                    font.pixelSize: win.px(Theme.sizeCaption)
+                    color: nameText.color
+                    opacity: 0.65
+                    elide: Text.ElideRight
+                    width: Math.min(implicitWidth, Math.max(0, room))
                 }
             }
         }
