@@ -1,12 +1,16 @@
 #include "Touchpad.h"
 #include "SwipeRecognizer.h"
 
+#include <QStringList>
 #include <winternl.h>   // NTSTATUS, for hidpi.h
 #include <hidusage.h>
 #include <hidpi.h>
 #include <cmath>
 #include <map>
 #include <vector>
+
+// NEXTRAWINPUTBLOCK needs it; the SDK only declares it for drivers.
+typedef unsigned __int64 QWORD;
 
 namespace {
 
@@ -140,13 +144,37 @@ struct Thread {
     bool seen = false;
     std::vector<BYTE> buf;
 
+    bool bulk = false;            // TUCK_TOUCHPAD=buffer
+    std::vector<BYTE> bulkBuf;
+
     void input(HRAWINPUT h)
     {
         UINT size = 0;
         GetRawInputData(h, RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER));
         buf.resize(size);
         if (!size || GetRawInputData(h, RID_INPUT, buf.data(), &size, sizeof(RAWINPUTHEADER)) == UINT(-1)) return;
-        auto *ri = reinterpret_cast<RAWINPUT *>(buf.data());
+        one(reinterpret_cast<RAWINPUT *>(buf.data()));
+        if (bulk) drain();
+    }
+
+    // Everything else waiting in the queue, in one go.
+    void drain()
+    {
+        if (bulkBuf.empty()) bulkBuf.resize(64 * 1024);
+        for (;;) {
+            UINT size = UINT(bulkBuf.size());
+            UINT n = GetRawInputBuffer(reinterpret_cast<RAWINPUT *>(bulkBuf.data()), &size, sizeof(RAWINPUTHEADER));
+            if (n == 0 || n == UINT(-1)) return;
+            auto *ri = reinterpret_cast<RAWINPUT *>(bulkBuf.data());
+            for (UINT i = 0; i < n; i++) {
+                one(ri);
+                ri = NEXTRAWINPUTBLOCK(ri);
+            }
+        }
+    }
+
+    void one(RAWINPUT *ri)
+    {
         if (ri->header.dwType != RIM_TYPEHID) return;
         auto it = devices.find(ri->header.hDevice);
         if (it == devices.end()) {
@@ -201,17 +229,40 @@ void Touchpad::stop()
     m_thread.join();
 }
 
+// TUCK_TOUCHPAD (a comma list, read at start; for the pointer jumps that
+// come with touchpad clicks while Windows' hover activation is on): how the
+// listener registers. Unset is the plain way: RIDEV_INPUTSINK on a
+// message-only window.
+//   window  a real top-level window, never shown, in place of message-only
+//   ex      RIDEV_EXINPUTSINK: only what the app in front doesn't take itself
+//   nosink  no sink at all: reports only while tuck has the keyboard (so
+//           practically no swipes; tells whether listening in the
+//           background is what matters)
+//   buffer  the reports waiting are read in bulk (GetRawInputBuffer)
+//   high    the listener's thread at high priority
 void Touchpad::run()
 {
+    const QStringList mode = qEnvironmentVariable("TUCK_TOUCHPAD").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    const bool asWindow = mode.contains(QLatin1String("window"));
+    DWORD flags = mode.contains(QLatin1String("nosink")) ? 0
+                : mode.contains(QLatin1String("ex"))     ? RIDEV_EXINPUTSINK
+                                                         : RIDEV_INPUTSINK;
+    if (mode.contains(QLatin1String("high"))) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    if (!mode.isEmpty() && m_ev.log) m_ev.log(QStringLiteral("touchpad: TUCK_TOUCHPAD=%1").arg(mode.join(QLatin1Char(','))));
+
     WNDCLASSW wc{};
     wc.lpfnWndProc = wndProc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.lpszClassName = L"TuckWinTouchpad";
     RegisterClassW(&wc);
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+    HWND hwnd = asWindow
+        ? CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0,
+                          nullptr, nullptr, wc.hInstance, nullptr)
+        : CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
     Thread t{ &m_ev };
+    t.bulk = mode.contains(QLatin1String("buffer"));
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, LONG_PTR(&t));
-    RAWINPUTDEVICE rid{ HID_USAGE_PAGE_DIGITIZER, kTouchPad, RIDEV_INPUTSINK, hwnd };
+    RAWINPUTDEVICE rid{ HID_USAGE_PAGE_DIGITIZER, kTouchPad, flags, hwnd };
     if (!RegisterRawInputDevices(&rid, 1, sizeof rid) && m_ev.log)
         m_ev.log(QStringLiteral("touchpad: RegisterRawInputDevices failed: %1").arg(GetLastError()));
 
