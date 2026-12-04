@@ -290,7 +290,7 @@ window. `qml/` is the other half, ported from tuck:
 reading older files), `StashModel.qml` (the records; the pose machine,
 unchanged, is `Poses.js`), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
-hairline and spines; `Ghost`: where an armed stash lands), the rail and its panels, and the settings window
+hairline and spines; `Ghost`: where an armed stash, a tile or a window bound for another monitor's stage lands), the rail and its panels, and the settings window
 (`SettingsWindow`, `SettingsPage`, `StashPreview` and the `Fluent*`
 controls). Colours come
 from `Palette.qml` through `Theme`: one palette for the shell (Windows mode),

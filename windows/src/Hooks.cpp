@@ -657,8 +657,12 @@ void Hooks::dragTick()
         inGutter = true;
         moved = moved || std::abs(p.x - D.lastX) > px(6);
     }
-    if (D.zone != z || armChanged || (inGutter && moved && D.ticks - D.lastWrite >= 2)) {
-        D.zone = z; D.lastX = p.x; D.lastY = p.y; D.lastWrite = D.ticks;
+    // From one monitor's stage onto another's the area stays "focus", but
+    // where the window lands does not: the monitor under the cursor counts
+    // as much as the area (the service shows the stage it would take).
+    const int on = zoneIndexAt(p.x, p.y);
+    if (D.zone != z || D.on != on || armChanged || (inGutter && moved && D.ticks - D.lastWrite >= 2)) {
+        D.zone = z; D.on = on; D.lastX = p.x; D.lastY = p.y; D.lastWrite = D.ticks;
         if (m_ev.dragHover) m_ev.dragHover(QString::fromLatin1(name(z)), p.x, p.y, D.h, cx, cy, D.armed);
     }
     D.prev = p;
@@ -1137,6 +1141,18 @@ Hooks::Area Hooks::zoneAt(int x, int y)
         }
     }
     return Area::None;
+}
+
+// Which of the zones (one per monitor tuck runs on) a point is on: its
+// place in the list, or -1 on none.
+int Hooks::zoneIndexAt(int x, int y)
+{
+    std::lock_guard<std::mutex> g(m_mx);
+    for (size_t i = 0; i < m_t.zones.size(); ++i) {
+        const Zone &z = m_t.zones[i];
+        if (x >= z.x0 && x < z.x1 && y >= z.y0 && y < z.y1) return int(i);
+    }
+    return -1;
 }
 
 bool Hooks::onStage(POINT p)

@@ -600,6 +600,79 @@ TestCase {
         compare(Backend.ops.length, n)
     }
 
+    // The ghost: where the window in the hand lands if let go now. The
+    // hook says where the pointer is (the area, and again when the monitor
+    // under it changes).
+    function hover(a, zone, x, y) { Backend.dragHover(zone, x, y, a, x, y, false) }
+    function ghostRect() {
+        var g = svc.ghost
+        return g ? { x: g.x, y: g.y, w: g.w, h: g.h } : null
+    }
+
+    function test_a_window_dragged_over_another_monitors_stage_shows_the_stage_it_takes() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        hover("a", "focus", 700, 120)                    // picked up on its own stage
+        compare(svc.ghost, null)
+        hover("a", "focus", 2600, 300)                   // over B's stage
+        compare(ghostRect(), fillOf("B"))
+        compare(svc.ghost.scale, svc.zones["B"].scale)
+        hover("a", "right", 3830, 300)                   // on into B's gutter: a stash, no ghost
+        compare(svc.ghost, null)
+        hover("a", "focus", 2600, 300)
+        compare(ghostRect(), fillOf("B"))
+        hover("a", "focus", 700, 120)                    // and home again
+        compare(svc.ghost, null)
+        hover("a", "focus", 2600, 300)
+        Backend.dragIdle()                               // let go
+        compare(svc.ghost, null)
+        // What the ghost showed is what the drop does.
+        drag("a", 2600, 300, [2200, 280], "B")
+        compare(rectOf("a"), fillOf("B"))
+    }
+
+    function test_the_ghost_goes_by_where_the_drag_began_not_where_the_window_is_now() {
+        start([win("a", 300, 100, 800, 600)], "a", {}, two)
+        hover("a", "focus", 700, 120)
+        var c = Backend.client("a")
+        c.at = [2200, 280]; c.monitor = "B"              // the window follows the hand
+        hover("a", "focus", 2600, 300)
+        compare(ghostRect(), fillOf("B"))
+        Backend.dragIdle()
+        // The next drag starts on B: B's stage is its own now.
+        hover("a", "focus", 2600, 300)
+        compare(svc.ghost, null)
+        hover("a", "focus", 700, 120)
+        compare(ghostRect(), fillOf("A"))
+        Backend.dragIdle()
+    }
+
+    function test_no_ghost_for_a_window_that_takes_no_stage() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        open(win("d", 600, 300, 400, 300, { dialog: true, resizable: false }))
+        hover("d", "focus", 700, 320)
+        hover("d", "focus", 2600, 300)
+        compare(svc.ghost, null)
+        Backend.dragIdle()
+        // One that can't be resized keeps its size wherever it is let go.
+        open(win("e", 600, 300, 400, 300, { resizable: false }))
+        hover("e", "focus", 700, 320)
+        hover("e", "focus", 2600, 300)
+        compare(svc.ghost, null)
+        Backend.dragIdle()
+    }
+
+    function test_a_tile_dragged_over_another_monitors_stage_shows_the_slot_it_takes() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", { tiling: true }, two)
+        verify(svc._isTile("a") && svc._isTile("c"))
+        hover("a", "focus", 2600, 300)
+        var slot = svc.ghost
+        verify(slot)
+        var f = fillOf("B")
+        verify(slot.x >= f.x && slot.x + slot.w <= f.x + f.w && slot.w < f.w)   // beside c, on B
+        Backend.dragIdle()
+        compare(svc.ghost, null)
+    }
+
     // Win+Shift+Arrow: Windows puts the window on the next monitor. Tuck
     // looks at it a beat later (`settle` false: not waited for).
     function shiftTo(a, x, monitor, settle) {
