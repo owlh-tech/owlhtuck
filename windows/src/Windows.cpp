@@ -557,6 +557,7 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         // file does: the app the window names, else its process's own.
         c.insert("name", appName(appId.isEmpty() ? p.aumid : appId));
         c.insert("appId", appId);
+        c.insert("procAppId", p.aumid);
         c.insert("title", QString::fromWCharArray(title, tn));
         c.insert("at", pair(vr.left, vr.top));
         c.insert("size", pair(vr.right - vr.left, vr.bottom - vr.top));

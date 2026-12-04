@@ -22,6 +22,7 @@ var SPEC = {
     // background, or nowhere.
     stashColor:      ["border", "spine", "none"],
     spineTitles:     "bool",           // a spine shows its window's title after the app's name
+    badges:          "bool",           // a spine shows its app's unread count (its taskbar button's, or "(3)" in the title)
     clickHold:       "bool",
     stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
@@ -41,7 +42,7 @@ var SPEC = {
 
 var DEFAULTS = {
     sides: "both", ratio: 0.16, gutterMax: 420, stageMargin: 100,
-    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: false, stashColor: "border", spineTitles: false,
+    defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: false, stashColor: "border", spineTitles: false, badges: false,
     clickHold: false, stashAppWindows: true, shake: true, fillNewWindows: true, tiling: false, tileGap: 4, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
     startLogo: "accent", pocketScreen: "cursor"

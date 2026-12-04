@@ -39,6 +39,7 @@ qt_add_executable(tuck-win WIN32
     src/Mica.h src/Mica.cpp
     src/BrandColor.h src/BrandColor.cpp
     src/StashBorders.h src/StashBorders.cpp
+    src/BadgeText.h src/TaskbarBadges.h src/TaskbarBadges.cpp
     src/tuck-win.manifest
     src/tuck-win.rc
 )
@@ -90,7 +91,7 @@ qt_add_resources(tuck-win "assets"
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(tuck-win PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick pocket
-    user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp hid)
+    user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp hid uiautomationcore)
 
 # The input rules: SwipeRecognizer (tests/tst_swipe.cpp) and ShakeDetector
 # (tests/tst_shake.cpp); `build.cmd test` runs them.
@@ -106,6 +107,9 @@ target_link_libraries(parked-tests PRIVATE Qt6::Core Qt6::Test)
 qt_add_executable(side-tests tests/tst_side.cpp src/SideThread.h src/SideThread.cpp)
 target_compile_definitions(side-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(side-tests PRIVATE Qt6::Core Qt6::Test user32 ole32)
+# How the taskbar's buttons are read for unread badges (tests/tst_badges.cpp).
+qt_add_executable(badges-tests tests/tst_badges.cpp src/BadgeText.h)
+target_link_libraries(badges-tests PRIVATE Qt6::Core Qt6::Test)
 
 # Border spike: the colour each open app's stash border would get, from its
 # icon. Read only; see tools/border-color-spike/main.cpp.

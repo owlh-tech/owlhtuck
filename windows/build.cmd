@@ -47,7 +47,7 @@ set QT_QUICK_BACKEND=software
 set QT_QPA_FONTDIR=%WINDIR%\Fonts
 rem The input rules first: plain Qt Test, Qt's DLLs from its own folder.
 set PATH=%QT_DIR%\bin;%PATH%
-for %%t in (swipe shake parked side) do (
+for %%t in (swipe shake parked side badges) do (
     "%OUT%\%%t-tests.exe" -o "%OUT%\%%ttests.txt,txt"
     if errorlevel 1 (type "%OUT%\%%ttests.txt" & exit /b 1)
     type "%OUT%\%%ttests.txt"

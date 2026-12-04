@@ -100,6 +100,20 @@ QtObject {
     // A spine shows its window's title after the app's name (Backdrop.qml),
     // following the title as it changes. Off: only the app's name.
     property bool   spineTitles: false
+    // A spine shows its app's unread count as a red badge (Backdrop.qml):
+    // what the app's taskbar button says (Backend.watchBadges), else a
+    // "(3)" in the window's title. Per app, as on the Mac.
+    property bool   badges: false
+    // What the taskbar's buttons say, while badges are read:
+    // [{ appId, name, badge }] (Backend.taskbarBadges).
+    property var    taskbarButtons: []
+    // The buttons are read every 2 s, and only while there is a spine to
+    // show a badge on.
+    readonly property bool badgePolling: enabled && badges && count > 0
+    onBadgePollingChanged: {
+        Backend.watchBadges(badgePolling)
+        if (!badgePolling) taskbarButtons = []
+    }
     // The user's own colour per program (lowercase exe -> "#rrggbb"), in
     // place of the one from its icon (Settings.borderColors).
     property var    borderColors: ({})
@@ -178,7 +192,7 @@ QtObject {
     // tells a switched-off monitor from an unplugged one.
     property var _monById: ({})
     property string _zoneSig: ""
-    // spines: [{ addr, name, title ("" unless spineTitles), color ("" or "#rrggbb"), monitor, mx, my, side, edge, y, h }]
+    // spines: [{ addr, name, title ("" unless spineTitles), badge ("" for none, "3", "99+"), color ("" or "#rrggbb"), monitor, mx, my, side, edge, y, h }]
     property var spines: []
 
     // Drag state, streamed by the drag tracker while a title-bar drag runs.
@@ -292,6 +306,7 @@ QtObject {
         if (ch.shake !== undefined || ch.stashColor !== undefined) _pushTracking()
         if (ch.stashColor !== undefined) _tidySoon()            // the spines take or drop their colour
         if (ch.spineTitles !== undefined) _tidySoon()           // ... or their windows' titles
+        if (ch.badges !== undefined) _tidySoon()                // ... or their apps' badges
         if (ch.hideTaskbar !== undefined) Backend.suppressTaskbar(ch.hideTaskbar)
         if (ch.rail !== undefined || ch.railPosition !== undefined) { _applyTopBar(); relayout = true }
         if (relayout) _relayoutSoon()
@@ -2059,6 +2074,71 @@ QtObject {
         if (tail && tail[1].trim().toLowerCase() === name.toLowerCase()) t = t.slice(0, tail.index).trim()
         return t.toLowerCase() === name.toLowerCase() ? "" : t
     }
+
+    // ── Badges ────────────────────────────────────────────────────
+    // A stash's taskbar button, of those Backend read (taskbarButtons), or
+    // null. The buttons name an AppUserModelID, the windows may not, so in
+    // this order:
+    //   1. the id the window names (a web app, an app that sets its own),
+    //   2. its process's, when packaged (Teams, To Do, Terminal),
+    //   3. its program: the taskbar names an unpackaged app without an id
+    //      by its exe's path ("{6D809377-...}\App\app.exe"), and Office by
+    //      the exe with a version ("Microsoft.Office.OUTLOOK.EXE.15"),
+    //   4. its app's name, as the button shows it ("Outlook (classic)").
+    function _buttonFor(c) {
+        var bs = taskbarButtons || []
+        var ids = [c.appId, c.procAppId]
+        for (var i = 0; i < ids.length; i++) {
+            if (!ids[i]) continue
+            var id = ("" + ids[i]).toLowerCase()
+            for (var j = 0; j < bs.length; j++) if (("" + bs[j].appId).toLowerCase() === id) return bs[j]
+        }
+        var exe = ("" + (c.exe || "")).toLowerCase()
+        if (exe) for (var k = 0; k < bs.length; k++) if (_namesExe(bs[k].appId, exe)) return bs[k]
+        var names = [c.name, c.app, _appName(c)].filter(function(n) { return !!n })
+                                                .map(function(n) { return ("" + n).toLowerCase() })
+        for (var m = 0; m < bs.length; m++) {
+            var bn = ("" + (bs[m].name || "")).toLowerCase()
+            if (bn && names.indexOf(bn) >= 0) return bs[m]
+        }
+        return null
+    }
+    // An AppUserModelID that is a program's path, or ends in its file name
+    // (a version after it left out).
+    function _namesExe(appId, exe) {
+        var a = ("" + (appId || "")).toLowerCase().replace(/\.\d+$/, "")
+        if (a === exe) return true
+        var end = a.slice(-exe.length - 1)
+        return end === "\\" + exe || end === "/" + exe || end === "." + exe
+    }
+    // A count in a window's title, "Inbox (3)": the Mac's fallback for apps
+    // whose button says nothing. "" for none or 0; above 99 "99+".
+    function _titleBadge(title) {
+        var m = /\((\d+)\)/.exec("" + (title || ""))
+        if (!m) return ""
+        var n = m[1].replace(/^0+/, "")
+        return n === "" ? "" : n.length > 2 ? "99+" : n
+    }
+    // addr -> the badge each stash shows, per app: its taskbar button's
+    // count, else a count in the title of any of the app's stashes.
+    function _badges(st) {
+        var keyOf = {}, byKey = {}, out = {}
+        for (var a in records) {
+            var c = st.byAddr[a]
+            if (!c) continue
+            var b = _buttonFor(c)
+            var key = b ? "button:" + b.appId + ":" + b.name : "exe:" + (c.exe || a)
+            keyOf[a] = key
+            if (b && b.badge) byKey[key] = b.badge
+        }
+        for (var t in keyOf) {
+            if (byKey[keyOf[t]]) continue
+            var tb = _titleBadge(st.byAddr[t].title)
+            if (tb) byKey[keyOf[t]] = tb
+        }
+        for (var o in keyOf) if (byKey[keyOf[o]]) out[o] = byKey[keyOf[o]]
+        return out
+    }
     function _appName(c) {
         if (c.app && c.app.length <= 32) return c.app
         var n = ("" + (c.exe || c.cls || "")).replace(/\.exe$/i, "")
@@ -2085,6 +2165,7 @@ QtObject {
         // The spines' colours: Backend has the user's own by now
         // (_pushTracking comes before every pile that follows a change).
         var tint = stashColor === "spine", cols = {}
+        var marks = badges ? _badges(st) : {}
         var moved = false
         for (var k in groups) {
             var grp = groups[k], z = grp.z, side = grp.side
@@ -2101,7 +2182,7 @@ QtObject {
                 var sa = laid[j].addr
                 if (tint) cols[sa] = _spineColors[sa] || Backend.stashColor(sa)
                 var nm = _spineName(cl)
-                out.push({ addr: sa, name: nm, title: spineTitles ? _spineTitle(cl, nm) : "",
+                out.push({ addr: sa, name: nm, title: spineTitles ? _spineTitle(cl, nm) : "", badge: marks[sa] || "",
                            color: tint ? cols[sa] : "", monitor: z.id,
                            mx: z.mx, my: z.my, side: side, edge: Geo.spineEdge(side, rects, run),
                            y: run.a, h: run.len })
@@ -2748,7 +2829,12 @@ QtObject {
         function onStageWindow(h) { root.stage(h) }
         function onTouchSwipe(dir, dx, dy) { root.swipeAt(dir, dx, dy) }
         // A stash's title changed (the hooks only report stashes).
-        function onTitleChanged(h, t) { if (root.enabled && root.spineTitles && root.records[h]) root._tidySoon() }
+        function onTitleChanged(h, t) { if (root.enabled && (root.spineTitles || root.badges) && root.records[h]) root._tidySoon() }
+        // The taskbar's buttons say something else now (only while badgePolling).
+        function onTaskbarBadges(buttons) {
+            root.taskbarButtons = root.badgePolling ? buttons || [] : []
+            root._tidySoon()
+        }
         function onSwap(h) { if (root.enabled && root.records[h]) root._query(function(st) { root._swap(st, h) }) }
         function onForeground(h) {
             if (root.enabled && !root.records[h] && root._ptr.where !== "on") root._focusT.restart()

@@ -70,7 +70,8 @@ monitors (drawn as they are arranged; a click switches tuck on or off on
 one) and what an edge between two monitors gets (no gutter, or a gutter
 whose stashes stay on their monitor); the gutters (sides, width on large and
 small screens, the cap on large screens); stashes (default size, minimum
-height, remembered sizes); behaviour (start at sign-in, keep a stash out after
+height, remembered sizes, the window's title and unread badges on spines,
+the app colour); behaviour (start at sign-in, keep a stash out after
 a click, Win+Alt+H / L taking the app's windows, animation time); the rail;
 and apps that are never stashed (Add app lists the apps with a window open).
 A preview at the top of the gutters (ported from the Mac version) draws the

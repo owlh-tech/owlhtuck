@@ -1236,4 +1236,100 @@ TestCase {
         svc.setValue("spineTitles", false)
         tryVerify(function() { return spineOf("b").title === "" })
     }
+
+    // ── Unread badges on spines ───────────────────────────────────
+    readonly property var teams: ({ appId: "MSTeams_8wekyb3d8bbwe!MSTeams", name: "Microsoft Teams", badge: "1" })
+    readonly property var outlook: ({ appId: "Microsoft.Office.OUTLOOK.EXE.15", name: "Outlook (classic)", badge: "5" })
+    function badgeOf(a) { var sp = spineOf(a); return sp ? sp.badge : null }
+    // A Teams window pair (packaged: its process names the id), Outlook
+    // classic (named by nothing but its program) and Notepad, all stashed.
+    function startBadged(settings) {
+        start([win("m", 400, 100, 800, 600),
+               win("t1", 500, 200, 800, 600, { exe: "ms-teams.exe", app: "Microsoft Teams", procAppId: teams.appId }),
+               win("t2", 520, 220, 800, 600, { exe: "ms-teams.exe", app: "Microsoft Teams", procAppId: teams.appId }),
+               win("o", 540, 240, 800, 600, { exe: "outlook.exe", app: "Microsoft Outlook" }),
+               win("n", 560, 260, 800, 600, { exe: "notepad.exe", app: "Notepad", title: "notes.txt - Notepad" })],
+              "m", settings)
+        svc.command("left", ["t1"])
+        svc.command("left", ["t2"])
+        svc.command("right", ["o"])
+        svc.command("right", ["n"])
+        tryVerify(function() { return spineOf("t1") && spineOf("t2") && spineOf("o") && spineOf("n") })
+    }
+    function test_badges_are_off_by_default() {
+        startBadged()
+        verify(!Backend.badgeWatch)
+        Backend.taskbarBadges([teams, outlook])
+        wait(250)
+        compare(badgeOf("t1"), "")
+        compare(badgeOf("o"), "")
+    }
+    function test_the_taskbar_is_read_only_while_something_is_stashed() {
+        start([win("m", 400, 100, 800, 600)], "m", { badges: true })
+        verify(!Backend.badgeWatch)
+        open(win("b", 500, 200, 800, 600))
+        svc.command("left", ["b"])
+        tryVerify(function() { return Backend.badgeWatch })
+        svc.setValue("badges", false)
+        verify(!Backend.badgeWatch)
+    }
+    function test_a_taskbar_badge_shows_on_every_stash_of_its_app() {
+        startBadged({ badges: true })
+        verify(Backend.badgeWatch)
+        Backend.taskbarBadges([teams, outlook, { appId: "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", name: "Terminal", badge: "" }])
+        tryVerify(function() { return badgeOf("t1") === "1" })
+        compare(badgeOf("t2"), "1")
+        compare(badgeOf("o"), "5")         // by its program: OUTLOOK.EXE in the id
+        compare(badgeOf("n"), "")
+    }
+    function test_a_badge_goes_when_its_count_does_and_when_the_setting_is_off() {
+        startBadged({ badges: true })
+        Backend.taskbarBadges([teams, outlook])
+        tryVerify(function() { return badgeOf("t1") === "1" && badgeOf("o") === "5" })
+        Backend.taskbarBadges([Object.assign({}, teams, { badge: "" }), outlook])
+        tryVerify(function() { return badgeOf("t1") === "" })
+        compare(badgeOf("t2"), "")
+        compare(badgeOf("o"), "5")
+        svc.setValue("badges", false)
+        tryVerify(function() { return badgeOf("o") === "" })
+        verify(!Backend.badgeWatch)
+    }
+    function test_buttons_are_matched_by_window_id_exe_path_and_name() {
+        start([win("m", 400, 100, 800, 600),
+               win("w", 500, 200, 800, 600, { exe: "helium.exe", app: "Helium", appId: "Helium._crx_abc" }),
+               win("p", 520, 220, 800, 600, { exe: "app.exe", app: "Some App" }),
+               win("e", 540, 240, 800, 600, { exe: "notes.exe", app: "notes" })],
+              "m", { badges: true })
+        svc.command("left", ["w"])
+        svc.command("left", ["p"])
+        svc.command("right", ["e"])
+        tryVerify(function() { return spineOf("w") && spineOf("p") && spineOf("e") })
+        Backend.taskbarBadges([
+            { appId: "Helium.KA4NRU5X3QSIWLIKB7526FDRQI", name: "Helium", badge: "9" },
+            { appId: "helium._crx_ABC", name: "Gmail", badge: "2" },
+            { appId: "{6D809377-6AF0-444B-8957-A3773F02200E}\\Some\\App.exe", name: "Something", badge: "3" },
+            { appId: "com.squirrel.notes.notes", name: "Notes", badge: "99+" }])
+        tryVerify(function() { return badgeOf("w") === "2" })   // its own id, before the browser's name
+        compare(badgeOf("p"), "3")                               // the exe path's tail
+        compare(badgeOf("e"), "99+")                             // the button's name
+    }
+    function test_a_count_in_the_title_stands_in_for_a_silent_button() {
+        startBadged({ badges: true })
+        Backend.client("n").title = "Inbox (3) - Notepad"
+        Backend.titleChanged("n", "Inbox (3) - Notepad")
+        tryVerify(function() { return badgeOf("n") === "3" })
+        // Per app: the other Teams window shows its sibling's title count,
+        // and a badge from the button wins over a title.
+        Backend.client("t1").title = "Chat (4)"
+        Backend.titleChanged("t1", "Chat (4)")
+        tryVerify(function() { return badgeOf("t2") === "4" })
+        Backend.taskbarBadges([teams])
+        tryVerify(function() { return badgeOf("t1") === "1" && badgeOf("t2") === "1" })
+        Backend.client("n").title = "Inbox (0) - Notepad"
+        Backend.titleChanged("n", "Inbox (0) - Notepad")
+        tryVerify(function() { return badgeOf("n") === "" })
+        Backend.client("n").title = "Inbox (1234) - Notepad"
+        Backend.titleChanged("n", "Inbox (1234) - Notepad")
+        tryVerify(function() { return badgeOf("n") === "99+" })
+    }
 }

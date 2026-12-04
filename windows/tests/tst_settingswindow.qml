@@ -55,6 +55,7 @@ TestCase {
                  "Width", "Large screen", "At most (large screen)", "Small screen", "Line around the stage",
                  "Tiling",
                  "Default size", "Width", "Height", "Minimum height", "Stagger", "Remembered sizes", "Window title on spines",
+                 "Unread badges on spines",
                  "App colour", "App colours",
                  "Start at sign-in", "Keep a stash out after a click",
                  "Win+Alt+H / L takes all the app's windows", "New windows fill the stage",

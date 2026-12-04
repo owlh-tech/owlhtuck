@@ -439,6 +439,18 @@ Item {
             }
             SettingsCard {
                 width: parent.width
+                glyph: ""
+                title: "Unread badges on spines"
+                description: "A red count from the app's taskbar button, or from its window's title"
+                FluentToggle {
+                    objectName: "badgesToggle"
+                    anchors.verticalCenter: parent.verticalCenter
+                    checked: page.val("badges")
+                    onToggled: (on) => page.put("badges", on)
+                }
+            }
+            SettingsCard {
+                width: parent.width
                 glyph: ""
                 title: "App colour"
                 description: "Taken from the app's icon, on a stash's window border or on its spine"

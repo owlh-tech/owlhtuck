@@ -12,7 +12,8 @@ import QtQuick.Window
 //   · the spines: a stash in its pile shows only a strip, and its spine is
 //     the app's name running down beside that strip, between the
 //     window and the hairline (tuck's bar/StashSpines.qml); with the
-//     setting `stashColor` on "spine", on a solid plate of the app's colour
+//     setting `stashColor` on "spine", on a solid plate of the app's colour;
+//     with the setting `badges`, the app's unread count on a red badge
 // The hairline is left out with the setting `hairline` off.
 // A monitor tuck is switched off on has no zone, and its backdrop hides.
 // Everything is drawn at this monitor's own scale (zone.scale).
@@ -87,11 +88,12 @@ Window {
             if (row.edge !== sp.edge) rows.setProperty(j, "edge", sp.edge)
             if (row.name !== sp.name) rows.setProperty(j, "name", sp.name)
             if (row.title !== (sp.title || "")) rows.setProperty(j, "title", sp.title || "")
+            if (row.badge !== (sp.badge || "")) rows.setProperty(j, "badge", sp.badge || "")
             if (row.tint !== sp.color) rows.setProperty(j, "tint", sp.color)
         }
         for (var k = 0; k < mine.length; k++) {
             var m = mine[k]
-            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, title: m.title || "", tint: m.color || "", side: m.side, edge: m.edge, sy: m.y, sh: m.h })
+            if (!have[m.addr]) rows.append({ addr: m.addr, name: m.name, title: m.title || "", badge: m.badge || "", tint: m.color || "", side: m.side, edge: m.edge, sy: m.y, sh: m.h })
         }
     }
 
@@ -107,6 +109,9 @@ Window {
         // The window's title after the name ("" for none: setting
         // spineTitles), lighter, and the first to be cut short.
         required property string title
+        // The app's unread count ("" for none: setting badges), on a red
+        // badge at the spine's top corner toward the stage.
+        required property string badge
         // "" (the plain plate) or the app's colour, "#rrggbb": then the plate
         // is that colour, solid, and the name black or white, whichever
         // stands out more against it (WCAG contrast).
@@ -214,6 +219,30 @@ Window {
                     elide: Text.ElideRight
                     width: Math.min(implicitWidth, Math.max(0, room))
                 }
+            }
+        }
+
+        // The unread count, as on the Mac: a red pill (round for one digit)
+        // centred on the plate's top corner toward the stage, half over it,
+        // so the spine itself keeps its place and length.
+        Rectangle {
+            id: badgePill
+            visible: sp.badge !== ""
+            readonly property real cx: sp.onLeft ? plate.width - 1 : 1
+            height: win.px(16)
+            width: Math.max(height, Math.ceil(badgeText.implicitWidth) + win.px(8))
+            radius: height / 2
+            x: Math.round(cx - width / 2)
+            y: Math.round(1 - height / 2)
+            color: "#d13438"
+            Text {
+                id: badgeText
+                anchors.centerIn: parent
+                text: sp.badge
+                color: "#ffffff"
+                font.family: Theme.fontSans
+                font.pixelSize: win.px(10)
+                font.weight: Font.Bold
             }
         }
     }

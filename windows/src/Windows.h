@@ -33,7 +33,7 @@ public:
     void setLookups(SideThread *side, Later later, std::function<void()> named);
 
     // { clients: [...], monitors: [...], active: hwnd | "" }. A client:
-    //   { addr, cls, exe, app, appId, title, at: [x, y], size: [w, h],
+    //   { addr, cls, exe, app, appId, procAppId, title, at: [x, y], size: [w, h],
     //     normal: { x, y, w, h }, maximized, minimized, fullscreen,
     //     monitor, cloaked, eligible, resizable, dialog, topmost, stashed,
     //     order }
@@ -41,7 +41,8 @@ public:
     // service never stashes on its own and never gives a stage; neither one
     // that is `topmost` (always on top: a picture-in-picture, a mini player).
     // `appId` is the AppUserModelID the window names, if any (a packaged
-    // app's frame, an installed web app). `order` is the z-order, 0 on top. `normal` is the restored rect (the
+    // app's frame, an installed web app); `procAppId` its process's, if it
+    // is packaged (Windows Terminal, new Teams). `order` is the z-order, 0 on top. `normal` is the restored rect (the
     // one a maximized or minimized window comes back to).
     QVariantMap snapshot(const QSet<HWND> &stashes);
     // Peek: resting on a window's taskbar thumbnail shows that window alone

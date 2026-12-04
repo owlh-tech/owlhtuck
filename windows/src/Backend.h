@@ -8,6 +8,7 @@
 #include "StashBorders.h"
 #include "Status.h"
 #include "Store.h"
+#include "TaskbarBadges.h"
 #include "Touchpad.h"
 #include <QWinEventNotifier>
 #include "Tray.h"
@@ -167,6 +168,10 @@ public:
     Q_INVOKABLE void presentWindow(QObject *window);
     // Windows' touchpad setting afresh (the settings window, on activation).
     Q_INVOKABLE void refreshTouchpad();
+    // The taskbar's buttons, read every 2 s while on (setting `badges`,
+    // the mode on and something stashed; TaskbarBadges.h). taskbarBadges
+    // brings what they say whenever it changes.
+    Q_INVOKABLE void watchBadges(bool on) { m_badges.setOn(on); }
 
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
 
@@ -227,6 +232,10 @@ signals:
     // An app's name (a snapshot's `name`) or colour (stashColor) that was
     // not at hand when asked for is here now: ask again.
     void appsResolved();
+    // What the taskbar's buttons say, when it changed (watchBadges):
+    // [{ appId, name, badge }], one per app; `name` is the app's without
+    // its window count, `badge` the unread count ("" for none, "99+").
+    void taskbarBadges(const QVariantList &buttons);
 
 private:
     void post(std::function<void()> fn);
@@ -301,5 +310,9 @@ private:
             }
             return nullptr;
         },
+    } };
+    // Last, so it stops before anything it reports to goes.
+    TaskbarBadges m_badges{ [this](const QVariantList &buttons) {
+        post([this, buttons] { emit taskbarBadges(buttons); });
     } };
 };

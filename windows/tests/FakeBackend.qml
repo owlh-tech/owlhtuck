@@ -31,6 +31,8 @@ QtObject {
     // place. Without, animate lands at once.
     property bool lag: false
     property var flying: []
+    // Whether the taskbar's buttons are being read (watchBadges).
+    property bool badgeWatch: false
 
     signal pointer(var h, var where)
     signal pressed(var h)
@@ -45,6 +47,8 @@ QtObject {
     signal touchSwipe(var dir, var dx, var dy)
     signal swap(var h)
     signal titleChanged(var h, var title)
+    // What the taskbar's buttons say: [{ appId, name, badge }].
+    signal taskbarBadges(var buttons)
     signal foreground(var h)
     signal minimized(var h)
     signal tileResizing(var h, var x, var y, var w, var ht)
@@ -63,7 +67,7 @@ QtObject {
     function reset() {
         clients = []; monitors = []; active = ""; files = ({})
         ops = []; moves = []; focuses = []; dialogs = ({}); tracking = ({})
-        lag = false; flying = []
+        lag = false; flying = []; badgeWatch = false
     }
     function client(h) {
         for (var i = 0; i < clients.length; i++) if (clients[i].addr === h) return clients[i]
@@ -149,6 +153,7 @@ QtObject {
     function setTrayState(enabled, count) {}
     function suppressSnap(on) {}
     function suppressTaskbar(on) {}
+    function watchBadges(on) { badgeWatch = on }
     function setPocketScreen(s) {}
     function hostPocket(on, motion, enabled) {}
     function showSettings() {}

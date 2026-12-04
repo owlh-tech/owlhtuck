@@ -12,7 +12,7 @@ for discussion any more, except where a point says so.
 
 | Platform | Left to do |
 |---|---|
-| Windows | Unread badges (blocked on an investigation, below) |
+| Windows | Nothing (badges built 2026-12-04; their default is an open question, below) |
 | macOS | Points M1 to M8 below (M1 is a check only) |
 
 ## macOS: to do (Lucas)
@@ -166,28 +166,17 @@ taking focus or pressing keys. Decided: yes, later.
       (Windows side done. As on the Mac, no Shift variant: Win+Alt+Shift+H / L stay the tile keys.
       On the owner's machine another app holds Win+Alt+Left/Right, so tuck can't take them there.)
 - [x] **Hairline off by default** (still a toggle). Done 2026-12-04.
-- [ ] **Unread badges on spines**, as a setting, off by default. Investigate first:
-      Windows has no public API for taskbar badges; the taskbar's UI Automation
-      names may carry them.
-      Investigated 2026-12-04, read only; not built, as no reliable signal was found:
-  - The taskbar's buttons (`Taskbar.TaskListButtonAutomationPeer`) carry the app's
-    AppUserModelID in their AutomationId (`Appid: Microsoft.Todos_8wekyb3d8bbwe!App`,
-    `Appid: Microsoft.Office.OUTLOOK.EXE.15`), so a button maps to an app well. Their Name
-    is the app and its window count ("Outlook (classic) - 1 aktivt fönster"); HelpText and
-    ItemStatus are empty. Probed: Outlook (classic), Terminal, Microsoft To Do, Helium and
-    one of its web apps, Claude, Settings, File Explorer, Remote Desktop.
-  - None of them showed a badge at the time (the taskbar drawn showed none either), so
-    whether Windows puts a badge or overlay into the Name is still unknown. Only one
-    monitor was connected, so the secondary taskbar could not be checked.
-  - Packaged apps' badges (Windows' badge notifications) are kept in Windows'
-    notification database (`%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`,
-    SQLite, a row of type `badge` per AppUserModelID, payload `<badge value="0"/>`). New
-    Teams and To Do had rows, both 0. That database is undocumented and only covers
-    packaged apps; Win32 apps (Outlook classic, Electron apps) show unread items with an
-    overlay icon (`ITaskbarList3::SetOverlayIcon`), which nothing outside the taskbar can read.
-  - Next step: when an app shows a badge or overlay on its taskbar button (Teams with an
-    unread chat, say), read the buttons' Names again. If the count or the overlay's text
-    is there, the UI Automation route works and this can be built as planned.
+- [x] **Unread badges on spines**, as a setting, off by default. Done 2026-12-04, from the taskbar's
+      UI Automation tree: each button carries its app's AppUserModelID (AutomationId) and the
+      description of its overlay icon (HelpText, "1 objekt, status Tillgänglig" from Teams with one
+      unread chat), read every 2 s while the setting is on and something is stashed. A stash is matched
+      to its app's button by the window's or process's AppUserModelID, its exe, or the app's name;
+      a "(3)" in the title stands in when the button says nothing, as on the Mac. Only apps that put a
+      count in their overlay's description (Teams) or their title get one. Details and limits in
+      `docs/WINDOWS.md`.
+  - **Open question for the owners:** the Mac has `badges` on by default
+    (`macos/Sources/StashCore/Geometry.swift`); Windows has it off, as decided above. Settle on one
+    default for both, or keep the difference and note it in `docs/MACOS.md`. The Mac was not changed.
 
 ## Dialogs centred on the stage (both)
 

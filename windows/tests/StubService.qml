@@ -26,6 +26,7 @@ QtObject {
     property bool hairline: false
     property string stashColor: "border"
     property bool spineTitles: false
+    property bool badges: false
     property var borderColors: ({})
     property bool rail: true
     property string railPosition: "top"
