@@ -4,7 +4,137 @@ Where the two apps differ before the first release, and what was decided.
 Differences that stay are documented in `docs/MACOS.md` and `docs/WINDOWS.md`.
 The rail is Windows only by design and is not listed.
 
-## Windows: to do
+**Who does what.** Lucas owns the macOS work (the "macOS: to do" list below), Oliwer
+the Windows work. All points were decided by both on 2026-12-04; nothing here is open
+for discussion any more, except where a point says so.
+
+## Status for the first release
+
+| Platform | Left to do |
+|---|---|
+| Windows | Unread badges (blocked on an investigation, below) |
+| macOS | Points M1 to M8 below (M1 is a check only) |
+
+## macOS: to do (Lucas)
+
+For Lucas and his Claude. Each point says what was decided, how Windows does it (the
+reference), what the Mac does today, and what to do. Follow `macos/CLAUDE.md` as
+usual. When a point is done:
+
+- tick it here,
+- add or change its row in `docs/MACOS.md` (or remove the row, when the Mac now
+  follows the spec),
+- leave `windows/` alone; the Windows code is named only so it can be read.
+
+The Windows code worth reading: `windows/qml/StashService.qml` (the policy),
+`windows/qml/StashGeometry.js` (pure geometry, tested in `windows/tests/tst_geometry.qml`),
+`windows/qml/SettingsPage.qml` (the settings window). `docs/WINDOWS.md` has a row per
+behaviour with the reason.
+
+- [ ] **M1. New windows take the stage (check only).** Lucas reports this already
+      works on the Mac; check it against the rule and add a row to `docs/MACOS.md`.
+  - The rule (Windows today): a new window fills the stage if the stage is empty.
+    Otherwise it becomes the main window and the previous main window is stashed,
+    on the side with fewest stashes. With tiling on it becomes a tile instead.
+  - Dialogs and settings windows never count as new windows, so a Save dialog never
+    stashes your work (they get M2 instead).
+  - Windows also has `fillNewWindows` (on by default): off, a new window keeps the
+    size its app gives it and is centred on the stage instead of filling it. Add the
+    same setting if the Mac doesn't have it.
+
+- [ ] **M2. Dialogs centred on the stage.** Build. The full rule is in "Dialogs centred
+      on the stage (both)" further down. On the Mac: catch new windows with the dialog
+      subroles (`AXDialog`, `AXSystemDialog`) and the settings windows the app already
+      recognises by AX identifier ("setting" or "preference"), and set `AXPosition` only,
+      once, when the window first appears. Sheets are part of their parent window and
+      are left alone.
+
+- [ ] **M3. Own colour per app.** Build. The icon colour stays the default.
+  - Windows: setting `borderColors`, a map of app to `#rrggbb`. The settings window has
+    a card "App colours" ("Your own colour for an app, in place of its icon's") with an
+    add button listing the running apps, a colour per row, and a way to remove a row.
+    Removing one gives the app its icon colour back.
+  - Mac today: the spine colour always comes from the icon (`spineColors`).
+  - Key the map by bundle identifier on the Mac (Windows keys by program name).
+
+- [ ] **M4. Hairline: a toggle, off by default.** Build.
+  - Windows: setting `hairline`, off by default since 2026-12-04: a thin outline drawn
+    around the stage, inset 6 px from the stage edge. Stashes tuck behind the same line
+    whether it is drawn or not, and the spines stay.
+  - Mac today: no hairline at all (`docs/MACOS.md`, "Hairline runt scenen: Av").
+  - Add the toggle (off by default) and draw the line when it is on. Update the
+    MACOS.md row to say it is a toggle.
+
+- [ ] **M5. Settings take effect on Apply.** Build.
+  - Windows: every setting is edited in a draft. The controls show the draft's value
+    if it has one, and the gutter preview follows the draft, but nothing moves a real
+    window until **Apply**, which hands the whole draft over in one go (one save, one
+    relayout). **Discard** drops it. The Apply / Discard bar comes up from the bottom
+    of the window only while the draft holds something, and says how many changes it
+    holds. Ctrl+S applies (on the Mac: ⌘S). "Reset to defaults" also goes into the
+    draft, so it can be looked at first.
+  - Actions are not settings and still happen at once: the mode on/off, Restore all,
+    Forget saved sizes, Start at sign-in, the excluded apps list.
+  - The monitors without tuck are drafted and applied the same way.
+  - Mac today: every change applies at once. Reason for the change: a slider dragged
+    across its range moved every window on the screen at every step.
+
+- [ ] **M6. Remove the off hotkey (⌘⌥⇧U).** Remove it, with its menu hint and
+      README line. It turns the whole mode off and puts every stash back, it is easy
+      to hit by mistake, and undoing it means stashing everything again by hand.
+      The mode can still be switched from the menu. Windows does not have it.
+
+- [ ] **M7. No takeover by a wider screen: do as Windows does.** Remove the takeover
+      (`docs/MACOS.md`: "En ny skärm som är bredare än alla befintliga tar över allt")
+      and use the Windows rule:
+  - Each screen keeps its own stage, gutters, stashes and main window. Nothing moves to
+    another screen by itself because a screen is wider.
+  - **Unplugged:** a screen's windows come to a screen that is left. Its stashes are
+    stashes there, **on the same side** they were on. Its main window takes that
+    screen's stage if the stage is free (filling it, if it filled its own) and is
+    stashed there if not.
+  - **Plugged in again:** its stashes go back to their sides and heights, and its main
+    window has its stage again and fills it, whatever it was meanwhile. Any other
+    screen that comes is taken over as at start.
+  - What is remembered about an unplugged screen is not saved: a restart in between
+    forgets it.
+  - Reference: the "Stage on every screen" row in `docs/WINDOWS.md`.
+
+- [ ] **M8. How stashes pile up at the side: Windows' pile wins, port it.** The
+      biggest visible change. Port it with its setting, and drop the Mac's arrival
+      order, 40 px overlap and per-window recess (and their settings).
+  - Each side of each screen is a **pile**, on every screen size. Horizontally every
+    stash rests on the tuck line, hanging off the edge with room for its spine before
+    the stage. `jitter` (0 to 1, default 0) steps each one further out by its own
+    stable amount (a hash of the window), up to 18 % of the gutter.
+  - Vertically the pile keeps the order of the windows' top edges as the user puts them
+    (a drop, a drag within the pile, a stash at the window's own height) and owns the
+    spacing: the first top at the top of the gutter, the front window ending at its
+    bottom, the rest evenly between. When the strips get under 150 px the front window
+    may hang off the bottom (its centre stays on screen), then the strips shrink evenly.
+    A window alone stays where it was put.
+  - Depth follows height: the one lowest down is in front, so every window keeps its
+    top strip (its title bar) uncovered. A window going back into the pile drops
+    behind the ones below it at once.
+  - Every strip of 44 px or more gets a spine, on every screen (the Mac today shows
+    spines on compact screens only).
+  - Why: with free placement only 2 or 3 windows a side could be found reliably; 4 to 6
+    are wanted, and the pile gives every window a strip that shows what it is and is
+    easy to hit.
+  - Reference: `pile()`, `pileX()` and `spineEdge()` in `windows/qml/StashGeometry.js`
+    with their tests in `windows/tests/tst_geometry.qml`, `_pile()` in
+    `windows/qml/StashService.qml`, and the "Free-floating stashes" row in
+    `docs/WINDOWS.md`. On the Mac the geometry belongs in `StashCore`, as pure
+    functions with tests.
+  - Once both apps pile this way, the pile moves into `docs/SPEC.md` (sections 3.2,
+    4.2, 4.3, 5.5) and the deviation rows go from both MACOS.md and WINDOWS.md. Whoever
+    finishes last does that, in one commit.
+
+Not for the first release: **a command line** on the Mac, like Windows'
+`tuck-win.exe <command>` and `status.json`, so an AI agent can test tuck without
+taking focus or pressing keys. Decided: yes, later.
+
+## Windows: to do (Oliwer)
 
 - [x] **One main window per screen.** One normal window owns the stage. When another
       window takes it, the previous one is stashed. Fixes windows getting lost behind
@@ -33,8 +163,9 @@ The rail is Windows only by design and is not listed.
 - [x] **Window title on spines**, setting `spineTitles`, off by default.
       (Windows side done. A last " - Name" repeating the app's name is left out.)
 - [x] **Arrow keys:** Win+Alt+Left/Right as aliases for the side keys.
-      (Windows side done. As on the Mac, no Shift variant: Win+Alt+Shift+H / L stay the tile keys.)
-- [ ] **Hairline off by default** (still a toggle).
+      (Windows side done. As on the Mac, no Shift variant: Win+Alt+Shift+H / L stay the tile keys.
+      On the owner's machine another app holds Win+Alt+Left/Right, so tuck can't take them there.)
+- [x] **Hairline off by default** (still a toggle). Done 2026-12-04.
 - [ ] **Unread badges on spines**, as a setting, off by default. Investigate first:
       Windows has no public API for taskbar badges; the taskbar's UI Automation
       names may carry them.
@@ -57,30 +188,6 @@ The rail is Windows only by design and is not listed.
   - Next step: when an app shows a badge or overlay on its taskbar button (Teams with an
     unread chat, say), read the buttons' Names again. If the count or the overlay's text
     is there, the UI Automation route works and this can be built as planned.
-
-## macOS: to discuss
-
-The Windows owner's proposals for the Mac, to agree on before anything is built.
-
-1. **New windows.** Today a new window opens wherever its app puts it. Proposal: the same
-   rule as Windows. A new window fills the stage if the stage is empty; otherwise it
-   becomes the main window and the previous main is stashed. Dialogs and settings
-   windows never count as new windows.
-2. **Dialogs centred on the stage**, as on Windows (below). On the Mac: catch new windows
-   with the dialog subroles (`AXDialog`, `AXSystemDialog`) and the settings windows the
-   app already recognises by AX identifier; set `AXPosition` only. Sheets are part of
-   their parent window and are left alone.
-3. **Own colour per app** on spines, as Windows' `borderColors`. The icon colour stays the default.
-4. **Hairline as a toggle**, off by default on both.
-5. **Settings take effect on Apply**, as on Windows, instead of at once.
-6. **Remove the off hotkey (⌘⌥⇧U).** It turns the whole mode off and puts every stash
-   back, and it is easy to hit by mistake. Windows will not get it.
-7. **A wider screen takes over everything.** Plugging in a screen wider than the others
-   moves all stashes and the main window there; unplugging moves them back. The Windows
-   owner does not like it. Keep it, make it a setting, or remove it?
-8. **Command line.** Windows has `tuck-win.exe <command>` and `status.json`, which let an AI
-   agent test without taking focus or injecting input. A Mac counterpart would help the
-   same way. Not needed for the release.
 
 ## Dialogs centred on the stage (both)
 
@@ -114,14 +221,8 @@ alone, and one with no owner stays on the screen its app chose.
 | Touchpad swipes, Pocket, status panel, hide taskbar, coloured window borders | Windows only | Not possible or not meaningful on macOS |
 | Fills survive a restart | Windows only | Low value; with a main window per screen the start rule decides what is on the stage |
 
-## To decide together
-
-- **How stashes pile up at the side.** The biggest visible difference.
-  - Mac: arrival order, 40 px overlap, a per-window recess of up to 60 px, spines only on compact screens.
-  - Windows (trial): ordered by top edge, even spacing, `jitter`, spines on every screen.
-  To be decided by trying both side by side; the winner is ported, with its settings.
-
 ## Later
 
+- Mac command line (see the end of "macOS: to do").
 - Mac packaging: a `.dmg` or `.zip`, Developer ID signing and notarization.
 - README: replace "no prebuilt downloads yet" once both installers exist.
