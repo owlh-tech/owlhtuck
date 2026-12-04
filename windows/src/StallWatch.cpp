@@ -8,7 +8,9 @@ namespace {
 constexpr ULONGLONG LATE_MS = 300;      // a beat this late is a stall
 constexpr ULONGLONG AGAIN_MS = 1000;    // another look while it lasts
 constexpr size_t COPY = 96 * 1024;      // of the stack, from its top
-constexpr int FRAMES = 14;
+// Deep enough to reach tuck-win.exe's own frames under the system's: a
+// stall is told by who made the call, not by where Windows waits.
+constexpr int FRAMES = 40;
 
 // "module+0xoffset", or the bare address outside every module (JIT code).
 QString where(DWORD64 a)

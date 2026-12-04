@@ -73,6 +73,12 @@ Backend::Backend(QObject *parent) : QObject(parent)
         m_bordersT.start();
     });
 
+    // Names and colours that take the shell long come after they were
+    // asked for; whoever shows them asks again.
+    auto later = [this](std::function<void()> fn) { post(std::move(fn)); };
+    m_win.setLookups(&m_lookups, later, [this] { emit appsResolved(); });
+    m_borders.setLookups(&m_lookups, later, [this] { emit appsResolved(); });
+
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
@@ -278,7 +284,7 @@ void Backend::setGutters(const QVariantList &list)
         QString id = m.value("id").toString();
         if (!id.isEmpty()) widths.insert(id, { std::max(0, m.value("left").toInt()), std::max(0, m.value("right").toInt()) });
     }
-    m_bars->setSides(widths);
+    if (!m_bars->setSides(widths) && debug()) qWarning("[slow] gutters: Explorer is busy, going on without it");
     refreshMonitors();
 }
 
@@ -413,7 +419,8 @@ QString Backend::titleOf(const QString &hwnd) const
 QString Backend::stashColor(const QString &hwnd)
 {
     HWND h = Windows::fromHex(hwnd);
-    return h && IsWindow(h) ? m_borders.colourFor(h).name() : QString();
+    const QColor c = h && IsWindow(h) ? m_borders.colourFor(h) : QColor();
+    return c.isValid() ? c.name() : QString();
 }
 
 void Backend::initOverlay(QObject *window, bool bottom)
@@ -513,6 +520,8 @@ void Backend::suppressSnap(bool on)
     }
 }
 
+// Asked of Explorer without waiting for it (ShowWindowAsync): it takes its
+// time when it is busy, which is when it shows its taskbar again.
 void Backend::showTaskbars(bool show)
 {
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
@@ -520,7 +529,7 @@ void Backend::showTaskbars(bool show)
         if (!Windows::ownProcess(h) && GetClassNameW(h, cls, 32)
             && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd"))) {
             bool show = lp != 0;
-            if (bool(IsWindowVisible(h)) != show) ShowWindow(h, show ? SW_SHOWNA : SW_HIDE);
+            if (bool(IsWindowVisible(h)) != show) ShowWindowAsync(h, show ? SW_SHOWNA : SW_HIDE);
         }
         return TRUE;
     }, LPARAM(show));
@@ -563,7 +572,7 @@ void Backend::setTopBars(const QVariantList &list, bool bottom)
         QString id = m.value("id").toString();
         if (!id.isEmpty()) heights.insert(id, std::max(0, m.value("height").toInt()));
     }
-    m_bars->setTops(heights, bottom);
+    if (!m_bars->setTops(heights, bottom) && debug()) qWarning("[slow] rail strips: Explorer is busy, going on without it");
     refreshMonitors();
 }
 

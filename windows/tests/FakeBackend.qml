@@ -58,6 +58,7 @@ QtObject {
     signal displaysChanging()
     signal displaysChanged()
     signal fileChanged(var n)
+    signal appsResolved()
 
     function reset() {
         clients = []; monitors = []; active = ""; files = ({})

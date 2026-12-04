@@ -207,6 +207,7 @@ Window {
     Connections {
         target: Backend
         function onWindowsChanged() { win.refreshTasks() }
+        function onAppsResolved() { win.refreshTasks() }       // an app's name came late
     }
 
     Row {

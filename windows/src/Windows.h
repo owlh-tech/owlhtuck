@@ -5,8 +5,11 @@
 #include <QSet>
 #include <QString>
 #include <QVariant>
+#include <functional>
 #include <utility>
 #include <windows.h>
+
+class SideThread;
 
 // Win32 windows: enumeration, eligibility, rects and batched moves. Nothing
 // here decides anything; StashService asks and this answers or obeys.
@@ -19,6 +22,15 @@ class Windows
 {
 public:
     Windows();
+
+    // The shell's Apps folder can take seconds to name an app the first
+    // time it is asked. With these, names are looked up on `side`, waited
+    // for only a moment: a name that takes longer is empty in that
+    // snapshot, and `named` is called once it is here (`later` runs a
+    // function on this object's own thread). Without, they are looked up
+    // in place.
+    using Later = std::function<void(std::function<void()>)>;
+    void setLookups(SideThread *side, Later later, std::function<void()> named);
 
     // { clients: [...], monitors: [...], active: hwnd | "" }. A client:
     //   { addr, cls, exe, app, appId, title, at: [x, y], size: [w, h],
@@ -136,6 +148,10 @@ private:
     bool m_peek = true;
     QSet<HWND> m_noPeek;                // windows told to stay out of Peek (setPeek)
     QHash<QString, QString> m_appNames; // AppUserModelID -> the app's name in Start (empty: none)
+    QSet<QString> m_naming;             // ... being looked up on m_side
+    SideThread *m_side = nullptr;
+    Later m_later;
+    std::function<void()> m_named;
     QMap<QString, std::pair<RECT, RECT>> m_bars;
     // GDI device name -> { key, label }. Asked for every snapshot, and the
     // lookup goes through the display configuration, so it is kept until a

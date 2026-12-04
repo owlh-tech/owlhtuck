@@ -2735,6 +2735,8 @@ QtObject {
             else root._release(h, "hidden")
         }
         function onFullscreen(m) { root._onFullscreen(m) }
+        // A stash's app name or colour came after the spines were drawn.
+        function onAppsResolved() { root._tidySoon() }
         function onDisplaysChanging() {
             root._dbg("displays changing: main windows held")
             root._settleFor(3000)

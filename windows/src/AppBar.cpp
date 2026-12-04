@@ -7,6 +7,10 @@
 namespace {
 
 constexpr UINT kBarCallback = WM_APP + 10;
+constexpr UINT kBarsPlaced = WM_APP + 11;   // to the host: bars placed after their caller went on
+// How long the Qt thread waits for Explorer to answer: more than it takes
+// when it is not busy, and too short to be felt when it is.
+constexpr int kWaitMs = 250;
 constexpr const wchar_t *kBarClass = L"TuckWinAppBar";
 AppBars *s_self = nullptr;
 // GUID_BATTERY_PERCENTAGE_REMAINING, spelled out so no GUID library is needed.
@@ -58,11 +62,16 @@ AppBars::AppBars(Events ev) : m_ev(std::move(ev))
 
 AppBars::~AppBars()
 {
-    for (auto &b : m_bars) {
-        unregister(*b);
-        DestroyWindow(b->h);
-    }
-    m_bars.clear();
+    // On their own thread, as a window is destroyed where it was made, and
+    // waited for: the reservations must be gone when tuck is.
+    onBars([this] {
+        for (auto &b : m_bars) {
+            unregister(*b);
+            DestroyWindow(b->h);
+        }
+        std::lock_guard<std::mutex> g(m_mx);
+        m_bars.clear();
+    }, -1);
     if (m_batteryNotify) UnregisterPowerSettingNotification(m_batteryNotify);
     DestroyWindow(m_host);
     s_self = nullptr;
@@ -85,11 +94,32 @@ AppBars::Bar &AppBars::bar(const QString &monitor, int side)
                            kBarClass, side == Top ? L"tuck-win rail" : L"tuck-win gutter", WS_POPUP, 0, 0, 0, 0,
                            nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     SetLayeredWindowAttributes(b->h, 0, 0, LWA_ALPHA);   // fully clear; only the reservation counts
+    std::lock_guard<std::mutex> g(m_mx);
     m_bars.push_back(std::move(b));
     return *m_bars.back();
 }
 
-void AppBars::setSides(const QMap<QString, std::pair<int, int>> &widths)
+bool AppBars::onBars(std::function<void()> work, int waitMs)
+{
+    return m_side.run([this, work = std::move(work)] {
+        m_moved = false;
+        work();
+    }, waitMs, [this] {
+        if (m_moved) PostMessageW(m_host, kBarsPlaced, 0, 0);
+    });
+}
+
+bool AppBars::setSides(const QMap<QString, std::pair<int, int>> &widths)
+{
+    return onBars([this, widths] { sidesNow(widths); }, kWaitMs);
+}
+
+bool AppBars::setTops(const QMap<QString, int> &heights, bool bottom)
+{
+    return onBars([this, heights, bottom] { topsNow(heights, bottom); }, kWaitMs);
+}
+
+void AppBars::sidesNow(const QMap<QString, std::pair<int, int>> &widths)
 {
     // Monitors no longer listed first, so their space is free before the
     // listed ones ask for theirs.
@@ -101,7 +131,7 @@ void AppBars::setSides(const QMap<QString, std::pair<int, int>> &widths)
     }
 }
 
-void AppBars::setTops(const QMap<QString, int> &heights, bool bottom)
+void AppBars::topsNow(const QMap<QString, int> &heights, bool bottom)
 {
     // Moving to the other edge keeps the size, so resize alone wouldn't
     // place it again.
@@ -118,8 +148,24 @@ void AppBars::setTops(const QMap<QString, int> &heights, bool bottom)
     }
 }
 
+// Every bar that wants a place gets it: where it has one already only if
+// the shell would put it elsewhere now, or, with `again` (Explorer started
+// anew and knows none of them), registered and placed from scratch. In the
+// order the service sets them: the rails' strips, then the gutters.
+void AppBars::placeAll(bool again)
+{
+    if (again) {
+        std::lock_guard<std::mutex> g(m_mx);
+        for (auto &b : m_bars) b->registered = false;
+    }
+    for (int s : { Top, Left, Right })
+        for (auto &b : m_bars)
+            if (b->side == s && (again || b->want > 0)) place(*b, again);
+}
+
 RECT AppBars::rect(const QString &monitor, int side) const
 {
+    std::lock_guard<std::mutex> g(m_mx);
     const Bar *b = find(monitor, side);
     return b ? b->rc : RECT{};
 }
@@ -127,6 +173,7 @@ RECT AppBars::rect(const QString &monitor, int side) const
 QMap<QString, std::pair<RECT, RECT>> AppBars::sideRects() const
 {
     QMap<QString, std::pair<RECT, RECT>> out;
+    std::lock_guard<std::mutex> g(m_mx);
     for (auto &b : m_bars) {
         if (b->side == Top || !b->registered) continue;
         auto &p = out[b->mon];
@@ -150,8 +197,12 @@ void AppBars::unregister(Bar &b)
     APPBARDATA abd{ sizeof(abd) };
     abd.hWnd = b.h;
     SHAppBarMessage(ABM_REMOVE, &abd);
-    b.registered = false;
-    b.rc = {};
+    {
+        std::lock_guard<std::mutex> g(m_mx);
+        b.registered = false;
+        b.rc = {};
+    }
+    m_moved = true;
     ShowWindow(b.h, SW_HIDE);
 }
 
@@ -175,7 +226,9 @@ void AppBars::place(Bar &b, bool force)
         abd.uCallbackMessage = kBarCallback;
         Tray::stepAside();
         if (!SHAppBarMessage(ABM_NEW, &abd)) return;
+        std::lock_guard<std::mutex> g(m_mx);
         b.registered = true;
+        m_moved = true;
         force = true;
     }
     const int side = b.side;
@@ -192,8 +245,18 @@ void AppBars::place(Bar &b, bool force)
     fit();
     if (!force && EqualRect(&abd.rc, &b.rc)) return;
     Tray::stepAside();   // only a change: Explorer nudges every bar now and then
+    // The Qt thread may look while Explorer is at it: the place asked for
+    // is known before the work area gives way to it, so a gutter is never
+    // taken for space lost to someone else (Windows::monitors adds a
+    // gutter back only where it lies against the work area).
+    auto took = [&] {
+        std::lock_guard<std::mutex> g(m_mx);
+        if (!EqualRect(&abd.rc, &b.rc)) m_moved = true;
+        b.rc = abd.rc;
+    };
+    took();
     SHAppBarMessage(ABM_SETPOS, &abd);
-    b.rc = abd.rc;
+    took();
     SetWindowPos(b.h, HWND_BOTTOM, b.rc.left, b.rc.top, b.rc.right - b.rc.left, b.rc.bottom - b.rc.top,
                  SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
@@ -208,12 +271,8 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             HWND explorer = Windows::explorerTray();
             if (explorer == s_self->m_explorer) return 0;
             s_self->m_explorer = explorer;
-            // In the order the service sets them: the rails' strips, then
-            // the gutters.
-            for (auto &b : s_self->m_bars) b->registered = false;
-            for (int s : { Top, Left, Right })
-                for (auto &b : s_self->m_bars)
-                    if (b->side == s) s_self->place(*b, true);
+            // Not waited for: Explorer has only just started.
+            s_self->onBars([self = s_self] { self->placeAll(true); }, 0);
             if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
             return 0;
         }
@@ -223,12 +282,16 @@ LRESULT CALLBACK AppBars::hostProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             // (ABN_POSCHANGED is for the taskbar and other bars), and a bar
             // whose width stays the same is never set again: fit them now.
             // A monitor that went drops its bars' reservations here; one
-            // that came back (with the same name) gets them again.
-            for (int s : { Top, Left, Right })
-                for (auto &b : s_self->m_bars)
-                    if (b->side == s && b->want > 0) s_self->place(*b, false);
+            // that came back (with the same name) gets them again. Not
+            // waited for: Explorer is busy with the change itself.
+            s_self->onBars([self = s_self] { self->placeAll(false); }, 0);
             if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
             break;
+        case kBarsPlaced:
+            // Bars found their place after whoever asked had gone on: the
+            // monitors are to be read again, as after any change.
+            if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
+            return 0;
         case WM_DPICHANGED:
             if (s_self->m_ev.displaysChanged) s_self->m_ev.displaysChanged();
             break;
