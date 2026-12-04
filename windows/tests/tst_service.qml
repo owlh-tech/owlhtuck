@@ -1054,6 +1054,36 @@ TestCase {
         compare(rectOf("f"), { x: 600, y: 300, w: 400, h: 300 })
     }
 
+    function test_with_tiling_win_shift_arrow_takes_a_tile_to_the_other_stage() {
+        start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600),
+               win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", { tiling: true }, two)
+        svc.command("unstash", ["b"])
+        Backend.active = "a"
+        compare(tiles("A").length, 2)
+        compare(tiles("B"), ["c"])
+        var r = rectOf("a")
+        shiftTo("a", r.x + 1920, "B")
+        compare(tiles("A"), ["b"])
+        compare(tiles("B"), ["c", "a"])
+        compare(rectOf("b"), fillOf("A"))                // the one left has A's stage
+        compare(Backend.client("a").monitor, "B")
+        verify(rectOf("a").x >= fillOf("B").x)
+    }
+
+    function test_with_tiling_win_shift_arrow_waits_for_a_tile_still_cloaked() {
+        start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600),
+               win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", { tiling: true }, two)
+        svc.command("unstash", ["b"])
+        Backend.active = "a"
+        var c = Backend.client("a"), r = rectOf("a")
+        c.cloaked = true; c.eligible = false
+        shiftTo("a", r.x + 1920, "B")
+        c.cloaked = false; c.eligible = true
+        wait(400)
+        compare(tiles("A"), ["b"])
+        compare(tiles("B"), ["c", "a"])
+    }
+
     function test_with_tiling_fillNewWindows_off_still_makes_a_tile() {
         start([win("b", 500, 200, 800, 600)], "b", { tiling: true, fillNewWindows: false })
         open(win("n", 600, 300, 600, 400))

@@ -252,6 +252,23 @@ void Hooks::fgMoved(HWND h)
     m_ev.moved(h);
 }
 
+// fgMoved knows a move only of a window it saw on its old monitor first. The
+// keyboard comes to a window with no word of it often enough (picked in a
+// switcher, or it had it when tuck started), and then the first that was
+// heard of that window was the move itself, which went unsaid. So with
+// every window event the window that has the keyboard now is looked at: a
+// new one is noted where it lies, before it goes anywhere. Not a switcher
+// (see EVENT_SYSTEM_FOREGROUND below), and one found to be none to note is
+// not asked about again while it keeps the keyboard.
+void Hooks::noteForeground()
+{
+    HWND f = GetForegroundWindow();
+    if (!f || f == m_fgMonWin || f == m_fgNot) return;
+    if (GetAncestor(f, GA_ROOT) != f || IsIconic(f) || (switcher(f) && !Windows::ownProcess(f))) { m_fgNot = f; return; }
+    m_fgNot = nullptr;
+    if (HMONITOR m = MonitorFromWindow(f, MONITOR_DEFAULTTONULL)) { m_fgMonWin = f; m_fgMon = m; }
+}
+
 void Hooks::onMessage(MSG &msg)
 {
     switch (msg.message) {
@@ -774,6 +791,7 @@ void CALLBACK Hooks::ownForegroundProc(HWINEVENTHOOK, DWORD, HWND h, LONG obj, L
 
 void Hooks::onWinEvent(DWORD ev, HWND h)
 {
+    noteForeground();
     // What the rail's window list cares about. A destroyed window can't be
     // asked whether it was top-level; Backend throttles the rest.
     switch (ev) {

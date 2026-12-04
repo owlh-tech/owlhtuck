@@ -2392,10 +2392,19 @@ QtObject {
         interval: 140
         onTriggered: if (root._tilingOn() && !root.dragging) root._query(function(st) { root._tileFocused(st) })
     }
+    // How many more times a tile sent to another monitor is looked at while
+    // Windows still has it cloaked on its way there (_onMonitorChanged).
+    property int _tileLooks: 0
     function _tileFocused(st) {
         var c = st.byAddr[st.active]
         if (!c || records[c.addr] || _opening[c.addr]) return      // just opened: Opening places it
         var m = _tileMon(c.addr), z = zones[c.monitor]
+        if (m && m !== c.monitor && z && c.cloaked && !c.minimized && _tileLooks > 0) {
+            _tileLooks--
+            _tileFocusT.restart()
+            return
+        }
+        _tileLooks = 0
         // Moved to another monitor by the keyboard (Win+Shift+Arrow): it
         // joins the tiling there. Otherwise, back from another desktop
         // perhaps: its slot again.
@@ -2805,7 +2814,7 @@ QtObject {
     function _onMonitorChanged(h) {
         var why = !enabled ? "off" : (dragging && dragAddr === h) ? "in the hand" : (_settling() || _relayoutT.running) ? "monitors changing" : ""
         if (why) { _dbg("monitor changed", h, "left:", why); return }
-        if (!records[h] && _tilingOn()) { _dbg("monitor changed", h, "tiling"); _tileFocusT.restart(); return }
+        if (!records[h] && _tilingOn()) { _dbg("monitor changed", h, "tiling"); _tileLooks = 8; _tileFocusT.restart(); return }
         var was = _shifted[h] ? _shifted[h].from : ""
         for (var m in _mains) if (!was && _mains[m] === h) was = m
         if (!was && !records[h]) { _dbg("monitor changed", h, "left: it owns no stage"); return }

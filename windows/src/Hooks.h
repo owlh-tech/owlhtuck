@@ -147,6 +147,7 @@ private:
     bool isStash(HWND h);
     bool isTile(HWND h);
     void fgMoved(HWND h);
+    void noteForeground();
     void watchFrame(HWND h);
     void askFrames();
     void frameParked(HWND h, unsigned gen);
@@ -255,4 +256,5 @@ private:
     // The foreground window and the monitor it was last seen on (fgMoved).
     HWND m_fgMonWin = nullptr;
     HMONITOR m_fgMon = nullptr;
+    HWND m_fgNot = nullptr;           // the foreground window last found to be none to track (noteForeground)
 };
