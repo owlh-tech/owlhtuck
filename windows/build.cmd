@@ -1,5 +1,7 @@
 @echo off
-rem Configure and build with MSVC + Ninja. Usage: build.cmd [Debug|Release] [test]
+rem Configure and build with MSVC + Ninja. Usage: build.cmd [Debug|Release|RelWithDebInfo] [test]
+rem RelWithDebInfo is a release build with tuck-win.pdb beside it, which turns
+rem the tuck-win.exe+0x... of a [slow] line (TUCK_DEBUG) into function names.
 rem `test` also runs the pure JS tests in tests\ (qmltestrunner).
 setlocal
 rem Into windows\build, or the folder TUCK_BUILD_DIR names: a second build
@@ -12,6 +14,7 @@ set TEST=
 for %%a in (%*) do (
     if /i "%%a"=="Debug" set CONFIG=Debug
     if /i "%%a"=="Release" set CONFIG=Release
+    if /i "%%a"=="RelWithDebInfo" set CONFIG=RelWithDebInfo
     if /i "%%a"=="test" set TEST=1
 )
 if "%QT_DIR%"=="" set QT_DIR=C:\Qt\6.10.3\msvc2022_64
@@ -44,7 +47,7 @@ set QT_QUICK_BACKEND=software
 set QT_QPA_FONTDIR=%WINDIR%\Fonts
 rem The input rules first: plain Qt Test, Qt's DLLs from its own folder.
 set PATH=%QT_DIR%\bin;%PATH%
-for %%t in (swipe shake parked) do (
+for %%t in (swipe shake parked side) do (
     "%OUT%\%%t-tests.exe" -o "%OUT%\%%ttests.txt,txt"
     if errorlevel 1 (type "%OUT%\%%ttests.txt" & exit /b 1)
     type "%OUT%\%%ttests.txt"

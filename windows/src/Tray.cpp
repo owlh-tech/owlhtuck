@@ -145,8 +145,13 @@ LRESULT Tray::onCopyData(HWND from, const COPYDATASTRUCT *cd)
     const bool ours = cd->dwData == kTrayData && cd->lpData && notify(cd->lpData, cd->cbData);
     DWORD_PTR r = 0;
     bool forwarded = false;
+    // With TUCK_DEBUG, a relay Explorer was slow to take: this thread waits
+    // for it, up to the 2 s.
+    const ULONGLONG t0 = GetTickCount64();
     if (HWND ex = Windows::explorerTray())
         forwarded = SendMessageTimeoutW(ex, WM_COPYDATA, WPARAM(from), LPARAM(cd), SMTO_ABORTIFHUNG, 2000, &r) != 0;
+    if (const ULONGLONG ms = GetTickCount64() - t0; ms > 100 && qEnvironmentVariableIsSet("TUCK_DEBUG"))
+        qWarning("[slow] tray relay to Explorer %llu ms%s", ms, forwarded ? "" : " (not taken)");
     if (ours) return TRUE;
     return forwarded ? LRESULT(r) : FALSE;
 }
@@ -285,9 +290,10 @@ void Tray::click(const QString &key, const QString &button)
 
 void Tray::stepAside()
 {
-    if (!s_self || !s_self->m_h) return;
+    const HWND h = s_self ? s_self->m_h.load() : nullptr;
+    if (!h) return;
     if (!s_self->m_asideUntil)
-        SetWindowPos(s_self->m_h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
     s_self->m_asideUntil = GetTickCount64() + 1000;
 }
 

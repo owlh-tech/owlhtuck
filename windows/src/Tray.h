@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QQuickImageProvider>
 #include <QTimer>
+#include <atomic>
 #include <windows.h>
 
 // The notification area, for the rail: every app's tray icon, the way
@@ -53,6 +54,9 @@ public:
     // the work area) while its own tray is the one found, a moment after the
     // call, so ours stands aside for a second, then every app is asked for
     // its icons again (whatever they sent meanwhile went to Explorer alone).
+    // Also called from the AppBars' thread: it moves our window from
+    // there, which the Qt thread answers (it does while it waits for that
+    // thread, SideThread.h).
     static void stepAside();
 
 signals:
@@ -83,11 +87,11 @@ private:
     void countMaybeChanged();
     void claim();
 
-    HWND m_h = nullptr;
+    std::atomic<HWND> m_h{ nullptr };   // stepAside reads it from another thread
     QList<Icon> m_icons;
     QTimer m_guard;                  // keeps our window the one apps find
     HWND m_explorer = nullptr;       // Explorer's taskbar when every app was last asked
-    ULONGLONG m_asideUntil = 0;      // standing aside for an AppBar call (stepAside)
+    std::atomic<ULONGLONG> m_asideUntil{ 0 };   // standing aside for an AppBar call (stepAside)
     int m_count = 0;
     UINT m_taskbarCreated = 0;
     static Tray *s_self;

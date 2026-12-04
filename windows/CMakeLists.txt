@@ -19,6 +19,7 @@ qt_add_executable(tuck-win WIN32
     src/Backend.h src/Backend.cpp
     src/Hooks.h src/Hooks.cpp
     src/StallWatch.h src/StallWatch.cpp
+    src/SideThread.h src/SideThread.cpp
     src/ParkedFrames.h src/ParkedProbe.h src/ParkedProbe.cpp
     src/Touchpad.h src/Touchpad.cpp
     src/SwipeRecognizer.h src/SwipeRecognizer.cpp
@@ -101,12 +102,17 @@ target_link_libraries(shake-tests PRIVATE Qt6::Core Qt6::Test)
 # When a packaged app's frame counts as parked (tests/tst_parked.cpp).
 qt_add_executable(parked-tests tests/tst_parked.cpp src/ParkedFrames.h)
 target_link_libraries(parked-tests PRIVATE Qt6::Core Qt6::Test)
+# The thread slow calls to Explorer and the shell run on (tests/tst_side.cpp).
+qt_add_executable(side-tests tests/tst_side.cpp src/SideThread.h src/SideThread.cpp)
+target_compile_definitions(side-tests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(side-tests PRIVATE Qt6::Core Qt6::Test user32 ole32)
 
 # Border spike: the colour each open app's stash border would get, from its
 # icon. Read only; see tools/border-color-spike/main.cpp.
 qt_add_executable(border-color-spike tools/border-color-spike/main.cpp
     src/BrandColor.h src/BrandColor.cpp
     src/AppIcons.h src/AppIcons.cpp
+    src/SideThread.h src/SideThread.cpp
     src/Windows.h src/Windows.cpp)
 target_compile_definitions(border-color-spike PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(border-color-spike PRIVATE Qt6::Gui Qt6::Quick

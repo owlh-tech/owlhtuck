@@ -266,6 +266,23 @@ void Hooks::fgMoved(HWND h)
     m_ev.moved(h);
 }
 
+// fgMoved knows a move only of a window it saw on its old monitor first. The
+// keyboard comes to a window with no word of it often enough (picked in a
+// switcher, or it had it when tuck started), and then the first that was
+// heard of that window was the move itself, which went unsaid. So with
+// every window event the window that has the keyboard now is looked at: a
+// new one is noted where it lies, before it goes anywhere. Not a switcher
+// (see EVENT_SYSTEM_FOREGROUND below), and one found to be none to note is
+// not asked about again while it keeps the keyboard.
+void Hooks::noteForeground()
+{
+    HWND f = GetForegroundWindow();
+    if (!f || f == m_fgMonWin || f == m_fgNot) return;
+    if (GetAncestor(f, GA_ROOT) != f || IsIconic(f) || (switcher(f) && !Windows::ownProcess(f))) { m_fgNot = f; return; }
+    m_fgNot = nullptr;
+    if (HMONITOR m = MonitorFromWindow(f, MONITOR_DEFAULTTONULL)) { m_fgMonWin = f; m_fgMon = m; }
+}
+
 void Hooks::onMessage(MSG &msg)
 {
     switch (msg.message) {
@@ -669,8 +686,12 @@ void Hooks::dragTick()
         inGutter = true;
         moved = moved || std::abs(p.x - D.lastX) > px(6);
     }
-    if (D.zone != z || armChanged || (inGutter && moved && D.ticks - D.lastWrite >= 2)) {
-        D.zone = z; D.lastX = p.x; D.lastY = p.y; D.lastWrite = D.ticks;
+    // From one monitor's stage onto another's the area stays "focus", but
+    // where the window lands does not: the monitor under the cursor counts
+    // as much as the area (the service shows the stage it would take).
+    const int on = zoneIndexAt(p.x, p.y);
+    if (D.zone != z || D.on != on || armChanged || (inGutter && moved && D.ticks - D.lastWrite >= 2)) {
+        D.zone = z; D.on = on; D.lastX = p.x; D.lastY = p.y; D.lastWrite = D.ticks;
         if (m_ev.dragHover) m_ev.dragHover(QString::fromLatin1(name(z)), p.x, p.y, D.h, cx, cy, D.armed);
     }
     D.prev = p;
@@ -782,6 +803,7 @@ void CALLBACK Hooks::ownForegroundProc(HWINEVENTHOOK, DWORD, HWND h, LONG obj, L
 
 void Hooks::onWinEvent(DWORD ev, HWND h)
 {
+    noteForeground();
     // What the rail's window list cares about. A destroyed window can't be
     // asked whether it was top-level; Backend throttles the rest.
     switch (ev) {
@@ -1149,6 +1171,18 @@ Hooks::Area Hooks::zoneAt(int x, int y)
         }
     }
     return Area::None;
+}
+
+// Which of the zones (one per monitor tuck runs on) a point is on: its
+// place in the list, or -1 on none.
+int Hooks::zoneIndexAt(int x, int y)
+{
+    std::lock_guard<std::mutex> g(m_mx);
+    for (size_t i = 0; i < m_t.zones.size(); ++i) {
+        const Zone &z = m_t.zones[i];
+        if (x >= z.x0 && x < z.x1 && y >= z.y0 && y < z.y1) return int(i);
+    }
+    return -1;
 }
 
 bool Hooks::onStage(POINT p)

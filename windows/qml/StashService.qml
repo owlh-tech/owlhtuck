@@ -190,6 +190,11 @@ QtObject {
     property string crossingMonitor: "" // ... on this monitor (the drag's)
     property var    ghost: null       // { x, y, w, h, scale }: where an armed stash lands on a stage (at that monitor's scale), or null
     property var    _ghostClient: null // the dragged stash as of arming (none is taken while dragging)
+    // A normal window in the hand, as its drag began (taken with the drag's
+    // first word, which comes at once), and the monitor its middle was on
+    // then ("" for none): what _stageGhost shows is told from these.
+    property var    _dragClient: null
+    property string _dragFrom: ""
 
     // Where the pointer is: { addr, where: on|stage|edge }.
     property var _ptr: ({ addr: "", where: "" })
@@ -2387,10 +2392,19 @@ QtObject {
         interval: 140
         onTriggered: if (root._tilingOn() && !root.dragging) root._query(function(st) { root._tileFocused(st) })
     }
+    // How many more times a tile sent to another monitor is looked at while
+    // Windows still has it cloaked on its way there (_onMonitorChanged).
+    property int _tileLooks: 0
     function _tileFocused(st) {
         var c = st.byAddr[st.active]
         if (!c || records[c.addr] || _opening[c.addr]) return      // just opened: Opening places it
         var m = _tileMon(c.addr), z = zones[c.monitor]
+        if (m && m !== c.monitor && z && c.cloaked && !c.minimized && _tileLooks > 0) {
+            _tileLooks--
+            _tileFocusT.restart()
+            return
+        }
+        _tileLooks = 0
         // Moved to another monitor by the keyboard (Win+Shift+Arrow): it
         // joins the tiling there. Otherwise, back from another desktop
         // perhaps: its slot again.
@@ -2631,12 +2645,22 @@ QtObject {
     function _onIdle() {
         var was = dragging
         dragging = false; dragZone = ""; dragArmed = false; ghost = null
+        _dragClient = null; _dragFrom = ""
         if (was && enabled) Backend.resetPointer()
     }
 
     function _onHover(zone, x, y, addr, hcx, hcy, armed) {
         if (!enabled) { _onIdle(); return }
         var prev = dragZone, wasArmed = dragArmed
+        if (!dragging || dragAddr !== addr) {
+            _dragClient = null; _dragFrom = ""
+            if (!records[addr] && !_tilingOn()) {
+                var dc = Backend.snapshot().clients.find(function(c) { return c.addr === addr }) || null
+                var dm = dc ? _monitorAt(dc.at[0] + dc.size[0] / 2, dc.at[1] + dc.size[1] / 2) : null
+                _dragClient = dc
+                _dragFrom = dm ? dm.id : ""
+            }
+        }
         dragging = true
         dragAddr = addr
         dragArmed = armed
@@ -2656,10 +2680,27 @@ QtObject {
             ghost = dragArmed ? _outGhost(rec, x, y) : null
             return
         }
-        // A tile over a stage shows the slot it lands in (Tiling).
-        ghost = !rec && zone === "focus" && _tilingOn() && _isTile(dragAddr) ? _tileGhost(dragAddr, x, y) : null
+        // A tile over a stage shows the slot it lands in (Tiling); without
+        // tiling, a normal window over another monitor's stage the stage it
+        // would take.
+        ghost = rec || zone !== "focus" ? null
+              : _tilingOn() ? (_isTile(dragAddr) ? _tileGhost(dragAddr, x, y) : null)
+              : _stageGhost(under)
         if (!rec && prev !== "" && prev !== zone && stashy(prev) !== stashy(zone) && zone !== "none" && prev !== "none")
             crossings++
+    }
+
+    // Where the normal window in the hand lands if let go with the pointer
+    // on zone z's stage (_handleDrop, _takeStage): on another monitor's
+    // than it came from it takes that stage and fills it. On its own stage
+    // nothing changes, so there is nothing to show; nor for a window that
+    // can't own a stage, or one that can't be resized (it keeps its size,
+    // and where it ends up goes by how far over it was let go).
+    function _stageGhost(z) {
+        var c = _dragClient
+        if (!c || !z || _dragFrom === z.id || !_canMain(c) || c.minimized || !c.resizable) return null
+        var r = _fillRect(z)
+        return { x: r.x, y: r.y, w: r.w, h: r.h, scale: z.scale }
     }
 
     // Where an armed stash goes if let go at x, y (see _unstash: it fills).
@@ -2735,6 +2776,8 @@ QtObject {
             else root._release(h, "hidden")
         }
         function onFullscreen(m) { root._onFullscreen(m) }
+        // A stash's app name or colour came after the spines were drawn.
+        function onAppsResolved() { root._tidySoon() }
         function onDisplaysChanging() {
             root._dbg("displays changing: main windows held")
             root._settleFor(3000)
@@ -2771,7 +2814,7 @@ QtObject {
     function _onMonitorChanged(h) {
         var why = !enabled ? "off" : (dragging && dragAddr === h) ? "in the hand" : (_settling() || _relayoutT.running) ? "monitors changing" : ""
         if (why) { _dbg("monitor changed", h, "left:", why); return }
-        if (!records[h] && _tilingOn()) { _dbg("monitor changed", h, "tiling"); _tileFocusT.restart(); return }
+        if (!records[h] && _tilingOn()) { _dbg("monitor changed", h, "tiling"); _tileLooks = 8; _tileFocusT.restart(); return }
         var was = _shifted[h] ? _shifted[h].from : ""
         for (var m in _mains) if (!was && _mains[m] === h) was = m
         if (!was && !records[h]) { _dbg("monitor changed", h, "left: it owns no stage"); return }

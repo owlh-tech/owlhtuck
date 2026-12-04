@@ -73,6 +73,12 @@ Backend::Backend(QObject *parent) : QObject(parent)
         m_bordersT.start();
     });
 
+    // Names and colours that take the shell long come after they were
+    // asked for; whoever shows them asks again.
+    auto later = [this](std::function<void()> fn) { post(std::move(fn)); };
+    m_win.setLookups(&m_lookups, later, [this] { emit appsResolved(); });
+    m_borders.setLookups(&m_lookups, later, [this] { emit appsResolved(); });
+
     m_displayT.setSingleShot(true);
     m_displayT.setInterval(150);
     connect(&m_displayT, &QTimer::timeout, this, [this] {
@@ -278,7 +284,7 @@ void Backend::setGutters(const QVariantList &list)
         QString id = m.value("id").toString();
         if (!id.isEmpty()) widths.insert(id, { std::max(0, m.value("left").toInt()), std::max(0, m.value("right").toInt()) });
     }
-    m_bars->setSides(widths);
+    if (!m_bars->setSides(widths) && debug()) qWarning("[slow] gutters: Explorer is busy, going on without it");
     refreshMonitors();
 }
 
@@ -413,7 +419,8 @@ QString Backend::titleOf(const QString &hwnd) const
 QString Backend::stashColor(const QString &hwnd)
 {
     HWND h = Windows::fromHex(hwnd);
-    return h && IsWindow(h) ? m_borders.colourFor(h).name() : QString();
+    const QColor c = h && IsWindow(h) ? m_borders.colourFor(h) : QColor();
+    return c.isValid() ? c.name() : QString();
 }
 
 void Backend::initOverlay(QObject *window, bool bottom)
@@ -461,24 +468,60 @@ bool Backend::writeJson(const QString &name, const QVariant &v)
     return m_store.write(name, v.metaType() == QMetaType::fromType<QJSValue>() ? v.value<QJSValue>().toVariant() : v);
 }
 
+namespace {
+
+// Snap (Windows' window arranging) on or off; true once Windows reads it
+// back so. Windows documents the value in pvParam. It went in uiParam here
+// before, and the restore then left Snap off, so tuck's own "off" was what
+// the next start saved as the user's setting. Should a Windows take it in
+// uiParam after all, that form is tried second.
+bool setWinArranging(bool on)
+{
+    auto is = [on] {
+        BOOL cur = !on;
+        return SystemParametersInfoW(SPI_GETWINARRANGING, 0, &cur, 0) && bool(cur) == on;
+    };
+    const UINT how = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
+    SystemParametersInfoW(SPI_SETWINARRANGING, 0, reinterpret_cast<PVOID>(INT_PTR(on)), how);
+    if (is()) return true;
+    SystemParametersInfoW(SPI_SETWINARRANGING, on, nullptr, how);
+    return is();
+}
+
+} // namespace
+
 void Backend::suppressSnap(bool on)
 {
     const QString name = QStringLiteral("snap.json");
-    QVariantMap saved = m_store.read(name).toMap();
+    const QVariantMap saved = m_store.read(name).toMap();
+    // The file first (it outlives a crash), else what this run saw: the file
+    // may not have been written, or was deleted meanwhile.
+    if (saved.contains("winArranging")) m_snapWas = saved.value("winArranging").toBool();
     if (on) {
-        if (!saved.contains("winArranging")) {
+        // Saved once only, before Snap is first switched off: read again
+        // later (a second suppress, a start after a crash) it would be
+        // tuck's own "off".
+        if (!m_snapWas) {
             BOOL cur = TRUE;
             SystemParametersInfoW(SPI_GETWINARRANGING, 0, &cur, 0);
-            m_store.write(name, QVariantMap{ { "winArranging", bool(cur) } });
+            m_snapWas = bool(cur);
         }
-        SystemParametersInfoW(SPI_SETWINARRANGING, FALSE, nullptr, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
-    } else if (saved.contains("winArranging")) {
-        SystemParametersInfoW(SPI_SETWINARRANGING, saved.value("winArranging").toBool(), nullptr,
-                              SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+        if (!saved.contains("winArranging")) m_store.write(name, QVariantMap{ { "winArranging", *m_snapWas } });
+        if (!setWinArranging(false)) qWarning("[snap] Windows did not switch Snap off");
+    } else if (m_snapWas) {
+        // The file goes only once the setting is back: otherwise the next
+        // start tries again.
+        if (!setWinArranging(*m_snapWas)) {
+            qWarning("[snap] Windows did not put Snap back %s", *m_snapWas ? "on" : "off");
+            return;
+        }
         m_store.remove(name);
+        m_snapWas.reset();
     }
 }
 
+// Asked of Explorer without waiting for it (ShowWindowAsync): it takes its
+// time when it is busy, which is when it shows its taskbar again.
 void Backend::showTaskbars(bool show)
 {
     EnumWindows([](HWND h, LPARAM lp) -> BOOL {
@@ -486,7 +529,7 @@ void Backend::showTaskbars(bool show)
         if (!Windows::ownProcess(h) && GetClassNameW(h, cls, 32)
             && (!wcscmp(cls, L"Shell_TrayWnd") || !wcscmp(cls, L"Shell_SecondaryTrayWnd"))) {
             bool show = lp != 0;
-            if (bool(IsWindowVisible(h)) != show) ShowWindow(h, show ? SW_SHOWNA : SW_HIDE);
+            if (bool(IsWindowVisible(h)) != show) ShowWindowAsync(h, show ? SW_SHOWNA : SW_HIDE);
         }
         return TRUE;
     }, LPARAM(show));
@@ -529,7 +572,7 @@ void Backend::setTopBars(const QVariantList &list, bool bottom)
         QString id = m.value("id").toString();
         if (!id.isEmpty()) heights.insert(id, std::max(0, m.value("height").toInt()));
     }
-    m_bars->setTops(heights, bottom);
+    if (!m_bars->setTops(heights, bottom) && debug()) qWarning("[slow] rail strips: Explorer is busy, going on without it");
     refreshMonitors();
 }
 

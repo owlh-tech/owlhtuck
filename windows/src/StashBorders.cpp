@@ -81,22 +81,48 @@ QColor StashBorders::colourFor(HWND h)
         if (own.isValid()) return own;
     }
     const QString key = appKey(h);
-    auto it = m_byApp.constFind(key);
-    if (!key.isEmpty() && it != m_byApp.cend()) return *it;
+    const QString slot = key.isEmpty() ? QLatin1Char('#') + Windows::hex(h) : key;
+    auto it = m_byApp.constFind(slot);
+    if (it != m_byApp.cend()) return *it;
     // The icon as the rail shows it. The id's exe part only keys AppIcons'
     // own cache, which this one doesn't use.
-    AppIcons icons;
-    QSize size;
-    const QImage icon = icons.requestImage(Windows::hex(h) + '/', &size, QSize(64, 64));
-    const QColor c = BrandColor::fromIcon(icon, key).color;
-    if (!key.isEmpty()) m_byApp.insert(key, c);
-    return c;
+    auto read = [h, key] {
+        AppIcons icons;
+        QSize size;
+        const QImage icon = icons.requestImage(Windows::hex(h) + '/', &size, QSize(64, 64));
+        return BrandColor::fromIcon(icon, key).color;
+    };
+    if (!m_side) return *m_byApp.insert(slot, read());
+    if (m_reading.contains(slot)) return {};
+    auto c = std::make_shared<QColor>();
+    const bool here = m_side->run([c, read] { *c = read(); }, 40, [this, c, slot] {
+        m_later([this, c, slot] {
+            m_reading.remove(slot);
+            m_byApp.insert(slot, *c);
+            sync(m_stashes, m_on, m_overrides);
+            if (m_colouredLate) m_colouredLate();
+        });
+    });
+    if (!here) {
+        m_reading.insert(slot);
+        return {};
+    }
+    return *m_byApp.insert(slot, *c);
+}
+
+void StashBorders::setLookups(SideThread *side, Later later, std::function<void()> coloured)
+{
+    m_side = side;
+    m_later = std::move(later);
+    m_colouredLate = std::move(coloured);
 }
 
 void StashBorders::sync(const QSet<HWND> &stashes, bool on, const Overrides &overrides)
 {
     const bool recolour = overrides != m_overrides;
     m_overrides = overrides;
+    m_stashes = stashes;
+    m_on = on;
     const QSet<HWND> want = on ? stashes : QSet<HWND>();
     bool changed = false;
     for (auto it = m_coloured.begin(); it != m_coloured.end();) {
@@ -104,7 +130,8 @@ void StashBorders::sync(const QSet<HWND> &stashes, bool on, const Overrides &ove
         if (want.contains(h) && IsWindow(h)) {
             // Still a stash: only a change of the user's colours touches it.
             if (recolour) {
-                const COLORREF c = ref(colourFor(h));
+                const QColor own = colourFor(h);
+                const COLORREF c = own.isValid() ? ref(own) : it.value();
                 if (c != it.value() && setBorder(h, c)) it.value() = c;
             }
             ++it;
@@ -116,7 +143,9 @@ void StashBorders::sync(const QSet<HWND> &stashes, bool on, const Overrides &ove
     }
     for (HWND h : want) {
         if (m_coloured.contains(h) || !IsWindow(h)) continue;
-        const COLORREF c = ref(colourFor(h));
+        const QColor own = colourFor(h);
+        if (!own.isValid()) continue;        // its icon is still being read: sync comes again
+        const COLORREF c = ref(own);
         if (!setBorder(h, c)) continue;
         m_coloured.insert(h, c);
         changed = true;

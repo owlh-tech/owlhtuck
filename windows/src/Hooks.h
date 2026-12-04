@@ -147,11 +147,13 @@ private:
     bool isStash(HWND h);
     bool isTile(HWND h);
     void fgMoved(HWND h);
+    void noteForeground();
     void watchFrame(HWND h);
     void askFrames();
     void frameParked(HWND h, unsigned gen);
     template <typename F> void alone(F work);
     Area zoneAt(int x, int y);
+    int zoneIndexAt(int x, int y);
     bool onStage(POINT p);
     int px(int v) const { return int(v * m_t.scale + 0.5); }
     void debug(const QString &s) { if (m_debug && m_ev.log) m_ev.log(s); }
@@ -201,6 +203,7 @@ private:
         POINT hold{};
         ULONGLONG ht = 0;
         Area zone = Area::Unset;
+        int on = -1;                  // the zone (monitor) the cursor was on at the last hover
     } D;
     HANDLE m_dragTimer = nullptr;
     bool m_dragOn = false;
@@ -253,4 +256,5 @@ private:
     // The foreground window and the monitor it was last seen on (fgMoved).
     HWND m_fgMonWin = nullptr;
     HMONITOR m_fgMon = nullptr;
+    HWND m_fgNot = nullptr;           // the foreground window last found to be none to track (noteForeground)
 };

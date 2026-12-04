@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BrandColor.h"
+#include "SideThread.h"
 
 #include <QHash>
 #include <QSet>
@@ -25,17 +26,28 @@
 // on every activation, over ours. reassert() sets every stash's colour again;
 // Backend calls it every 10 ms for a moment after each change of the
 // foreground window.
+//
+// Reading an app's icon asks the shell and the app's own window, which can
+// take long (the Apps folder the first time, a program slow to answer). With
+// setLookups it is read on a side thread and waited for only a moment: a
+// colour that takes longer is none for now (colourFor's is invalid, the
+// border stays Windows' own), and when it is here the borders are set and
+// `coloured` is called.
 class StashBorders
 {
 public:
     using Save = std::function<void(const QStringList &hwnds)>;
     using Overrides = QHash<QString, QColor>;
+    using Later = std::function<void(std::function<void()>)>;
     explicit StashBorders(Save save) : m_save(std::move(save)) {}
+    // `later` runs a function on this object's own thread.
+    void setLookups(SideThread *side, Later later, std::function<void()> coloured);
 
     void sync(const QSet<HWND> &stashes, bool on, const Overrides &overrides = {});
     void reassert();
     // The colour a window's stash has, on its border or its spine: the
-    // user's own for its program, else its icon's.
+    // user's own for its program, else its icon's. Invalid while the icon
+    // is still being read.
     QColor colourFor(HWND h);
     // Every border back to Windows' own (quit).
     void clear() { sync({}, false, m_overrides); }
@@ -46,5 +58,13 @@ private:
     Save m_save;
     QHash<HWND, COLORREF> m_coloured;
     Overrides m_overrides;
-    QHash<QString, QColor> m_byApp;   // app key (AppUserModelID or exe path) -> colour from its icon
+    // App key (AppUserModelID or exe path) -> colour from its icon; a
+    // window whose app has no key goes by its own handle.
+    QHash<QString, QColor> m_byApp;
+    QSet<QString> m_reading;          // ... being read on m_side
+    QSet<HWND> m_stashes;             // as sync last had them, for a colour that comes late
+    bool m_on = false;
+    SideThread *m_side = nullptr;
+    Later m_later;
+    std::function<void()> m_colouredLate;
 };

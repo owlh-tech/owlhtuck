@@ -23,6 +23,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 
 class QSystemTrayIcon;
 class QAction;
@@ -223,6 +224,9 @@ signals:
     void showSettings();
     void autostartChanged();
     void touchpadChanged();
+    // An app's name (a snapshot's `name`) or colour (stashColor) that was
+    // not at hand when asked for is here now: ask again.
+    void appsResolved();
 
 private:
     void post(std::function<void()> fn);
@@ -256,6 +260,9 @@ private:
         if (hwnds.isEmpty()) m_store.remove(QStringLiteral("borders.json"));
         else m_store.write(QStringLiteral("borders.json"), hwnds);
     } };
+    // Where app names and icon colours are looked up (Windows::setLookups,
+    // StashBorders::setLookups). After both: it ends before they do.
+    SideThread m_lookups;
     QTimer m_bordersT;              // reasserts after a foreground change
     QElapsedTimer m_bordersSince;   // ... for this long
     QList<HWND> m_backdrops;
@@ -276,6 +283,9 @@ private:
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_enableAct = nullptr;
     bool m_taskbarHidden = false;
+    // The user's own Snap setting while tuck has Snap off (snap.json holds
+    // it too).
+    std::optional<bool> m_snapWas;
     Status m_status;
     Tray m_notifyArea;
     QPointer<QWindow> m_settingsWin;

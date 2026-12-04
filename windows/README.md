@@ -262,7 +262,10 @@ records, even with the mode off), `toggle`, `enable 0|1`,
 - `stash-records.json`: the stashes, keyed by window handle. Handles survive
   an app restart, not a reboot; a record only comes back for the same program.
 - `tuck-win.log`: warnings. Start with `TUCK_DEBUG=1` to also log pointer,
-  clicks, drags and commands.
+  clicks, drags and commands, and a `[slow]` line whenever the Qt thread was
+  held up for more than half a second, with where it stood (module and
+  offset, innermost first). `build.cmd RelWithDebInfo` builds with
+  `tuck-win.pdb`, which names the `tuck-win.exe+0x...` in those.
 
 ### Windows settings
 
@@ -277,7 +280,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
 `src/` is the Win32 half and decides nothing: `Hooks` reports (low-level
 mouse hook, WinEvents and hotkeys on their own thread: pointer dwell, click
 watch, drag tracker with hold to commit), `Windows` enumerates and moves,
-`AppBar` reserves the gutters, `Motion` animates, `Store` writes state files,
+`AppBar` reserves the gutters (on a `SideThread`: calls Explorer or the
+shell can take seconds to answer run beside the Qt thread, which waits for
+them only a moment), `Motion` animates, `Store` writes state files,
 `Backend` is the one object QML sees, `PocketHosting` makes and drops
 Pocket behind the Start button, and `Autostart` and `Mica` serve the settings
 window. `qml/` is the other half, ported from tuck:
@@ -285,7 +290,7 @@ window. `qml/` is the other half, ported from tuck:
 reading older files), `StashModel.qml` (the records; the pose machine,
 unchanged, is `Poses.js`), `StashService.qml` (the one owner: events change poses, then one
 diff moves only the windows that need it), and the overlays (`Backdrop`:
-hairline and spines; `Ghost`: where an armed stash lands), the rail and its panels, and the settings window
+hairline and spines; `Ghost`: where an armed stash, a tile or a window bound for another monitor's stage lands), the rail and its panels, and the settings window
 (`SettingsWindow`, `SettingsPage`, `StashPreview` and the `Fluent*`
 controls). Colours come
 from `Palette.qml` through `Theme`: one palette for the shell (Windows mode),

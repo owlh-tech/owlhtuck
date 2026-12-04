@@ -1,4 +1,5 @@
 #include "Windows.h"
+#include "SideThread.h"
 
 #include <QFileInfo>
 #include <appmodel.h>
@@ -9,6 +10,7 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <algorithm>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -102,6 +104,24 @@ QString windowAppId(HWND h)
     PropVariantClear(&v);
     ps->Release();
     return id;
+}
+
+// An app's name as Start shows it, by its AppUserModelID; empty for an id
+// Start doesn't list. Asks the shell's Apps folder, which can take long.
+QString startName(const QString &aumid)
+{
+    QString name;
+    IShellItem *item = nullptr;
+    if (SUCCEEDED(SHCreateItemInKnownFolder(FOLDERID_AppsFolder, 0, reinterpret_cast<const wchar_t *>(aumid.utf16()),
+                                            IID_PPV_ARGS(&item)))) {
+        wchar_t *s = nullptr;
+        if (SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &s)) && s) {
+            name = QString::fromWCharArray(s).trimmed();
+            CoTaskMemFree(s);
+        }
+        item->Release();
+    }
+    return name;
 }
 
 } // namespace
@@ -415,19 +435,37 @@ QString Windows::appName(const QString &aumid)
     if (aumid.isEmpty()) return {};
     auto it = m_appNames.constFind(aumid);
     if (it != m_appNames.cend()) return *it;
-    QString name;
-    IShellItem *item = nullptr;
-    if (SUCCEEDED(SHCreateItemInKnownFolder(FOLDERID_AppsFolder, 0, reinterpret_cast<const wchar_t *>(aumid.utf16()),
-                                            IID_PPV_ARGS(&item)))) {
-        wchar_t *s = nullptr;
-        if (SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &s)) && s) {
-            name = QString::fromWCharArray(s).trimmed();
-            CoTaskMemFree(s);
-        }
-        item->Release();
+    if (!m_side) {
+        const QString name = startName(aumid);
+        m_appNames.insert(aumid, name);
+        return name;
     }
-    m_appNames.insert(aumid, name);
-    return name;
+    if (m_naming.contains(aumid)) return {};
+    // Asked on the side thread: the Apps folder answers in a few ms once
+    // it is up, and then the name is in this snapshot as before. The first
+    // time it can take seconds; the snapshot goes without and the name
+    // comes after.
+    auto name = std::make_shared<QString>();
+    const bool here = m_side->run([name, aumid] { *name = startName(aumid); }, 40, [this, name, aumid] {
+        m_later([this, name, aumid] {
+            m_naming.remove(aumid);
+            m_appNames.insert(aumid, *name);
+            if (!name->isEmpty() && m_named) m_named();
+        });
+    });
+    if (!here) {
+        m_naming.insert(aumid);
+        return {};
+    }
+    m_appNames.insert(aumid, *name);
+    return *name;
+}
+
+void Windows::setLookups(SideThread *side, Later later, std::function<void()> named)
+{
+    m_side = side;
+    m_later = std::move(later);
+    m_named = std::move(named);
 }
 
 void Windows::setPeek(bool on)
