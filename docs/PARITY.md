@@ -38,6 +38,25 @@ The rail is Windows only by design and is not listed.
 - [ ] **Unread badges on spines**, as a setting, off by default. Investigate first:
       Windows has no public API for taskbar badges; the taskbar's UI Automation
       names may carry them.
+      Investigated 2026-12-04, read only; not built, as no reliable signal was found:
+  - The taskbar's buttons (`Taskbar.TaskListButtonAutomationPeer`) carry the app's
+    AppUserModelID in their AutomationId (`Appid: Microsoft.Todos_8wekyb3d8bbwe!App`,
+    `Appid: Microsoft.Office.OUTLOOK.EXE.15`), so a button maps to an app well. Their Name
+    is the app and its window count ("Outlook (classic) - 1 aktivt fönster"); HelpText and
+    ItemStatus are empty. Probed: Outlook (classic), Terminal, Microsoft To Do, Helium and
+    one of its web apps, Claude, Settings, File Explorer, Remote Desktop.
+  - None of them showed a badge at the time (the taskbar drawn showed none either), so
+    whether Windows puts a badge or overlay into the Name is still unknown. Only one
+    monitor was connected, so the secondary taskbar could not be checked.
+  - Packaged apps' badges (Windows' badge notifications) are kept in Windows'
+    notification database (`%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db`,
+    SQLite, a row of type `badge` per AppUserModelID, payload `<badge value="0"/>`). New
+    Teams and To Do had rows, both 0. That database is undocumented and only covers
+    packaged apps; Win32 apps (Outlook classic, Electron apps) show unread items with an
+    overlay icon (`ITaskbarList3::SetOverlayIcon`), which nothing outside the taskbar can read.
+  - Next step: when an app shows a badge or overlay on its taskbar button (Teams with an
+    unread chat, say), read the buttons' Names again. If the count or the overlay's text
+    is there, the UI Automation route works and this can be built as planned.
 
 ## macOS: to discuss
 
