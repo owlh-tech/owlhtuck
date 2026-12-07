@@ -87,7 +87,11 @@ can't do what the spec says, it does the closest thing and its deviation file sa
 
 ## Get it
 
-There are no prebuilt downloads yet. Build from source:
+Installers are collected under [Releases](https://github.com/owlh-tech/owlhtuck/releases). They are early
+test versions. The Mac one is not notarized yet: the first time, macOS blocks it and you choose "Open Anyway"
+under System Settings > Privacy & Security.
+
+Or build from source:
 
 **macOS** (needs Xcode command line tools):
 

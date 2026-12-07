@@ -32,7 +32,11 @@ swift build -c release
 Appen ber om Hjälpmedel-behörighet första gången. Den kör utan Dock-ikon; menyn finns i
 menyraden.
 
-`scripts/make-app.sh` signerar med certifikatet "OwlhTuck Local Signing" i inloggningsnyckelringen,
+`scripts/package.sh [version]` bygger `dist/OwlhTuck-<version>.dmg` för Apple silicon och Intel. Öppna den, dra
+appen till Program och öppna den därifrån. Den är inte notariserad än, så första gången stoppar macOS den:
+Systeminställningar > Integritet och säkerhet > "Öppna ändå".
+
+`scripts/make-app.sh` bygger och installerar appen på den här datorn. Båda skripten signerar med certifikatet "OwlhTuck Local Signing" i inloggningsnyckelringen,
 så att behörigheten överlever ombyggen. Utan det signeras appen ad hoc och macOS släpper tyst
 Hjälpmedel efter varje bygge, fast reglaget i Systeminställningar fortfarande visar på.
 
