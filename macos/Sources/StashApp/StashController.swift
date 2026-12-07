@@ -682,7 +682,7 @@ final class StashController {
         enabled = true
         let keepID = id(for: keep)
         var others: [(AXWindow, Rect)] = []
-        for w in AX.allWindows() where w != keep && !isStashed(w) {
+        for w in AX.visibleWindows() where w != keep && !isStashed(w) {
             guard w.isEligible(minW: settings.eligibleMinW, minH: settings.eligibleMinH, ignoredApps: ignoredApps), let f = w.frame,
                   Screen.idContaining(f) == z.screenID else { continue }
             if f.maxX > z.stage.x && f.x < z.stage.maxX { others.append((w, f)) }

@@ -159,6 +159,18 @@ enum AX {
             .flatMap { windows(of: $0) }
     }
 
+    /// Fönstren som syns just nu. Bara appar med ett synligt fönster frågas: en bakgrundsprocess som aldrig
+    /// svarar (Outlooks webbinnehåll) kostar annars hela tidsgränsen, och musen står still så länge.
+    static func visibleWindows() -> [AXWindow] {
+        let onScreen = zOrder()
+        let shown = Set(onScreen.map(\.id))
+        return Set(onScreen.map(\.pid))
+            .compactMap { NSRunningApplication(processIdentifier: $0) }
+            .filter { $0.activationPolicy != .prohibited }
+            .flatMap { windows(of: $0) }
+            .filter { $0.windowID.map(shown.contains) == true }
+    }
+
     /// Synliga vanliga fönster framifrån och bakåt: (fönster-id, pid, ram i Quartz-koordinater).
     static func zOrder() -> [(id: CGWindowID, pid: pid_t, frame: Rect)] {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
