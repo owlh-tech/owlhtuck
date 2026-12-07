@@ -12,6 +12,30 @@ public struct RGB: Equatable {
     }
 }
 
+extension RGB {
+    /// "#rrggbb", som färgerna sparas. Nil om det inte är en sådan.
+    public init?(hex: String) {
+        let t = hex.trimmingCharacters(in: .whitespaces)
+        guard t.count == 7, t.hasPrefix("#"), t.dropFirst().allSatisfy(\.isHexDigit), let v = Int(t.dropFirst(), radix: 16)
+        else { return nil }
+        self.init(r: Double(v >> 16) / 255, g: Double(v >> 8 & 255) / 255, b: Double(v & 255) / 255)
+    }
+    public var hex: String {
+        func c(_ v: Double) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "#%02x%02x%02x", c(r), c(g), c(b))
+    }
+    /// Läses svart text bättre än vit på den här färgen?
+    public var wantsDarkText: Bool { (luminance + 0.05) / 0.05 > 1.05 / (luminance + 0.05) }
+}
+
+/// Färgerna en app kan börja med när man ger den en egen. Samma som Windows.
+public let swatches = ["#e74856", "#f7630c", "#ffb900", "#16c60c", "#00b7c3",
+                       "#0078d4", "#8764b8", "#e3008c", "#c8c8c8", "#ffffff"]
+/// Den första färgen ingen app har än.
+public func nextSwatch(_ used: [String: String]) -> String {
+    swatches.first { !used.values.contains($0) } ?? swatches[0]
+}
+
 /// Appens färg ur dess ikon: den nyans som det finns mest av, mättnaden väger tyngst.
 /// `pixels` är RGBA, 8 bitar per kanal, inte förmultiplicerad. Genomskinliga, grå, nästan svarta
 /// och nästan vita bildpunkter räknas inte: de är bakgrund, skugga och glans, inte appens färg.

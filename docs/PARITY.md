@@ -13,7 +13,7 @@ for discussion any more, except where a point says so.
 | Platform | Left to do |
 |---|---|
 | Windows | Nothing |
-| macOS | Points M1 to M8 below (M1 is a check only) |
+| macOS | M1 to M8 are built, with unit tests for the geometry. Left: try them on a real desktop (M7 with a second screen), and move the pile into SPEC.md |
 
 ## macOS: to do (Lucas)
 
@@ -31,8 +31,10 @@ The Windows code worth reading: `windows/qml/StashService.qml` (the policy),
 `windows/qml/SettingsPage.qml` (the settings window). `docs/WINDOWS.md` has a row per
 behaviour with the reason.
 
-- [ ] **M1. New windows take the stage (check only).** Lucas reports this already
+- [x] **M1. New windows take the stage (check only).** Lucas reports this already
       works on the Mac; check it against the rule and add a row to `docs/MACOS.md`.
+      (Checked: without tiling it only worked for an app opened from the Dock, so it was
+      built, with `fillNewWindows`. The screen is the one the app opens the window on.)
   - The rule (Windows today): a new window fills the stage if the stage is empty.
     Otherwise it becomes the main window and the previous main window is stashed,
     on the side with fewest stashes. With tiling on it becomes a tile instead.
@@ -42,14 +44,14 @@ behaviour with the reason.
     size its app gives it and is centred on the stage instead of filling it. Add the
     same setting if the Mac doesn't have it.
 
-- [ ] **M2. Dialogs centred on the stage.** Build. The full rule is in "Dialogs centred
+- [x] **M2. Dialogs centred on the stage.** Build. The full rule is in "Dialogs centred
       on the stage (both)" further down. On the Mac: catch new windows with the dialog
       subroles (`AXDialog`, `AXSystemDialog`) and the settings windows the app already
       recognises by AX identifier ("setting" or "preference"), and set `AXPosition` only,
       once, when the window first appears. Sheets are part of their parent window and
       are left alone.
 
-- [ ] **M3. Own colour per app.** Build. The icon colour stays the default.
+- [x] **M3. Own colour per app.** Build. The icon colour stays the default.
   - Windows: setting `borderColors`, a map of app to `#rrggbb`. The settings window has
     a card "App colours" ("Your own colour for an app, in place of its icon's") with an
     add button listing the running apps, a colour per row, and a way to remove a row.
@@ -57,7 +59,7 @@ behaviour with the reason.
   - Mac today: the spine colour always comes from the icon (`spineColors`).
   - Key the map by bundle identifier on the Mac (Windows keys by program name).
 
-- [ ] **M4. Hairline: a toggle, off by default.** Build.
+- [x] **M4. Hairline: a toggle, off by default.** Build.
   - Windows: setting `hairline`, off by default since 2026-12-04: a thin outline drawn
     around the stage, inset 6 px from the stage edge. Stashes tuck behind the same line
     whether it is drawn or not, and the spines stay.
@@ -65,7 +67,7 @@ behaviour with the reason.
   - Add the toggle (off by default) and draw the line when it is on. Update the
     MACOS.md row to say it is a toggle.
 
-- [ ] **M5. Settings take effect on Apply.** Build.
+- [x] **M5. Settings take effect on Apply.** Build.
   - Windows: every setting is edited in a draft. The controls show the draft's value
     if it has one, and the gutter preview follows the draft, but nothing moves a real
     window until **Apply**, which hands the whole draft over in one go (one save, one
@@ -79,12 +81,12 @@ behaviour with the reason.
   - Mac today: every change applies at once. Reason for the change: a slider dragged
     across its range moved every window on the screen at every step.
 
-- [ ] **M6. Remove the off hotkey (⌘⌥⇧U).** Remove it, with its menu hint and
+- [x] **M6. Remove the off hotkey (⌘⌥⇧U).** Remove it, with its menu hint and
       README line. It turns the whole mode off and puts every stash back, it is easy
       to hit by mistake, and undoing it means stashing everything again by hand.
       The mode can still be switched from the menu. Windows does not have it.
 
-- [ ] **M7. No takeover by a wider screen: do as Windows does.** Remove the takeover
+- [x] **M7. No takeover by a wider screen: do as Windows does.** Remove the takeover
       (`docs/MACOS.md`: "En ny skärm som är bredare än alla befintliga tar över allt")
       and use the Windows rule:
   - Each screen keeps its own stage, gutters, stashes and main window. Nothing moves to
@@ -100,7 +102,7 @@ behaviour with the reason.
     forgets it.
   - Reference: the "Stage on every screen" row in `docs/WINDOWS.md`.
 
-- [ ] **M8. How stashes pile up at the side: Windows' pile wins, port it.** The
+- [x] **M8. How stashes pile up at the side: Windows' pile wins, port it.** The
       biggest visible change. Port it with its setting, and drop the Mac's arrival
       order, 40 px overlap and per-window recess (and their settings).
   - Each side of each screen is a **pile**, on every screen size. Horizontally every
@@ -128,7 +130,8 @@ behaviour with the reason.
     functions with tests.
   - Once both apps pile this way, the pile moves into `docs/SPEC.md` (sections 3.2,
     4.2, 4.3, 5.5) and the deviation rows go from both MACOS.md and WINDOWS.md. Whoever
-    finishes last does that, in one commit.
+    finishes last does that, in one commit. (Both pile now.
+    Left: the move into SPEC.md, and with it the rows in MACOS.md and WINDOWS.md.)
 
 Not for the first release: **a command line** on the Mac, like Windows'
 `tuck-win.exe <command>` and `status.json`, so an AI agent can test tuck without

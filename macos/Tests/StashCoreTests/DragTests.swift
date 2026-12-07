@@ -77,23 +77,21 @@ final class DragTests: XCTestCase {
         XCTAssertEqual(dropTarget(px: 1000, py: 500, zones: z, stashed: true, travel: 120, minTravel: 80, edge: 50), .stage)
     }
 
-    func testDropLandsAtPointerHeight() {
+    func testDropLandsWhereItsTopEdgeIs() {
         var m = Model()
         let s = Settings()
         let z = Zones(screenID: "s1", screen: Rect(x: 0, y: 0, w: 2000, h: 1200), settings: s)
-        for id in 1...3 {
+        func drop(_ id: Int, top: Double) {
             m.stash(id: id, side: .left, frame: Rect(x: 300, y: 300, w: 600, h: 300), app: "A\(id)", bundleID: nil, title: "",
-                    centerY: nil, zones: z, settings: s)
+                    centerY: nil, top: top, zones: z, settings: s)
         }
-        // 1, 2, 3 uppifrån. Ny ruta som släpps högst upp hamnar först, inte sist.
-        m.stash(id: 4, side: .left, frame: Rect(x: 900, y: 300, w: 600, h: 300), app: "B", bundleID: nil, title: "",
-                centerY: 10, zones: z, settings: s)
+        drop(1, top: 100); drop(2, top: 500); drop(3, top: 1000)
+        XCTAssertEqual(m.side(.left, on: "s1").map(\.id), [1, 2, 3])
+        drop(4, top: 10)            // mot överkanten: överst, inte under den som redan ligger där
         XCTAssertEqual(m.side(.left, on: "s1").map(\.id), [4, 1, 2, 3])
-        // En befintlig ruta som släpps längst ner flyttar dit.
-        m.stash(id: 1, side: .left, frame: Rect(x: 0, y: 0, w: 600, h: 300), app: "A1", bundleID: nil, title: "",
-                centerY: 1190, zones: z, settings: s)
+        drop(1, top: 1100)          // en stash som dras inom stapeln
         XCTAssertEqual(m.side(.left, on: "s1").map(\.id), [4, 2, 3, 1])
-        XCTAssertLessThan(m.record(4)!.y, m.record(2)!.y)
+        XCTAssertEqual(m.record(4)?.y, 0)
     }
 
     // MARK: Skaka

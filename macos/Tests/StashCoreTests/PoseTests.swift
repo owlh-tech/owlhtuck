@@ -103,37 +103,6 @@ final class PoseTests: XCTestCase {
         XCTAssertEqual(m.mains["s1"]?.id, 1)
     }
 
-    func testSmallerIsAlwaysAbove() {
-        let p = Rect(x: 0, y: 0, w: 1, h: 1)
-        let big = Record(id: 1, screen: "s", side: .left, y: 0, w: 800, h: 600, depth: 5, app: "A", bundleID: nil, title: "", pre: p)
-        let small = Record(id: 2, screen: "s", side: .left, y: 0, w: 320, h: 600, depth: 1, app: "B", bundleID: nil, title: "", pre: p)
-        let twin = Record(id: 3, screen: "s", side: .left, y: 0, w: 800, h: 600, depth: 9, app: "C", bundleID: nil, title: "", pre: p)
-        XCTAssertTrue(small.isAbove(big))       // mindre vinner trots äldre
-        XCTAssertTrue(twin.isAbove(big))        // lika stora: senare överst
-        var m = Model(); m.records = [big, small, twin]
-        XCTAssertEqual(m.above(big).map(\.id), [3, 2])   // nerifrån och upp
-        XCTAssertTrue(m.above(small).isEmpty)
-    }
-
-    func testMoveScreenScalesAndTakesMain() {
-        var m = Model()
-        let s = Settings()
-        let lap = Zones(screenID: "lap", screen: Rect(x: 0, y: 0, w: 2000, h: 1000), settings: s)
-        let big = Zones(screenID: "big", screen: Rect(x: -1000, y: -2000, w: 4000, h: 2000), settings: s)
-        m.stash(id: 1, side: .right, frame: Rect(x: 500, y: 250, w: 800, h: 500), app: "A", bundleID: nil, title: "", centerY: nil, zones: lap, settings: s)
-        m.mains["lap"] = Main(id: 2, pre: Rect(x: 0, y: 0, w: 1000, h: 500))
-        let before = m.record(1)!
-        m.moveScreen(from: lap, to: big)
-        let r = m.record(1)!
-        XCTAssertEqual(r.screen, "big")
-        XCTAssertEqual(r.w, before.w * 2)
-        XCTAssertEqual(r.h, before.h * 2)
-        XCTAssertEqual(r.pre, Rect(x: 0, y: -1500, w: 1600, h: 1000))   // samma andel av den stora skärmen
-        XCTAssertNil(m.mains["lap"])
-        XCTAssertEqual(m.mains["big"]?.id, 2)
-        XCTAssertEqual(m.mains["big"]?.pre, Rect(x: -1000, y: -2000, w: 2000, h: 1000))
-    }
-
     func testTwoScreensIndependentStacks() {
         var m = Model()
         let s = Settings()
@@ -144,8 +113,5 @@ final class PoseTests: XCTestCase {
         XCTAssertEqual(m.record(2)?.side, .left)
         XCTAssertEqual(m.side(.left, on: "a").count, 1)
         XCTAssertEqual(m.side(.left, on: "b").count, 1)
-        // skärm b försvinner: 2 räddas till a
-        m.zonesChanged(old: ["a": a, "b": b], new: ["a": a], fallback: "a")
-        XCTAssertEqual(m.record(2)?.screen, "a")
     }
 }

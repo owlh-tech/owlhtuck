@@ -47,7 +47,6 @@ Hjälpmedel efter varje bygge, fast reglaget i Systeminställningar fortfarande 
 | Cmd+Alt+J | Byt: stashen i fokus, annars den under pekaren, byter plats med scenfönstret |
 | Cmd+Alt+klick på en stash | Byt den stashen |
 | Cmd+Alt+U | Avstasha allt |
-| Cmd+Alt+Shift+U | Stäng av läget, allt återställs |
 
 ## Arkitektur
 

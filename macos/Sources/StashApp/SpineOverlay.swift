@@ -1,7 +1,7 @@
 import AppKit
 import StashCore
 
-/// Lodräta kapslar i gappet mellan remsa och scen: appnamn i fetstil, titel dämpad. En badge
+/// Lodräta kapslar i gappet mellan remsa och scen, på alla skärmar: appnamn i fetstil, titel dämpad. En badge
 /// ritas som en röd rund bricka över kapselns övre hörn, på sidan mot scenen.
 /// Kapseln är precis så lång som texten och läses uppifrån och ner. Klick går igenom.
 /// Kapseln ligger i vanlig fönsternivå, sorterad precis ovanför sitt eget fönster: det som
@@ -43,37 +43,53 @@ final class SpineOverlay {
         return px
     }
 
+    /// Taggens bakgrund och text: din egen färg för appen, annars ikonens, annars mörk.
+    private func colors(for r: Record, settings s: Settings, own: [String: String], icon: (Int) -> NSImage?)
+        -> (fill: NSColor, text: NSColor) {
+        guard s.spineColors else { return (Self.plain, .white) }
+        if let c = r.bundleID.flatMap({ own[$0] }).flatMap(RGB.init(hex:)) {
+            return (NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 0.94), c.wantsDarkText ? .black : .white)
+        }
+        return (tint(for: r, icon: icon), .white)
+    }
+
     func clear() {
         panels.values.forEach { $0.orderOut(nil) }
         panels.removeAll()
     }
 
     func render(records: [Record], model: Model, badges: [String: String], zones: [String: Zones], settings s: Settings,
-                windowIDs: [Int: CGWindowID], moving: Set<Int> = [], icon: (Int) -> NSImage? = { _ in nil }) {
+                appColors: [String: String], windowIDs: [Int: CGWindowID], moving: Set<Int> = [], icon: (Int) -> NSImage? = { _ in nil }) {
         // Taggar återanvänds: en tagg som inte ändrats rörs inte, annars blinkar och darrar den.
         var shown = Set<Int>()
         defer {
             for (id, p) in panels where !shown.contains(id) { p.orderOut(nil); panels[id] = nil }
         }
+        // Remsan och kanten per ruta, ur stapeln. Även den utfällda räknas: taggarna står still.
+        var places: [Int: (run: PileSlot, edge: Double)] = [:]
+        for z in zones.values {
+            for side in [Side.left, .right] {
+                let rects = model.side(side, on: z.screenID).map {
+                    place(side: side, y: $0.y, w: $0.w, h: $0.h, out: false, visible: z.visible(id: $0.id), zones: z)
+                }
+                for slot in model.slots(side, on: z, settings: s) where slot.runLength >= s.spineMin {
+                    if let e = spineEdge(side, rects: rects, runY: slot.runY, runLength: slot.runLength) { places[slot.id] = (slot, e) }
+                }
+            }
+        }
         for r in records {
-            guard let z = zones[r.screen], z.compact else { continue }     // taggar bara på mindre skärmar
-            let sf = z.screen
-            let out = model.out(on: r.screen)
-            if r.id == out?.id { continue }                          // den utfällda behöver ingen tagg
+            guard zones[r.screen] != nil, let at = places[r.id], !r.pose.isOut else { continue }  // den utfällda behöver ingen
             if moving.contains(r.id) && panels[r.id] == nil { continue }   // ny tagg visas när rutan landat
-            let covering = model.above(r).map { (y: $0.y, h: $0.h) }   // även den utfällda: taggarna står still
-            var (len, y) = uncoveredRun(y: r.y, h: r.h, covering: covering)
-            let y0 = max(y, sf.y), y1 = min(y + len, sf.maxY)
-            len = y1 - y0; y = y0
-            guard len >= 44 else { continue }
+            let len = at.run.runLength, y = at.run.runY
+            let (fill, ink) = colors(for: r, settings: s, own: appColors, icon: icon)
 
             let text = NSMutableAttributedString(string: r.app, attributes: [
                 .font: NSFont.systemFont(ofSize: 11, weight: .bold),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.95)])
+                .foregroundColor: ink.withAlphaComponent(0.95)])
             if s.spineTitles, !r.title.isEmpty, r.title != r.app {
                 text.append(NSAttributedString(string: "  " + r.title, attributes: [
                     .font: NSFont.systemFont(ofSize: 11),
-                    .foregroundColor: NSColor.white.withAlphaComponent(0.6)]))
+                    .foregroundColor: ink.withAlphaComponent(0.6)]))
             }
 
             let padX = 10.0, padY = 3.0
@@ -81,20 +97,18 @@ final class SpineOverlay {
             let textW = min(text.size().width, maxText)
             let capLen = textW + 2 * padX
 
-            let vis = min(z.visible(id: r.id), floor(r.w * z.narrowVisible))
-            let pad = max(0, min(4, z.gutter - vis - s.spineWidth))   // tätt intill remsan
-            let x = r.side == .left ? sf.x + vis + pad : sf.maxX - vis - pad - s.spineWidth
+            let pad = 2.0       // tätt intill remsan, se Settings.tagRoom
+            let x = r.side == .left ? at.edge + pad : at.edge - pad - s.spineWidth
 
             // panelen växer med brickans överhäng uppåt och mot scenen; kapseln står still
             let badge = badges[r.app]
             let towardLeft = r.side == .right
             let over = badge.map { CapsuleView.badgeSize($0).width / 2 - 1 } ?? 0
             let frame = Rect(x: towardLeft ? x - over : x, y: y + 4 - over, w: s.spineWidth + over, h: capLen + over)
-            let rect = Self.appKit(frame)
+            let rect = Screen.appKit(frame)
             let panel = panels[r.id] ?? makePanel(rect)
             if panel.frame != rect { panel.setFrame(rect, display: false) }
             let old = panel.contentView as? CapsuleView
-            let fill = s.spineColors ? tint(for: r, icon: icon) : Self.plain
             if old?.text != text || old?.badge != badge || old?.frame.size != rect.size || old?.fill != fill {
                 panel.contentView = CapsuleView(frame: NSRect(origin: .zero, size: rect.size), text: text, badge: badge, fill: fill,
                                                 badgeLeft: towardLeft, thickness: s.spineWidth, padX: padX, padY: padY)
@@ -103,11 +117,6 @@ final class SpineOverlay {
             panels[r.id] = panel
             shown.insert(r.id)
         }
-    }
-
-    private static func appKit(_ r: Rect) -> NSRect {
-        let primaryH = NSScreen.screens.first?.frame.height ?? 0
-        return NSRect(x: r.x, y: primaryH - (r.y + r.h), width: r.w, height: r.h)
     }
 
     private func makePanel(_ rect: NSRect) -> NSPanel {

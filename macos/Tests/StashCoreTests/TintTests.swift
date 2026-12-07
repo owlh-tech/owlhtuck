@@ -34,4 +34,20 @@ final class TintTests: XCTestCase {
         let dark = RGB(r: 0.1, g: 0.1, b: 0.4)
         XCTAssertEqual(spineFill(dark), dark)
     }
+
+    func testHexRoundTrip() {
+        XCTAssertEqual(RGB(hex: "#e74856")?.hex, "#e74856")
+        for bad in ["", "e74856", "#e7485", "#e7485g", "#+74856"] { XCTAssertNil(RGB(hex: bad), bad) }
+    }
+
+    func testTextColourFollowsTheFill() {
+        XCTAssertTrue(RGB(hex: "#ffffff")!.wantsDarkText)
+        XCTAssertTrue(RGB(hex: "#ffb900")!.wantsDarkText)
+        XCTAssertFalse(RGB(hex: "#202060")!.wantsDarkText)
+    }
+
+    func testNextSwatchIsUnused() {
+        XCTAssertEqual(nextSwatch([:]), swatches[0])
+        XCTAssertEqual(nextSwatch(["a": swatches[0], "b": swatches[2]]), swatches[1])
+    }
 }

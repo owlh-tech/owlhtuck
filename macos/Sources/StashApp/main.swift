@@ -31,7 +31,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.bind(key: kVK_ANSI_M, mods: cmdAlt)        { [weak self] in if let w = AX.focusedWindow() { self?.controller.stashOthers(keep: w) } }
         hotkeys.bind(key: kVK_ANSI_J, mods: cmdAlt)        { [weak self] in self?.controller.swapFocused() }
         hotkeys.bind(key: kVK_ANSI_U, mods: cmdAlt)        { [weak self] in self?.controller.unstashAll() }
-        hotkeys.bind(key: kVK_ANSI_U, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.modeOff() }
         // Tiling: byt ruta med grannen (vim-riktningar, som ⌘⌥H/L)
         hotkeys.bind(key: kVK_ANSI_H, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.moveFocusedTile(.left) }
         hotkeys.bind(key: kVK_ANSI_J, mods: cmdAlt | shiftKey) { [weak self] in self?.controller.moveFocusedTile(.down) }
@@ -55,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Stasha alla andra  ⌘⌥M", action: #selector(stashOthers), keyEquivalent: "")
         menu.addItem(withTitle: "Avstasha allt  ⌘⌥U", action: #selector(unstashAll), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Stäng av läget  ⌘⌥⇧U", action: #selector(modeOff), keyEquivalent: "")
+        menu.addItem(withTitle: "Stäng av läget", action: #selector(modeOff), keyEquivalent: "")
         menu.addItem(withTitle: "Inställningar…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Hjälpmedel-behörighet…", action: #selector(trust), keyEquivalent: "")

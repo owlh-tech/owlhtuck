@@ -104,6 +104,20 @@ final class AXWindow: Hashable {
         subrole == kAXDialogSubrole || subrole == kAXSystemDialogSubrole || (attr(kAXModalAttribute) as Bool?) == true
     }
 
+    /// Fönstret har en grön knapp som är avstängd: en fast liten ruta (Finders Visa info, Kalkylatorn),
+    /// inte ett fönster att arbeta i. Saknas knappen helt (egen titelrad) går det inte att säga.
+    var isFixedPanel: Bool {
+        guard let b: AXUIElement = element(kAXZoomButtonAttribute) else { return false }
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(b, kAXEnabledAttribute as CFString, &v) == .success && (v as? Bool) == false
+    }
+    private func element(_ name: String) -> AXUIElement? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &v) == .success, let v,
+              CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        return (v as! AXUIElement)
+    }
+
     func isEligible(minW: Double, minH: Double, ignoredApps: Set<String>) -> Bool {
         guard role == kAXWindowRole, subrole == kAXStandardWindowSubrole, !isAuxiliary, !isDialog else { return false }
         guard !isMinimized, !isFullScreen else { return false }
@@ -165,6 +179,11 @@ enum AX {
 
     /// Fönster som syns just nu: inte minimerade, inte i gömda appar, inte på andra skrivbord.
     static func onScreenWindowIDs() -> Set<CGWindowID> { Set(zOrder().map(\.id)) }
+
+    /// Fönstrets nivå, om det syns: 0 för vanliga, 8 för modala dialoger, 3 för flytande paneler.
+    static func layer(of id: CGWindowID) -> Int? {
+        windowList().first { $0[kCGWindowNumber as String] as? CGWindowID == id }?[kCGWindowLayer as String] as? Int
+    }
 
     /// Översta vanliga fönstret (nivå 0) under punkten. Våra egna hoppas över, liksom högre nivåer:
     /// Docken lägger tillfälligt ett osynligt helskärmsfönster på nivå 20 (när den gömda Docken
@@ -400,6 +419,12 @@ enum Screen {
         return Rect(x: f.origin.x, y: primaryH - (f.origin.y + f.height), w: f.width, h: f.height)
     }
 
+    /// Tillbaka till AppKits koordinater, för våra egna paneler.
+    static func appKit(_ r: Rect) -> NSRect {
+        let primaryH = NSScreen.screens.first?.frame.height ?? 0
+        return NSRect(x: r.x, y: primaryH - (r.y + r.h), width: r.w, height: r.h)
+    }
+
     /// Stabilt id per skärm (display UUID om tillgängligt, annars NSScreen-hash).
     static func id(of s: NSScreen) -> String {
         if let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
@@ -557,6 +582,35 @@ final class NewWindowWatcher {
     }
 }
 
+/// Säger till när någon app öppnar ett fönster, och vilket. En observatör per app.
+final class OpenWatcher {
+    private var observers: [pid_t: AXObserver] = [:]
+    var onOpen: (AXWindow) -> Void = { _ in }
+
+    /// True om appen började bevakas nu. En app som just startat svarar inte alltid än: då minns vi den
+    /// inte, och nästa aktivering försöker igen.
+    func watch(_ pid: pid_t) -> Bool {
+        guard observers[pid] == nil, pid != getpid() else { return false }
+        var obs: AXObserver?
+        guard AXObserverCreate(pid, { _, el, _, refcon in
+            var pid: pid_t = 0
+            AXUIElementGetPid(el, &pid)
+            Unmanaged<OpenWatcher>.fromOpaque(refcon!).takeUnretainedValue().onOpen(AXWindow(el, pid: pid))
+        }, &obs) == .success, let obs,
+              AXObserverAddNotification(obs, AXUIElementCreateApplication(pid), kAXWindowCreatedNotification as CFString,
+                                        Unmanaged.passUnretained(self).toOpaque()) == .success else { return false }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .defaultMode)
+        observers[pid] = obs
+        return true
+    }
+
+    func forget(_ pid: pid_t) {
+        if let o = observers.removeValue(forKey: pid) {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
+        }
+    }
+}
+
 /// Säger till när ett bevakat fönster stängs eller minimeras. Annars märks det först nästa gång
 /// något läggs om, och taggen står kvar utan fönster. En observatör per app.
 final class WindowWatcher {
@@ -575,6 +629,9 @@ final class WindowWatcher {
     /// Huvudfönster: flyttas, ändrar storlek, stängs, minimeras (ett tilat lämnar sin ruta).
     static let mains = [kAXUIElementDestroyedNotification, kAXMovedNotification, kAXResizedNotification,
                         kAXWindowMiniaturizedNotification]
+
+    /// Stashar strax efter att skärmarna ändrats: macOS flyttar fönster själv en stund.
+    static let moved = [kAXMovedNotification]
 
     init(_ notifications: [String]) { self.notifications = notifications }
 

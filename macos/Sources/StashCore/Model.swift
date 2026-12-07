@@ -5,11 +5,11 @@ public struct Record: Codable, Equatable {
     public var id: Int                // app-intern nyckel
     public var screen: String         // Zones.screenID
     public var side: Side
-    public var y: Double              // plats i stapeln (överkant)
+    public var y: Double              // överkant; ger ordningen i stapeln, som sedan sätter avstånden
     public var w: Double
     public var h: Double
     public var pose: Pose
-    public var depth: Int             // ankomstordning; senare ligger över tidigare
+    public var depth: Int             // ankomstordning; avgör bara mellan rutor på samma höjd
     public var app: String
     public var bundleID: String?
     public var title: String
@@ -20,12 +20,8 @@ public struct Record: Codable, Equatable {
         self.depth = depth; self.app = app; self.bundleID = bundleID; self.title = title; self.pre = pre
     }
 
-    /// Z-ordning i rännan: mindre fönster ligger alltid över större, annars ligger senare över tidigare.
-    /// Ett litet fönster kan annars försvinna helt bakom ett stort.
-    public func isAbove(_ o: Record) -> Bool {
-        let a = w * h, b = o.w * o.h
-        return a != b ? a < b : depth > o.depth
-    }
+    /// Z-ordning i rännan: den längre ner ligger över, så att varje ruta behåller sin överkant synlig.
+    public func isAbove(_ o: Record) -> Bool { (y, depth) > (o.y, o.depth) }
 
     /// Rutan som den ska tas in efter en omstart. Finns inte dess skärm längre flyttar den till
     /// `fallback`, inom den skärmen. Nil om inte heller den finns: då går det inte att ta in den än.
@@ -77,26 +73,32 @@ public struct Model: Codable, Equatable {
     public var out: Record? { records.first { $0.pose.isOut } }
     public func out(on screen: String) -> Record? { records.first { $0.pose.isOut && $0.screen == screen } }
     public func record(_ id: Int) -> Record? { records.first { $0.id == id } }
-    public func side(_ s: Side, on screen: String, excluding: Int? = nil) -> [Record] {
-        records.filter { $0.side == s && $0.screen == screen && $0.id != excluding }.sorted { $0.depth < $1.depth }
+    /// Stapeln på en sida, uppifrån och ner (bakifrån och fram).
+    public func side(_ s: Side, on screen: String) -> [Record] {
+        records.filter { $0.side == s && $0.screen == screen }.sorted { $1.isAbove($0) }
     }
-    /// Records på samma sida och skärm som ligger över `r`, nerifrån och upp.
-    public func above(_ r: Record) -> [Record] {
-        records.filter { $0.screen == r.screen && $0.side == r.side && $0.id != r.id && $0.isAbove(r) }
-            .sorted { $1.isAbove($0) }
-    }
-    /// De av `above(r)` som måste lyftas när `r` hamnat överst, nerifrån och upp. Bara ordning som
-    /// syns räknas: en ruta som inte överlappar `r`, eller någon som redan lyfts över den, ligger
-    /// rätt som den är. Varje lyft kostar ett fokusbyte, så de som inte behövs hoppas över.
-    public func toRaise(over r: Record, zones: [String: Zones]) -> [Record] {
-        guard let base = target(for: r, zones: zones) else { return above(r) }
-        var lifted = [base]
-        return above(r).filter { o in
-            guard let f = target(for: o, zones: zones) else { return true }
-            guard lifted.contains(where: f.intersects) else { return false }
-            lifted.append(f)
-            return true
+    /// Rutorna som måste lyftas för att staplarna ska ligga i sin ordning, nerifrån och upp. `z`: alla
+    /// fönsters verkliga ordning, främst först; en ruta som inte finns där syns inte och räknas inte.
+    /// Ett lyft lägger rutan överst, så de som ska ligga över en lyft ruta måste lyftas efter den. Bara
+    /// ordning som syns räknas (rutor som överlappar): varje lyft kostar ett fokusbyte.
+    /// En utfälld ruta räknas inte, den ska ligga överst.
+    public func toRaise(z: [Int], on screens: Set<String>? = nil, zones: [String: Zones]) -> [Int] {
+        var out: [Int] = []
+        for sid in zones.keys.sorted() where screens?.contains(sid) != false {
+            for s in [Side.left, .right] {
+                var below: [(frame: Rect, rank: Int)] = []      // lägre tal = längre fram
+                var lifted = 0
+                for r in side(s, on: sid) where !r.pose.isOut {
+                    guard var rank = z.firstIndex(of: r.id), let f = target(for: r, zones: zones) else { continue }
+                    if below.contains(where: { $0.rank < rank && $0.frame.intersects(f) }) {
+                        lifted += 1; rank = -lifted
+                        out.append(r.id)
+                    }
+                    below.append((f, rank))
+                }
+            }
         }
+        return out
     }
     public func main(on screen: String) -> Main? { mains[screen] }
     public func isMain(_ id: Int) -> Bool { mains.values.contains { $0.id == id } || isTile(id) }
@@ -169,8 +171,10 @@ public struct Model: Codable, Equatable {
 
     // MARK: Ändringar
 
+    /// Platsen i stapeln: `top` är överkanten där rutan släpptes (drag), `centerY` fönstrets mitt där det
+    /// låg. Utan någon av dem tas mitten ur `frame`, och en ruta som redan är stash behåller sin höjd.
     public mutating func stash(id: Int, side: Side, frame: Rect, app: String, bundleID: String?, title: String,
-                               centerY: Double?, zones z: Zones, settings s: Settings) {
+                               centerY: Double?, top: Double? = nil, zones z: Zones, settings s: Settings) {
         guard let side = z.pick(side) else { return }
         if let i = records.firstIndex(where: { $0.id == id }) {
             records[i].side = side; records[i].screen = z.screenID
@@ -178,28 +182,20 @@ public struct Model: Codable, Equatable {
             removeTile(id)      // först: en vald ruta lämnar över till den senaste kvar
             for (k, m) in mains where m.id == id { mains[k] = nil }
             let (w, h) = arrivalSize(app: app, zones: z, settings: s)
-            records.append(Record(id: id, screen: z.screenID, side: side, y: frame.y, w: w, h: h, depth: nextDepth,
+            records.append(Record(id: id, screen: z.screenID, side: side, y: frame.midY - h / 2, w: w, h: h, depth: nextDepth,
                                   app: app, bundleID: bundleID, title: title, pre: frame))
             nextDepth += 1
         }
-        if let i = records.firstIndex(where: { $0.id == id }) { records[i].pose = .landing }
-        if let cy = centerY { insert(id, at: cy, side: side, screen: z.screenID) }
+        if let i = records.firstIndex(where: { $0.id == id }) {
+            records[i].pose = .landing
+            // Släppt mot överkanten: överst. Fönstret kan inte dras längre upp än så på macOS, och
+            // stod annars lika högt som den första rutan och hamnade under den.
+            if let t = top { records[i].y = t <= z.screen.y + Self.topReach ? z.screen.y - 1 : t }
+            else if let c = centerY { records[i].y = c - records[i].h / 2 }
+        }
         restack(zones: [z.screenID: z], settings: s)
     }
-
-    /// Drag (spec 4.2, "the drop point"): rutan tar platsen i stapeln där pekaren släppte den,
-    /// före första ruta vars mitt ligger under `y`. Stapeln ordnas efter djup, så djupen byts
-    /// sinsemellan; samma värden, ny ordning.
-    mutating func insert(_ id: Int, at y: Double, side: Side, screen: String) {
-        let others = self.side(side, on: screen, excluding: id)
-        let at = others.firstIndex { $0.y + $0.h / 2 > y } ?? others.count
-        var order = others.map(\.id)
-        order.insert(id, at: at)
-        let depths = order.compactMap { o in records.first { $0.id == o }?.depth }.sorted()
-        for (k, o) in order.enumerated() {
-            if let i = records.firstIndex(where: { $0.id == o }) { records[i].depth = depths[k] }
-        }
-    }
+    private static let topReach = 26.0
 
     public mutating func unstash(id: Int, zones: [String: Zones], settings s: Settings) -> Rect? {
         guard let i = records.firstIndex(where: { $0.id == id }) else { return nil }
@@ -273,59 +269,97 @@ public struct Model: Codable, Equatable {
         }
     }
 
-    /// Lägger om stapeln per skärm och sida. Ordning = djup (ankomst).
+    /// Stapeln på en sida, med varje rutas plats och synliga remsa.
+    public func slots(_ side: Side, on z: Zones, settings s: Settings) -> [PileSlot] {
+        pile(self.side(side, on: z.screenID).map { PileItem(id: $0.id, y: $0.y, h: $0.h, seq: $0.depth) },
+             zones: z, minSpan: s.spineRun)
+    }
+
+    /// Lägger om staplarna per skärm och sida. Ordningen är rutornas överkanter.
     public mutating func restack(zones: [String: Zones], settings s: Settings) {
-        for (sid, z) in zones {
-            for side in [Side.left, .right] {
-                let list = self.side(side, on: sid)
-                let ys = stackColumn(heights: list.map(\.h), screen: z.screen, gap: s.stackGap, spineRun: s.spineRun)
-                for (r, y) in zip(list, ys) {
-                    if let i = records.firstIndex(where: { $0.id == r.id }) { records[i].y = y }
-                }
+        for z in zones.values {
+            for slot in slots(.left, on: z, settings: s) + slots(.right, on: z, settings: s) {
+                if let i = records.firstIndex(where: { $0.id == slot.id }) { records[i].y = slot.y }
             }
         }
     }
 
-    /// Flyttar allt på skärm `a` till skärm `b`: records, deras ram före stash och huvudet.
-    /// Läge och storlek skalas så att de tar samma andel av skärmen.
-    public mutating func moveScreen(from a: Zones, to b: Zones) {
-        guard a.screenID != b.screenID else { return }
+    // MARK: Skärmar som kopplas ur och in
+
+    /// Skärmen `a` kopplades ur: dess stashar blir stashar på `b`, på samma sida, och huvudet tar scenen
+    /// där om den är fri. Läge och storlek tar samma andel av skärmen. Var allt låg minns `away`.
+    /// Ger huvudet om scenen var upptagen: det ska stashas på `b`. Med tiling delar rutorna scenen där.
+    public mutating func unplug(_ a: Zones, to b: Zones, away: inout Away) -> Main? {
+        guard a.screenID != b.screenID else { return nil }
         func map(_ r: Rect) -> Rect { Zones.map(r, from: a.screen, to: b.screen) }
         for i in records.indices where records[i].screen == a.screenID {
-            let f = map(Rect(x: 0, y: records[i].y, w: records[i].w, h: records[i].h))
+            let r = records[i]
+            // Första hemmet gäller: en ruta som bara stod här i väntan på sin egen skärm hör hemma där.
+            if !away.hasHome(r.id) { away.stashes[r.id] = Away.Home(record: r, frame: a.screen) }
+            let f = map(Rect(x: a.screen.x, y: r.y, w: r.w, h: r.h))
             records[i].screen = b.screenID
             records[i].y = f.y; records[i].w = f.w; records[i].h = f.h
-            records[i].pre = map(records[i].pre)
-            if !b.has(records[i].side), let p = b.pick(records[i].side) { records[i].side = p }
-            records[i].y = min(max(records[i].y, b.screen.y - records[i].h / 2), b.screen.maxY - records[i].h / 2)
+            records[i].pre = map(r.pre)
+            records[i].side = b.pick(r.side) ?? r.side
         }
-        if var m = mains[a.screenID] {
-            mains[a.screenID] = nil
-            if mains[b.screenID] == nil { m.pre = m.pre.map(map); mains[b.screenID] = m }
+        let main = mains.removeValue(forKey: a.screenID)
+        let tiled = tiles[a.screenID] ?? []
+        let own = (tiled.isEmpty ? [main].compactMap { $0 } : tiled).filter { !away.hasHome($0.id) }
+        if !own.isEmpty {
+            away.stages[a.screenID] = Away.Stage(windows: own, main: own.first { $0.id == main?.id } ?? own[0],
+                                                 splits: own.count == tiled.count ? tileSplits[a.screenID] ?? [] : [],
+                                                 frame: a.screen)
         }
-        if let moved = tiles[a.screenID] {
+        func moved(_ m: Main) -> Main { Main(id: m.id, pre: m.pre.map(map)) }
+        if !tiled.isEmpty {
             tiles[a.screenID] = nil
             tileSplits[a.screenID] = nil
-            let have = Set((tiles[b.screenID] ?? []).map(\.id))
-            tiles[b.screenID] = (tiles[b.screenID] ?? []) + moved.filter { !have.contains($0.id) }.map { Main(id: $0.id, pre: $0.pre.map(map)) }
+            tiles[b.screenID] = (tiles[b.screenID] ?? []) + tiled.map(moved)
+            if mains[b.screenID] == nil { mains[b.screenID] = main.map(moved) }
+            return nil
         }
+        guard let m = main else { return nil }
+        if mains[b.screenID] == nil { mains[b.screenID] = moved(m); return nil }
+        return moved(m)
     }
 
-    /// Skärmar ändrades: flytta records från försvunna skärmar till `fallback`, skala om de som blev kvar.
-    public mutating func zonesChanged(old: [String: Zones], new: [String: Zones], fallback: String) {
-        if let f = new[fallback] {
-            for (sid, oz) in old where new[sid] == nil { moveScreen(from: oz, to: f) }
+    /// Skärmen `z` är tillbaka: dess stashar går hem till sin sida och höjd, och huvudet (med tiling alla
+    /// rutorna) får sin scen igen, vad det än varit under tiden. Ger fönstren som fick scenen.
+    public mutating func plugIn(_ z: Zones, away: inout Away, tiling: Bool) -> [Int] {
+        for (id, h) in away.stashes where h.screen == z.screenID {
+            away.stashes[id] = nil
+            guard let i = records.firstIndex(where: { $0.id == id }), let side = z.pick(h.side) else { continue }
+            let f = Zones.map(Rect(x: h.frame.x, y: h.y, w: h.w, h: h.h), from: h.frame, to: z.screen)
+            records[i].screen = z.screenID; records[i].side = side
+            records[i].y = f.y; records[i].w = f.w; records[i].h = f.h
+            records[i].pre = Zones.map(h.pre, from: h.frame, to: z.screen)
         }
+        guard let st = away.stages.removeValue(forKey: z.screenID) else { return [] }
+        func home(_ m: Main) -> Main { Main(id: m.id, pre: m.pre.map { Zones.map($0, from: st.frame, to: z.screen) }) }
+        let back = (tiling ? st.windows : [st.main]).map(home)
+        for m in back {
+            records.removeAll { $0.id == m.id }
+            removeTile(m.id)
+            for (k, o) in mains where o.id == m.id { mains[k] = nil }
+        }
+        if tiling {
+            tiles[z.screenID] = back
+            if back.count > 1 { tileSplits[z.screenID] = st.splits }
+        }
+        mains[z.screenID] = home(st.main)
+        return back.map(\.id)
+    }
+
+    /// Skärmarnas mått eller rännor ändrades: skala om rutorna på dem som finns kvar.
+    public mutating func zonesChanged(old: [String: Zones], new: [String: Zones]) {
         for i in records.indices {
-            if new[records[i].screen] == nil { records[i].screen = fallback }
             guard let z = new[records[i].screen] else { continue }
             if let o = old[records[i].screen], o.screen != z.screen {
-                records[i].y = floor(records[i].y * (z.screen.h / o.screen.h))
-                records[i].w = floor(records[i].w * (z.screen.w / o.screen.w))
-                records[i].h = floor(records[i].h * (z.screen.h / o.screen.h))
+                let r = records[i]
+                let f = Zones.map(Rect(x: o.screen.x, y: r.y, w: r.w, h: r.h), from: o.screen, to: z.screen)
+                records[i].y = f.y; records[i].w = f.w; records[i].h = f.h
             }
-            if !z.has(records[i].side), let p = z.pick(records[i].side) { records[i].side = p }
-            records[i].y = min(max(records[i].y, z.screen.y - records[i].h / 2), z.screen.maxY - records[i].h / 2)
+            if let p = z.pick(records[i].side) { records[i].side = p }
         }
         for k in mains.keys where new[k] == nil { mains[k] = nil }
         for k in tiles.keys where new[k] == nil { tiles[k] = nil }
@@ -351,5 +385,42 @@ public struct Model: Codable, Equatable {
     public func target(for r: Record, zones: [String: Zones]) -> Rect? {
         guard let z = zones[r.screen] else { return nil }
         return place(side: r.side, y: r.y, w: r.w, h: r.h, out: r.pose.isOut, visible: z.visible(id: r.id), zones: z)
+    }
+}
+
+/// Det som minns om urkopplade skärmar. Sparas inte: en omstart däremellan glömmer det.
+public struct Away: Equatable {
+    public struct Home: Equatable {
+        public var screen: String, side: Side, y: Double, w: Double, h: Double, pre: Rect
+        public var frame: Rect      // skärmens ram då; den kan komma tillbaka på en annan plats
+        init(record r: Record, frame: Rect) {
+            screen = r.screen; side = r.side; y = r.y; w = r.w; h = r.h; pre = r.pre; self.frame = frame
+        }
+    }
+    public struct Stage: Equatable {
+        public var windows: [Main]  // huvudet, eller alla rutor med tiling, i ordning
+        public var main: Main
+        public var splits: [Double]
+        public var frame: Rect
+    }
+    public var stashes: [Int: Home] = [:]
+    public var stages: [String: Stage] = [:]
+    public init() {}
+
+    public func hasHome(_ id: Int) -> Bool {
+        stashes[id] != nil || stages.values.contains { $0.windows.contains { $0.id == id } }
+    }
+    /// Fönster som hör hemma på en urkopplad skärms scen.
+    public var stageIDs: Set<Int> { Set(stages.values.flatMap { $0.windows.map(\.id) }) }
+
+    /// Fönstret är stängt, eller användaren har själv lagt det någon annanstans.
+    public mutating func forget(_ id: Int) {
+        stashes[id] = nil
+        for (k, var st) in stages where st.windows.contains(where: { $0.id == id }) {
+            st.windows.removeAll { $0.id == id }
+            st.splits = []
+            if st.main.id == id, let m = st.windows.last { st.main = m }
+            stages[k] = st.windows.isEmpty ? nil : st
+        }
     }
 }

@@ -24,10 +24,7 @@ public struct Settings: Codable, Equatable {
     public var gutterMax = 420.0
     public var compactMaxWidth = 2560.0   // bredd upp till detta = compact (remsa + taggar)
     public var stageMargin = 100.0        // compact: fast rännbredd (remsa + tagg, se `tagRoom`)
-    public var stripPx = 76.0             // compact: px av fönstret som sticker in; 0 = bara taggen
-    public static let tagRoom = 24.0      // compact: plats för taggen mellan remsan och scenen
-    public var stripFractionWide = 0.98   // bred skärm: remsan som andel av rännan (inga taggar där)
-    public var narrowVisible = 0.6        // fönster smalare än remsan: så här stor del syns indraget
+    public static let tagRoom = 24.0      // plats för taggen mellan remsan och scenen, på alla skärmar
     public var minStageWidth = 900.0
     public var leftEnabled = true
     public var rightEnabled = true
@@ -38,10 +35,9 @@ public struct Settings: Codable, Equatable {
     public var minStashHeight = 120.0
     public var eligibleMinW = 200.0       // mindre fönster stashas inte (paletter, småfönster)
     public var eligibleMinH = 200.0
-    public var stackGap = -40.0           // negativt = rutorna överlappar på höjden
-    public var recessFraction = 0.40      // tuckad ruta dras in 0 till så här mycket av rännan, hashat per ruta
-    public var recessMaxPx = 60.0         // men aldrig mer än så: på stor skärm ska rutorna ligga nära scenen
-    public var spineRun = 150.0           // minsta synliga löpning per ruta i stapeln
+    public var jitter = 0.0               // 0 till 1: varje ruta stegar ut sin egen bit från linjen, se `Zones.jitterSpan`
+    public var spineRun = 150.0           // remsan stapeln försöker ge varje ruta
+    public var spineMin = 44.0            // kortare remsa än så får ingen tagg
     public var spineWidth = 22.0
     public var peekMargin = 5.0           // px runt utfälld ruta som fortfarande räknas som rutan
     public var samplePeriod = 0.05
@@ -59,6 +55,8 @@ public struct Settings: Codable, Equatable {
     public var clickHold = false          // ett klick i en stash håller den ute tills man klickar någon annanstans
     public var tiling = false             // fönstren på scenen delar den (dwindle) i stället för ett huvud
     public var tileGap = 4.0              // px mellan tilade fönster
+    public var fillNewWindows = true      // nya fönster fyller scenen; av: appens storlek, centrerat
+    public var hairline = false           // tunn linje runt scenen
     public init() {}
 }
 
@@ -71,33 +69,47 @@ public struct Zones: Equatable {
     public let full: Rect                 // hela skärmen, med menyrad och Dock
     public let compact: Bool
     public let gutter: Double
-    public let strip: Double
-    public let recessMax: Double
-    public let narrowVisible: Double
+    public let strip: Double              // tuck line: så mycket av rännan rutorna når in från kanten
+    public let jitterMax: Double
     public let left: Bool
     public let right: Bool
-    public let stage: Rect
+    public let seamBottom: Bool           // en skärm under: inget får hänga ut där
+    public let stage: Rect                // där fönstren på scenen ligger; med linjen på, innanför den
+    public let hairline: Rect?            // linjen runt scenen, om den ritas
+
+    /// Största steget ut från linjen, som andel av rännan (`jitter` = 1). Samma som Windows.
+    public static let jitterSpan = 0.18
+    public static let hairlineInset = 6.0
+    /// Från scenens kant till fönstren när linjen ritas: linjen och 1 px luft.
+    public static let hairlineRoom = 8.0
 
     public init(screenID: String = "main", screen: Rect, full: Rect? = nil, settings s: Settings,
-                seamLeft: Bool = false, seamRight: Bool = false) {
+                seamLeft: Bool = false, seamRight: Bool = false, seamBottom: Bool = false) {
         self.screenID = screenID
         self.screen = screen
         self.full = full ?? screen
         compact = screen.w <= s.compactMaxWidth
         gutter = compact ? s.stageMargin : min(max(floor(screen.w * s.gutterFraction), s.gutterMin), s.gutterMax)
-        strip = compact ? s.stripPx : floor(gutter * s.stripFractionWide)
-        recessMax = min(floor(gutter * s.recessFraction), s.recessMaxPx)
-        narrowVisible = s.narrowVisible
+        strip = max(0, gutter - Settings.tagRoom)
+        jitterMax = Self.jitterSpan * min(max(s.jitter, 0), 1) * gutter
+        self.seamBottom = seamBottom
         var l = s.leftEnabled && !seamLeft, r = s.rightEnabled && !seamRight
         var n = (l ? 1 : 0) + (r ? 1 : 0)
         if n == 2 && screen.w - 2 * gutter < s.minStageWidth { l = false; n = 1 }
         left = l; right = r
-        stage = Rect(x: screen.x + (l ? gutter : 0), y: screen.y, w: screen.w - Double(n) * gutter, h: screen.h)
+        let area = Rect(x: screen.x + (l ? gutter : 0), y: screen.y, w: screen.w - Double(n) * gutter, h: screen.h)
+        hairline = s.hairline ? area.inset(by: -Self.hairlineInset) : nil
+        stage = s.hairline ? area.inset(by: -Self.hairlineRoom) : area
     }
 
-    /// Hur mycket av en tuckad ruta som syns: remsan minus rutans egen stabila recess,
-    /// så att rutorna inte står på en linje utan ser utkastade ut.
-    public func visible(id: Int) -> Double { strip - recess(id: id, max: recessMax) }
+    /// Hur långt in från kanten en tuckad ruta når: linjen minus rutans eget stabila steg ut.
+    public func visible(id: Int) -> Double { strip - (jitterMax * unitHash(id)).rounded() }
+
+    /// Överkanter en ruta med höjden `h` får vila på. Den får hänga ut nedåt så länge mitten är kvar,
+    /// men inte in på en skärm under. Aldrig uppåt: macOS släpper inte ett fönster över menyraden.
+    public func yRange(_ h: Double) -> ClosedRange<Double> {
+        screen.y...max(screen.y, seamBottom ? screen.maxY - h : screen.maxY - h / 2)
+    }
 
     public func has(_ side: Side) -> Bool { side == .left ? left : right }
     /// False på en skärm med grannar på båda sidor, eller grannen på den enda påslagna sidan.
@@ -118,11 +130,12 @@ public struct Zones: Equatable {
 
 // MARK: Flera skärmar
 
-/// Vilka sidor av skärmen `s` som möter en annan skärm. Hela skärmramar: Dockens yta ska inte räknas bort.
-public func seams(of s: Rect, among all: [Rect]) -> (left: Bool, right: Bool) {
+/// Vilka kanter av skärmen `s` som möter en annan skärm. Hela skärmramar: Dockens yta ska inte räknas bort.
+public func seams(of s: Rect, among all: [Rect]) -> (left: Bool, right: Bool, bottom: Bool) {
     func beside(_ o: Rect) -> Bool { o != s && o.y < s.maxY && s.y < o.maxY }
     return (all.contains { beside($0) && abs($0.maxX - s.x) <= 1 },
-            all.contains { beside($0) && abs($0.x - s.maxX) <= 1 })
+            all.contains { beside($0) && abs($0.x - s.maxX) <= 1 },
+            all.contains { $0 != s && $0.x < s.maxX && s.x < $0.maxX && abs($0.y - s.maxY) <= 1 })
 }
 
 /// Ramen ett fönster läggs tillbaka i när dess stash ligger på `screen`. Ligger ramen före stash kvar
@@ -162,6 +175,14 @@ public func clamp(_ r: Rect, into screen: Rect) -> Rect {
     Rect(x: min(max(r.x, screen.x), screen.maxX - r.w), y: min(max(r.y, screen.y), screen.maxY - r.h), w: r.w, h: r.h)
 }
 
+/// Var ett fönster hamnar mitt på `stage` i sin egen storlek, och sedan inom `screen`. Är det större
+/// än skärmen ligger dess övre vänstra hörn kvar på den.
+public func centred(_ r: Rect, on stage: Rect, within screen: Rect) -> Rect {
+    let x = stage.x + (stage.w - r.w) / 2, y = stage.y + (stage.h - r.h) / 2
+    return Rect(x: max(screen.x, min(screen.maxX - r.w, x)).rounded(),
+                y: max(screen.y, min(screen.maxY - r.h, y)).rounded(), w: r.w, h: r.h)
+}
+
 /// Delen av `r` som ligger inom skärmens höjd (skuggrutan ska inte sticka ut över kanten).
 public func clipVertically(_ r: Rect, to screen: Rect) -> Rect {
     let y0 = max(r.y, screen.y), y1 = min(r.maxY, screen.maxY)
@@ -192,12 +213,11 @@ public func drawerStart(from cur: Rect, to target: Rect) -> Rect {
     return Rect(x: fromLeft ? cur.maxX - target.w : cur.x, y: target.y, w: target.w, h: target.h)
 }
 
-/// Var en stash ska vara, givet pose. Ren funktion.
-/// Stabil recess per ruta i [0, max]. Samma id ger alltid samma värde.
-public func recess(id: Int, max: Double) -> Double {
+/// Stabilt tal i [0, 1] per ruta. Samma id ger alltid samma värde.
+public func unitHash(_ id: Int) -> Double {
     var x = UInt64(truncatingIfNeeded: id) &* 0x9E3779B97F4A7C15
     x ^= x >> 31; x &*= 0xBF58476D1CE4E5B9; x ^= x >> 29
-    return floor(Double(x % 1001) / 1000 * max)
+    return Double(x % 1001) / 1000
 }
 
 /// Går ramen ut över scenens sidor, in i en ränna? Där ligger stasharnas remsor, och ett fönster
@@ -206,51 +226,64 @@ public func spillsIntoGutter(_ f: Rect, stage: Rect, slop: Double = 8) -> Bool {
     f.x < stage.x - slop || f.maxX > stage.maxX + slop
 }
 
+/// Var en stash ska vara, givet pose. I rännan: på linjen, i höjden stapeln gav den. Utfälld: inskjuten
+/// tills inget hänger utanför skärmen; ett smalt fönster som redan syns helt står kvar i sidled.
 public func place(side: Side, y: Double, w: Double, h: Double, out: Bool, visible: Double? = nil, zones z: Zones) -> Rect {
-    let sf = z.screen
-    if out {
-        let x = side == .left ? sf.x : sf.maxX - w
-        let cy = min(max(y, sf.y), sf.maxY - h)
-        return Rect(x: x, y: cy, w: w, h: h)
-    }
-    // smalt fönster: ligger mot kanten, inte ute i rännan, och dras ändå in så det syns att det är undanlagt
-    let vis = min(visible ?? z.strip, floor(w * z.narrowVisible))
-    let x = side == .left ? sf.x - (w - vis) : sf.maxX - vis
-    return Rect(x: x, y: y, w: w, h: h)
+    let sf = z.screen, vis = visible ?? z.strip
+    var x = side == .left ? sf.x + vis - w : sf.maxX - vis
+    guard out else { return Rect(x: x, y: y, w: w, h: h) }
+    x = side == .left ? max(x, sf.x) : min(x, sf.maxX - w)
+    return Rect(x: x, y: max(sf.y, min(sf.maxY - h, y)), w: w, h: h)
 }
 
-/// Stapel uppifrån i djupordning. Får de inte plats överlappar de, men varje ruta behåller
-/// minst `spineRun` px av sin överkant synlig; de nedersta får hänga utanför nederkanten
-/// så länge centrum stannar på skärmen. Returnerar y per element, i samma ordning som indata.
-public func stackColumn(heights: [Double], screen sf: Rect, gap: Double, spineRun: Double) -> [Double] {
-    let n = heights.count
-    guard n > 0 else { return [] }
-    let total = heights.reduce(0, +)
-    var step = gap
-    if n > 1 && total + Double(n - 1) * gap > sf.h {
-        step = floor((sf.h - total) / Double(n - 1))
-    }
-    var ys: [Double] = []
-    var y = sf.y
-    for h in heights {
-        ys.append(y)
-        y += max(h + step, spineRun)
-    }
-    return zip(ys, heights).map { y, h in min(y, sf.maxY - floor(h / 2)) }
+// MARK: Stapeln
+
+/// Stasharna på en sida av en skärm, som en bunt papper som skjutits isär: den högst upp ligger underst,
+/// varje ruta längre ner ligger över den ovanför, och den längst ner ligger främst, hel. Varje ruta
+/// behåller då en remsa av sin överkant (titelraden) som inget täcker.
+///
+/// Användaren äger ordningen: överkanterna som de lades (`y`), vid lika den som kom senare längre ner.
+/// Stapeln äger avstånden: första överkanten överst i rännan, den främsta slutar vid dess nederkant,
+/// resten jämnt emellan. Blir en remsa kortare än `minSpan` får den främsta hänga ut nedtill (mitten
+/// kvar på skärmen), sedan krymper remsorna jämnt. En ensam ruta står där den lades.
+/// Samma som Windows `pile()` i StashGeometry.js.
+public struct PileItem: Equatable {
+    public var id: Int, y: Double, h: Double, seq: Int
+    public init(id: Int, y: Double, h: Double, seq: Int) { self.id = id; self.y = y; self.h = h; self.seq = seq }
 }
 
-/// Längsta obetäckta löpning av ett fönsters remsa: (längd, start-y).
-/// `covering` är de som ligger över det (senare i stapeln).
-public func uncoveredRun(y: Double, h: Double, covering: [(y: Double, h: Double)]) -> (len: Double, y: Double) {
-    let y0 = y, y1 = y + h
-    let cuts = covering.map { (max(y0, $0.y), min(y1, $0.y + $0.h)) }.sorted { $0.0 < $1.0 }
-    var bestLen = 0.0, bestY = y0, cur = y0
-    for c in cuts where c.1 > c.0 {
-        if c.0 - cur > bestLen { bestLen = c.0 - cur; bestY = cur }
-        cur = max(cur, c.1)
+/// En ruta på sin plats i stapeln: överkanten, och remsan som syns (där taggen sitter).
+public struct PileSlot: Equatable {
+    public var id: Int, y: Double, runY: Double, runLength: Double
+}
+
+/// Rutorna uppifrån och ner, alltså bakifrån och fram.
+public func pile(_ items: [PileItem], zones z: Zones, minSpan: Double) -> [PileSlot] {
+    let list = items.sorted { ($0.y, $0.seq) < ($1.y, $1.seq) }
+    guard let last = list.last else { return [] }
+    let top = z.screen.y, bottom = z.screen.maxY, n = list.count
+    var tops: [Double]
+    if n == 1 {
+        let r = z.yRange(last.h)
+        tops = [min(max(last.y, r.lowerBound), r.upperBound).rounded()]
+    } else {
+        let gaps = Double(n - 1)
+        var step = (max(top, bottom - last.h) - top) / gaps
+        if step < minSpan { step = min(minSpan, (z.yRange(last.h).upperBound - top) / gaps) }
+        tops = (0..<n).map { (top + Double($0) * max(0, step)).rounded() }
     }
-    if y1 - cur > bestLen { bestLen = y1 - cur; bestY = cur }
-    return (bestLen, bestY)
+    return list.indices.map { k in
+        let a = max(tops[k], top)
+        let b = min(tops[k] + list[k].h, bottom, k + 1 < n ? tops[k + 1] : .infinity)
+        return PileSlot(id: list[k].id, y: tops[k], runY: a, runLength: max(0, b - a))
+    }
+}
+
+/// Kanten en tagg löper längs: den innersta av rutorna som finns i taggens höjd. En ruta längre bak kan
+/// nå längre in (`jitter`), och taggen ska inte ligga på den.
+public func spineEdge(_ side: Side, rects: [Rect], runY: Double, runLength: Double) -> Double? {
+    let edges = rects.filter { $0.y < runY + runLength && $0.maxY > runY }.map { side == .left ? $0.maxX : $0.x }
+    return side == .left ? edges.max() : edges.min()
 }
 
 /// Tiling som Hyprlands dwindle: varje nytt fönster delar rutan det senaste fick. Första delningen

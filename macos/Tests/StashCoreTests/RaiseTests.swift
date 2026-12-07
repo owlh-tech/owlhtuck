@@ -4,29 +4,33 @@ import XCTest
 final class RaiseTests: XCTestCase {
     let zones = ["s": Zones(screenID: "s", screen: Rect(x: 0, y: 0, w: 2000, h: 1200), settings: Settings())]
 
-    private func rec(_ id: Int, y: Double, w: Double = 600, h: Double, side: Side = .right) -> Record {
-        Record(id: id, screen: "s", side: side, y: y, w: w, h: h, pose: .tucked, depth: id, app: "A", bundleID: nil,
-               title: "", pre: Rect(x: 0, y: 0, w: w, h: h))
+    private func rec(_ id: Int, y: Double, h: Double, side: Side = .right, pose: Pose = .tucked) -> Record {
+        Record(id: id, screen: "s", side: side, y: y, w: 600, h: h, pose: pose, depth: id, app: "A", bundleID: nil,
+               title: "", pre: Rect(x: 0, y: 0, w: 600, h: h))
+    }
+    private func model(_ r: [Record]) -> Model { var m = Model(); m.records = r; return m }
+
+    func testPileInOrderNeedsNothing() {
+        let m = model([rec(1, y: 0, h: 500), rec(2, y: 300, h: 500), rec(3, y: 600, h: 500)])
+        XCTAssertEqual(m.toRaise(z: [3, 2, 1], zones: zones), [])
+    }
+
+    func testReturnedWindowGoesBehindTheOnesBelowIt() {
+        let m = model([rec(1, y: 0, h: 500), rec(2, y: 300, h: 500), rec(3, y: 600, h: 500)])
+        // 1 har varit utfälld och ligger överst: 2 lyfts över den, och 3 över 2 fast den inte rör 1.
+        XCTAssertEqual(m.toRaise(z: [1, 3, 2], zones: zones), [2, 3])
+        XCTAssertEqual(m.toRaise(z: [2, 3, 1], zones: zones), [3])
     }
 
     func testOnlyOverlappingAreRaised() {
-        var m = Model()
-        // 1 är störst och har just fällts in. 2 ligger över den och överlappar, 3 överlappar ingen.
-        m.records = [rec(1, y: 100, h: 500), rec(2, y: 400, h: 300), rec(3, y: 800, h: 200)]
-        XCTAssertEqual(m.above(m.records[0]).map(\.id), [2, 3])
-        XCTAssertEqual(m.toRaise(over: m.records[0], zones: zones).map(\.id), [2])
+        let m = model([rec(1, y: 0, h: 250), rec(2, y: 300, h: 250), rec(3, y: 0, h: 250, side: .left)])
+        XCTAssertEqual(m.toRaise(z: [1, 2, 3], zones: zones), [])
     }
 
-    func testRaisedOneDragsItsOwnCoverAlong() {
-        var m = Model()
-        // 3 överlappar inte 1, men ligger över 2: lyfts 2 hamnar den över 3, så 3 måste med.
-        m.records = [rec(1, y: 100, h: 400), rec(2, y: 400, h: 300), rec(3, y: 650, h: 200)]
-        XCTAssertEqual(m.toRaise(over: m.records[0], zones: zones).map(\.id), [2, 3])
-    }
-
-    func testNothingToRaiseWhenStackDoesNotOverlap() {
-        var m = Model()
-        m.records = [rec(1, y: 100, h: 300), rec(2, y: 420, h: 250), rec(3, y: 100, h: 200, side: .left)]
-        XCTAssertTrue(m.toRaise(over: m.records[0], zones: zones).isEmpty)
+    func testOutAndHiddenDoNotCount() {
+        let m = model([rec(1, y: 0, h: 500, pose: .peek), rec(2, y: 300, h: 500), rec(3, y: 600, h: 500)])
+        XCTAssertEqual(m.toRaise(z: [1, 3, 2], zones: zones), [])     // 1 är ute och ska ligga överst
+        XCTAssertEqual(m.toRaise(z: [2], zones: zones), [])           // 3 syns inte
+        XCTAssertEqual(m.toRaise(z: [2, 3], on: ["annan"], zones: zones), [])
     }
 }

@@ -9,7 +9,7 @@ final class Ghost {
     private var shown = false
 
     func show(_ r: Rect, glide: Bool) {
-        let rect = Self.appKit(r)
+        let rect = Screen.appKit(r)
         let p = panel ?? make()
         if !shown {
             shown = true
@@ -49,10 +49,5 @@ final class Ghost {
         p.contentView = v
         panel = p
         return p
-    }
-
-    private static func appKit(_ r: Rect) -> NSRect {
-        let primaryH = NSScreen.screens.first?.frame.height ?? 0
-        return NSRect(x: r.x, y: primaryH - (r.y + r.h), width: r.w, height: r.h)
     }
 }

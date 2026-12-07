@@ -31,40 +31,57 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(p.x, 0)
     }
 
-    func testWideTuckShowsMore() {
+    func testEveryScreenHasRoomForTheSpine() {
         let wide = Rect(x: 0, y: 0, w: 3440, h: 1440)
         let z = Zones(screen: wide, settings: Settings())
-        XCTAssertEqual(z.strip, 411)   // 98 % av rännan på 420
-        let r = place(side: .right, y: 100, w: 1000, h: 600, out: false, zones: z)
-        XCTAssertEqual(r.x, wide.maxX - 411)
+        XCTAssertEqual(z.strip, 396)   // rännan på 420 minus taggens plats
+        XCTAssertEqual(place(side: .right, y: 100, w: 1000, h: 600, out: false, zones: z).x, wide.maxX - 396)
+        // Smalare än remsan: också på linjen, och står kvar där utfälld.
         let n = place(side: .left, y: 100, w: 200, h: 600, out: false, zones: z)
-        XCTAssertEqual(n.x, -80)        // smalare än remsan: mot kanten, 60 % syns
+        XCTAssertEqual(n.maxX, 396)
+        XCTAssertEqual(place(side: .left, y: 100, w: 200, h: 600, out: true, zones: z), n)
     }
 
-    func testRecessIsStableAndBounded() {
-        let z = Zones(screen: Rect(x: 0, y: 0, w: 3440, h: 1440), settings: Settings())
-        XCTAssertEqual(z.recessMax, 60)                     // 40 % av 420 = 168, taket 60
+    func testPeekBringsItAllIn() {
+        let z = Zones(screen: laptop, settings: Settings())
+        XCTAssertEqual(place(side: .right, y: laptop.maxY - 100, w: 700, h: 500, out: true, zones: z),
+                       Rect(x: laptop.maxX - 700, y: laptop.maxY - 500, w: 700, h: 500))
+        XCTAssertEqual(place(side: .left, y: 300, w: 700, h: 2000, out: true, zones: z).y, laptop.y)   // högre än skärmen
+    }
+
+    func testJitterStepsOutStablyAndBounded() {
+        var s = Settings()
+        let wide = Rect(x: 0, y: 0, w: 3440, h: 1440)
+        XCTAssertTrue((1...20).allSatisfy { Zones(screen: wide, settings: s).visible(id: $0) == 396 })   // 0: på linjen
+        s.jitter = 1
+        let z = Zones(screen: wide, settings: s)
         let vs = (1...20).map { z.visible(id: $0) }
-        XCTAssertTrue(vs.allSatisfy { $0 >= z.strip - 60 && $0 <= z.strip })
-        XCTAssertGreaterThan(Set(vs).count, 10)             // spridda, inte på en linje
+        XCTAssertTrue(vs.allSatisfy { $0 <= 396 && $0 >= 396 - 76 })       // högst 18 % av 420
+        XCTAssertGreaterThan(Set(vs).count, 10)
         XCTAssertEqual(z.visible(id: 7), z.visible(id: 7))
     }
 
-    func testDefaultStackOverlaps() {
-        let s = Settings()
-        let ys = stackColumn(heights: [300, 300], screen: laptop, gap: s.stackGap, spineRun: s.spineRun)
-        XCTAssertLessThan(ys[1], ys[0] + 300)               // inget glapp, de överlappar
+    func testHairlineInsetsTheStageButNotTheTuckLine() {
+        var s = Settings()
+        let off = Zones(screen: laptop, settings: s)
+        XCTAssertNil(off.hairline)
+        s.hairline = true
+        let on = Zones(screen: laptop, settings: s)
+        XCTAssertEqual(on.hairline, Rect(x: 106, y: 45, w: 1844, h: 1278))
+        XCTAssertEqual(on.stage, Rect(x: 108, y: 47, w: 1840, h: 1274))
+        XCTAssertEqual(on.strip, off.strip)
     }
 
-    func testStackFits() {
-        let ys = stackColumn(heights: [400, 400], screen: laptop, gap: 12, spineRun: 150)
-        XCTAssertEqual(ys, [39, 451])
-    }
-
-    func testStackOverflowKeepsSpineRun() {
-        let ys = stackColumn(heights: [800, 800, 800], screen: laptop, gap: 12, spineRun: 150)
-        XCTAssertGreaterThanOrEqual(ys[1] - ys[0], 150)
-        XCTAssertLessThanOrEqual(ys[2], laptop.maxY - 400)   // centrum på skärmen
+    func testCentredKeepsSizeAndStaysOnScreen() {
+        let st = Rect(x: 100, y: 39, w: 1856, h: 1290)
+        XCTAssertEqual(centred(Rect(x: 0, y: 0, w: 400, h: 300), on: st, within: laptop), Rect(x: 828, y: 534, w: 400, h: 300))
+        // För stor för scenen men inte skärmen: mitt på ändå.
+        XCTAssertEqual(centred(Rect(x: 0, y: 0, w: 1900, h: 300), on: st, within: laptop).x, 78)
+        // Scenen ligger snett och fönstret når utanför skärmen: håll det inne.
+        XCTAssertEqual(centred(Rect(x: 0, y: 0, w: 2000, h: 300), on: Rect(x: 0, y: 39, w: 1956, h: 1290), within: laptop).x, 0)
+        // För stort för skärmen: hörnet kvar.
+        let big = centred(Rect(x: 0, y: 0, w: 3000, h: 2000), on: st, within: laptop)
+        XCTAssertEqual([big.x, big.y], [laptop.x, laptop.y])
     }
 
     func testNearestSide() {
@@ -108,10 +125,11 @@ final class GeometryTests: XCTestCase {
         XCTAssertFalse(seams(of: portrait, among: [portrait, diagonal]).right)
     }
 
-    func testScreenAboveIsNoSeam() {
+    func testScreenAboveIsNoSideSeam() {
         let above = Rect(x: 0, y: -1440, w: 2560, h: 1440)
         let s = seams(of: portrait, among: [portrait, above])
-        XCTAssertFalse(s.left); XCTAssertFalse(s.right)
+        XCTAssertFalse(s.left); XCTAssertFalse(s.right); XCTAssertFalse(s.bottom)
+        XCTAssertTrue(seams(of: above, among: [portrait, above]).bottom)
     }
 
     func testSeamHasNoGutterAndStageReachesIt() {
@@ -189,10 +207,5 @@ final class GeometryTests: XCTestCase {
         XCTAssertFalse(spillsIntoGutter(Rect(x: 95, y: 40, w: 1810, h: 1200), stage: stage))     // avrundning
         XCTAssertTrue(spillsIntoGutter(Rect(x: 0, y: 40, w: 1000, h: 1200), stage: stage))       // vänster halva av skärmen
         XCTAssertTrue(spillsIntoGutter(Rect(x: 100, y: 40, w: 1900, h: 1200), stage: stage))
-    }
-
-    func testUncoveredRun() {
-        let (len, y) = uncoveredRun(y: 0, h: 500, covering: [(y: 150, h: 500)])
-        XCTAssertEqual(len, 150); XCTAssertEqual(y, 0)
     }
 }

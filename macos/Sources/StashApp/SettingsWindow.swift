@@ -6,8 +6,8 @@ import UniformTypeIdentifiers
 /// SwiftUI har en egen `Settings`; det här är OwlhTucks.
 typealias Prefs = StashCore.Settings
 
-/// Inställningsfönstret: flikar i verktygsfältet, som Macens egna inställningar. Ändringar gäller
-/// direkt: controllern sparar dem och lägger om rännorna.
+/// Inställningsfönstret: flikar i verktygsfältet, som Macens egna inställningar. Ändringar samlas i ett
+/// utkast och gäller först med Använd (⌘S): annars flyttade varje steg på ett reglage alla fönster.
 final class SettingsWindow {
     private var window: NSWindow?
     private let store: SettingsStore
@@ -15,7 +15,7 @@ final class SettingsWindow {
     init(controller: StashController) { store = SettingsStore(controller) }
 
     func show() {
-        store.reload()
+        if window?.isVisible != true { store.reload() }      // redan öppet: utkastet får vara
         if window == nil {
             let tabs = NSTabViewController()
             tabs.tabStyle = .toolbar
@@ -32,6 +32,7 @@ final class SettingsWindow {
             add("Stashar", "rectangle.stack", StashesPane(store: store))
             add("Skärmar", "display.2", ScreensPane(store: store))
             add("Appar", "hand.raised", AppsPane(store: store))
+            add("Tangenter", "keyboard", KeysPane(store: store))
             let w = NSWindow(contentViewController: tabs)
             w.styleMask = [.titled, .closable]
             w.toolbarStyle = .preference
@@ -44,20 +45,42 @@ final class SettingsWindow {
     }
 }
 
-/// Fönstrets kopia av inställningarna. Varje ändring går till controllern, och det den
-/// faktiskt tog läses tillbaka (sista rännan går inte att stänga av).
+/// Fönstrets utkast: inställningarna och skärmarna utan tuck. Förhandsvisningen följer utkastet, och
+/// `apply` lämnar över allt på en gång. Det som är handlingar och inte inställningar händer direkt:
+/// start vid inloggning, glöm storlekar, listan över appar som aldrig stashas och apparnas färger
+/// (som på Windows; de flyttar inga fönster).
 final class SettingsStore: ObservableObject {
     private let controller: StashController
     @Published var s: Prefs {
-        didSet {
-            controller.update(s)
-            if controller.settings != s { s = controller.settings }
-        }
+        didSet { if !s.leftEnabled && !s.rightEnabled { s = oldValue } }       // sista rännan går inte att stänga av
     }
+    @Published private var applied: Prefs
+    @Published private var appliedScreens: Set<String>
+    @Published var disabledScreens: Set<String>
     @Published var ignored: [String] { didSet { controller.userIgnoredApps = ignored } }
+    @Published var appColors: [String: String] { didSet { controller.appColors = appColors } }
+
+    /// Antal ändringar i utkastet.
+    var pending: Int {
+        StashController.bools.values.filter { s[keyPath: $0] != applied[keyPath: $0] }.count
+            + StashController.numbers.values.filter { abs(s[keyPath: $0] - applied[keyPath: $0]) > 1e-9 }.count
+            + (disabledScreens == appliedScreens ? 0 : 1)
+    }
+
+    func apply() {
+        guard pending > 0 else { return }
+        controller.apply(s, disabledScreens: disabledScreens)
+        discard()
+    }
+
+    /// Utkastet blir det som gäller nu.
+    func discard() {
+        applied = controller.settings; s = applied
+        appliedScreens = controller.disabledScreens; disabledScreens = appliedScreens
+    }
+
     /// Inkopplade skärmar. Läses om när skärmarna ändras medan fönstret är öppet.
     @Published var screens: [Display] = Display.all()
-    @Published var disabledScreens: Set<String> { didSet { controller.disabledScreens = disabledScreens } }
     private var screenObserver: NSObjectProtocol?
     @Published var launchAtLogin = LoginItem.enabled {
         didSet {
@@ -72,8 +95,11 @@ final class SettingsStore: ObservableObject {
     init(_ c: StashController) {
         controller = c
         s = c.settings
+        applied = c.settings
         ignored = c.userIgnoredApps
+        appColors = c.appColors
         disabledScreens = c.disabledScreens
+        appliedScreens = c.disabledScreens
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.screens = Display.all()
@@ -91,14 +117,43 @@ final class SettingsStore: ObservableObject {
     }
 
     func reload() {
-        if s != controller.settings { s = controller.settings }
+        discard()
         if ignored != controller.userIgnoredApps { ignored = controller.userIgnoredApps }
-        if disabledScreens != controller.disabledScreens { disabledScreens = controller.disabledScreens }
         screens = Display.all()
         if launchAtLogin != LoginItem.enabled { launchAtLogin = LoginItem.enabled }
     }
 
+    /// Standardvärdena, i utkastet, så att man kan titta på dem först.
     func reset() { s = Prefs() }
+
+    /// Appar som kör och inte har en egen färg än.
+    var colorCandidates: [(id: String, name: String)] {
+        var seen = Set(appColors.keys)
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap { a in a.bundleIdentifier.map { (id: $0, name: a.localizedName ?? $0) } }
+            .filter { seen.insert($0.id).inserted }
+            .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    }
+    var colorRows: [(id: String, name: String)] {
+        appColors.keys.map { (id: $0, name: Self.appName($0)) }
+            .sorted { ($0.name.lowercased(), $0.id) < ($1.name.lowercased(), $1.id) }
+    }
+    func color(_ id: String) -> Binding<Color> {
+        Binding(get: {
+            let c = self.appColors[id].flatMap(RGB.init(hex:)) ?? RGB(r: 0.5, g: 0.5, b: 0.5)
+            return Color(.sRGB, red: c.r, green: c.g, blue: c.b)
+        }, set: { v in
+            // Färgväljaren kan svara efter att raden tagits bort: då ska den inte komma tillbaka.
+            guard self.appColors[id] != nil, let c = NSColor(v).usingColorSpace(.sRGB) else { return }
+            self.appColors[id] = RGB(r: c.redComponent, g: c.greenComponent, b: c.blueComponent).hex
+        })
+    }
+    private static func appName(_ id: String) -> String {
+        if let n = NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName { return n }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return id }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+    }
 
     /// Appar med fönster som går att lägga till i listan.
     var candidates: [String] {
@@ -113,14 +168,46 @@ final class SettingsStore: ObservableObject {
 
 private let paneWidth: CGFloat = 520
 
-/// En flik: grupperat formulär i fast bredd, lika högt som innehållet.
+/// En flik: grupperat formulär i fast bredd, lika högt som innehållet. Under det kommer raden med
+/// Använd och Ångra fram så länge utkastet innehåller något.
 private struct Pane<Content: View>: View {
+    /// Skärmens höjd minus fönstrets titelrad, flikarna och raden med Använd.
+    private static var maxHeight: CGFloat { max(300, (NSScreen.main?.visibleFrame.height ?? 900) - 170) }
+    @ObservedObject var store: SettingsStore
     @ViewBuilder var content: Content
     var body: some View {
-        Form { content }
-            .formStyle(.grouped)
-            .frame(width: paneWidth)
+        VStack(spacing: 0) {
+            // Får fliken inte plats på skärmen rullar den, så att raden under alltid syns.
+            ViewThatFits(in: .vertical) {
+                Form { content }.formStyle(.grouped).fixedSize(horizontal: false, vertical: true)
+                Form { content }.formStyle(.grouped).frame(height: Self.maxHeight)
+            }
+            .frame(maxHeight: Self.maxHeight)
             .fixedSize(horizontal: false, vertical: true)
+            if store.pending > 0 { ApplyBar(store: store).transition(.move(edge: .bottom)) }
+        }
+        .frame(width: paneWidth)
+    }
+}
+
+private struct ApplyBar: View {
+    @ObservedObject var store: SettingsStore
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack {
+                Text(store.pending == 1 ? "1 ändring gäller inte än" : "\(store.pending) ändringar gäller inte än")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Ångra") { store.discard() }
+                Button("Använd") { store.apply() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut("s", modifiers: .command)
+                    .help("⌘S")
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .background(.bar)
     }
 }
 
@@ -128,7 +215,7 @@ struct GeneralPane: View {
     @ObservedObject var store: SettingsStore
 
     var body: some View {
-        Pane {
+        Pane(store: store) {
             Section {
                 Toggle(isOn: $store.launchAtLogin) { Row("Starta vid inloggning", "power", .green) }
                     .disabled(!LoginItem.inApp)
@@ -144,6 +231,7 @@ struct GeneralPane: View {
             }
 
             Section {
+                Toggle(isOn: $store.s.fillNewWindows) { Row("Nya fönster fyller scenen", "macwindow.badge.plus", .blue) }
                 Toggle(isOn: $store.s.tiling) { Row("Tiling: fönstren på scenen delar den", "rectangle.split.2x1", .green) }
                 NumberRow(title: "Mellanrum", icon: "square.split.2x1", color: .green,
                           value: $store.s.tileGap, range: 0...40, step: 1, unit: .px)
@@ -152,26 +240,16 @@ struct GeneralPane: View {
             } header: {
                 Text("Scen")
             } footer: {
-                Text("Som dwindle i Hyprland: varje nytt fönster delar det senaste på mitten. Inget stashas av sig självt. Dra ett fönster över ett annat så byter de plats, dra i kanten mellan två så ändras storlekarna.")
+                Text("Ett nytt fönster tar scenen och det förra stashas. Är fyllningen av behåller det sin storlek, mitt på scenen. Tiling är som dwindle i Hyprland: varje nytt fönster delar i stället det senaste på mitten, och inget stashas av sig självt. Dra ett fönster över ett annat så byter de plats, dra i kanten mellan två så ändras storlekarna.")
             }
 
             Section("Utseende") {
                 Toggle(isOn: $store.s.badges) { Row("Röda brickor på taggar", "app.badge", .red) }
                 Toggle(isOn: $store.s.spineColors) { Row("Appens färg på taggar", "paintpalette", .purple) }
                 Toggle(isOn: $store.s.spineTitles) { Row("Fönstrets titel på taggar", "textformat", .gray) }
+                Toggle(isOn: $store.s.hairline) { Row("Linje runt scenen", "rectangle.dashed", .gray) }
                 NumberRow(title: "Animationstid", icon: "wind", color: .teal,
                           value: $store.s.animationDuration, range: 0...0.50, step: 0.01, unit: .ms)
-            }
-
-            Section {
-                Toggle(isOn: $store.s.stashAppSiblings) { Row("⌘⌥H/L tar med appens alla fönster", "macwindow.on.rectangle", .purple) }
-                Shortcut(keys: ["⌘", "⌥", "H"], alt: ["⌘", "⌥", "L"], text: "Stasha till vänster / höger")
-                Shortcut(keys: ["⌘", "⌥", "↩"], text: "Ta ut stashen, eller gör fönstret till huvud")
-                Shortcut(keys: ["⌘", "⌥", "M"], text: "Stasha alla andra")
-                Shortcut(keys: ["⌘", "⌥", "J"], text: "Byt stash och scen")
-                Shortcut(keys: ["⌘", "⌥", "U"], text: "Lägg tillbaka alla")
-            } header: {
-                Text("Kortkommandon")
             }
 
             HStack {
@@ -182,11 +260,30 @@ struct GeneralPane: View {
     }
 }
 
+struct KeysPane: View {
+    @ObservedObject var store: SettingsStore
+
+    var body: some View {
+        Pane(store: store) {
+            Section {
+                Toggle(isOn: $store.s.stashAppSiblings) { Row("⌘⌥H/L tar med appens alla fönster", "macwindow.on.rectangle", .purple) }
+                Shortcut(keys: ["⌘", "⌥", "H"], alt: ["⌘", "⌥", "L"], text: "Stasha till vänster / höger")
+                Shortcut(keys: ["⌘", "⌥", "↩"], text: "Ta ut stashen, eller gör fönstret till huvud")
+                Shortcut(keys: ["⌘", "⌥", "M"], text: "Stasha alla andra")
+                Shortcut(keys: ["⌘", "⌥", "J"], text: "Byt stash och scen")
+                Shortcut(keys: ["⌘", "⌥", "U"], text: "Lägg tillbaka alla")
+            } header: {
+                Text("Kortkommandon")
+            }
+        }
+    }
+}
+
 struct GuttersPane: View {
     @ObservedObject var store: SettingsStore
 
     var body: some View {
-        Pane {
+        Pane(store: store) {
             Section {
                 StashPreview(s: store.s)
             }
@@ -204,23 +301,13 @@ struct GuttersPane: View {
             }
             Section {
                 NumberRow(title: "Bredd", icon: "laptopcomputer", color: .gray,
-                          value: stageMargin, range: 50...150, step: 2, unit: .px)
+                          value: $store.s.stageMargin, range: 50...150, step: 2, unit: .px)
             } header: {
                 Text("Liten skärm")
             } footer: {
-                Text("Liten skärm är upp till 2560 px bred, till exempel laptopen. Där syns en remsa av fönstret och en tagg med namnet.")
+                Text("Liten skärm är upp till 2560 px bred, till exempel laptopen. På alla skärmar syns en remsa av fönstret och en tagg med namnet.")
             }
         }
-    }
-
-    /// Remsan följer marginalen så att taggen alltid får plats mellan remsan och scenen.
-    private var stageMargin: Binding<Double> {
-        Binding(get: { store.s.stageMargin }, set: { v in
-            var n = store.s
-            n.stageMargin = v
-            n.stripPx = max(0, v - Prefs.tagRoom)
-            store.s = n
-        })
     }
 }
 
@@ -229,7 +316,7 @@ struct StashesPane: View {
     @State private var forgot = false
 
     var body: some View {
-        Pane {
+        Pane(store: store) {
             Section {
                 StashPreview(s: store.s)
             }
@@ -246,10 +333,8 @@ struct StashesPane: View {
                 Text("Gäller appar OwlhTuck inte minns en storlek för. Ändrar du storlek på en stash minns den storleken för appen.")
             }
             Section("I rännan") {
-                NumberRow(title: "Överlapp", icon: "square.stack", color: .pink,
-                          value: overlap, range: 0...200, step: 5, unit: .px)
                 NumberRow(title: "Spridning", icon: "sparkles", color: .pink,
-                          value: $store.s.recessMaxPx, range: 0...100, step: 5, unit: .px)
+                          value: $store.s.jitter, range: 0...1, step: 0.05, unit: .percent)
                 LabeledContent {
                     Button(forgot ? "Glömt" : "Glöm") { store.forgetSizes(); forgot = true }
                         .disabled(forgot)
@@ -259,18 +344,13 @@ struct StashesPane: View {
             }
         }
     }
-
-    /// `stackGap` är negativt när rutorna överlappar; i fönstret visas överlappet som ett positivt tal.
-    private var overlap: Binding<Double> {
-        Binding(get: { -store.s.stackGap }, set: { store.s.stackGap = -$0 })
-    }
 }
 
 struct ScreensPane: View {
     @ObservedObject var store: SettingsStore
 
     var body: some View {
-        Pane {
+        Pane(store: store) {
             Section {
                 ScreenArrangement(store: store).frame(height: 150)
             } footer: {
@@ -303,7 +383,7 @@ struct AppsPane: View {
     @ObservedObject var store: SettingsStore
 
     var body: some View {
-        Pane {
+        Pane(store: store) {
             Section {
                 if store.ignored.isEmpty {
                     HStack(spacing: 10) {
@@ -337,6 +417,35 @@ struct AppsPane: View {
                 Text("Stashas aldrig")
             } footer: {
                 Text("Fönster i de här apparna lämnas i fred. Har appen stashar nu läggs de tillbaka.")
+            }
+            Section {
+                ForEach(store.colorRows, id: \.id) { app in
+                    HStack(spacing: 8) {
+                        AppIcon(name: app.name)
+                        Text(app.name)
+                        Spacer()
+                        ColorPicker("", selection: store.color(app.id), supportsOpacity: false).labelsHidden()
+                        Button { withAnimation { store.appColors[app.id] = nil } } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Ta bort: appen får ikonens färg igen")
+                    }
+                }
+                Menu {
+                    ForEach(store.colorCandidates, id: \.id) { app in
+                        Button { withAnimation { store.appColors[app.id] = nextSwatch(store.appColors) } } label: {
+                            Label { Text(app.name) } icon: { Image(nsImage: AppIcon.image(app.name, size: 16)) }
+                        }
+                    }
+                } label: {
+                    Label("Lägg till app", systemImage: "plus")
+                }
+                .fixedSize()
+            } header: {
+                Text("Appfärger")
+            } footer: {
+                Text("Din egen färg på appens taggar, i stället för ikonens. Gäller direkt, och syns när Appens färg på taggar är på.")
             }
         }
     }
@@ -475,6 +584,10 @@ private struct StashPreview: View {
                 ZStack(alignment: .topLeading) {
                     LinearGradient(colors: [Color(red: 0.36, green: 0.42, blue: 0.75), Color(red: 0.85, green: 0.5, blue: 0.55)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
+                    if let l = z.hairline {
+                        RoundedRectangle(cornerRadius: 3).strokeBorder(.white.opacity(0.7), lineWidth: 0.5)
+                            .frame(width: l.w * k, height: l.h * k).offset(x: l.x * k, y: l.y * k)
+                    }
                     window(z.stage, k: k, color: Color(nsColor: .windowBackgroundColor), title: nil)
                         .onHover { if $0 { animate { peek = nil } } }
                     ForEach(order(m), id: \.id) { r in
