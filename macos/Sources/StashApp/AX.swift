@@ -214,8 +214,29 @@ enum AX {
         return nil
     }
 
+    /// macOS egna inmatningsrutor (Emojier och symboler, accenter, kinesiska och japanska förslag). De hör till
+    /// appen man skriver i men ägs av egna processer.
+    private static func isInputMethod(_ pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid)?.bundleURL?.path.hasPrefix("/System/Library/Input Methods/") == true
+    }
+
+    /// Syns en inmatningsruta, och är punkten i den? Små fönster räknas inte: rutans pil ligger kvar när den stängts.
+    static func inputPanel(at x: Double, _ y: Double, in list: [[String: Any]]) -> (open: Bool, hit: Bool) {
+        var open = false
+        for d in list {
+            guard let layer = d[kCGWindowLayer as String] as? Int, layer > 0,
+                  (d[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let b = d[kCGWindowBounds as String] as? [String: Double],
+                  let w = b["Width"], let h = b["Height"], w > 40, h > 40,
+                  let owner = d[kCGWindowOwnerPID as String] as? pid_t, isInputMethod(owner) else { continue }
+            open = true
+            if Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, w: w, h: h).contains(x, y) { return (true, true) }
+        }
+        return (open, false)
+    }
+
     /// Ligger en meny, popover eller panel över vanliga fönster under punkten? Räknas: alla
-    /// fönster över nivå 0 som den aktiva appen äger, och alla popup-menyer (även menyradsextras).
+    /// fönster över nivå 0 som den aktiva appen äger, macOS inmatningsrutor, och alla popup-menyer (även menyradsextras).
     /// Dockens osynliga helskärmsfönster (nivå 20) räknas inte, se `topWindow`.
     static func popupAt(_ x: Double, _ y: Double, in list: [[String: Any]]? = nil) -> Bool {
         let list = list ?? windowList()
@@ -229,7 +250,7 @@ enum AX {
             if owner == me || (d[kCGWindowAlpha as String] as? Double ?? 1) == 0 { continue }
             guard Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, w: b["Width"] ?? 0, h: b["Height"] ?? 0).contains(x, y) else { continue }
             if layer == 0 { return false }
-            if layer == menuLevel || (layer > 0 && owner == front) { return true }
+            if layer == menuLevel || (layer > 0 && (owner == front || isInputMethod(owner))) { return true }
         }
         return false
     }
@@ -237,6 +258,7 @@ enum AX {
     /// Hör punkten till appen `pid`, i ett fönster som ligger framför `ref`? Gäller alla nivåer:
     /// menyer, popovers, paneler och nya små fönster (Visa info) som appen öppnar från den utfällda rutan.
     /// Det översta fönstret under punkten avgör; våra egna och osynliga hoppas över.
+    /// macOS inmatningsrutor räknas till appen: de skriver i den som har fokus, och det har den utfällda.
     static func pointerOnApp(_ pid: pid_t, inFrontOf ref: CGWindowID, at x: Double, _ y: Double,
                              in list: [[String: Any]]? = nil) -> Bool {
         let list = list ?? windowList()
@@ -248,7 +270,7 @@ enum AX {
             if id == ref { return false }
             if owner == me || (d[kCGWindowAlpha as String] as? Double ?? 1) == 0 { continue }
             let f = Rect(x: b["X"] ?? 0, y: b["Y"] ?? 0, w: b["Width"] ?? 0, h: b["Height"] ?? 0)
-            if f.contains(x, y) { return owner == pid }
+            if f.contains(x, y) { return owner == pid || ((d[kCGWindowLayer as String] as? Int ?? 0) > 0 && isInputMethod(owner)) }
         }
         return false
     }

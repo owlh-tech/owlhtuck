@@ -882,7 +882,10 @@ final class StashController {
     /// trycker någon annanstans; då blir den `peek` och pekarens läge spelas upp igen.
     private func press() {
         guard enabled, !model.records.isEmpty else { return }
-        if case .stash(let i) = classify() { clickedOut = i; handle(.press, target: i) } else { handle(.pressOut) }
+        if case .stash(let i) = classify() { clickedOut = i; handle(.press, target: i) }
+        // Klicket som stänger emoji-rutan stänger bara den. Ett klick i Docken gäller appen där.
+        else if pendingDock == nil, panelHold.press(out: model.out?.id) { panelClosedAt = Date() }
+        else { panelHold = PanelHold(); handle(.pressOut) }
         dwell.reset()
     }
 
@@ -1269,14 +1272,27 @@ final class StashController {
 
     private enum Hit: Equatable { case stash(Int), stage, edge }
 
-    private func classify() -> Hit {
+    /// En ögonblicksbild av fönsterlistan för ett helt prov, hämtad först när den behövs.
+    private final class WindowSnapshot { lazy var list = AX.windowList() }
+
+    private var panelHold = PanelHold()
+    private var panelClosedAt: Date?        // klicket som stängde en inmatningsruta
+
+    /// Som `classify`, men en ruta man just valt en emoji till räknas som träffad fast pekaren är utanför.
+    private func hover() -> Hit {
+        let snap = WindowSnapshot()
+        let hit = classify(snap)
+        guard let o = model.out else { panelHold = PanelHold(); return hit }
         let (px, py) = Screen.mousePosition()
-        // En ögonblicksbild av fönsterlistan för hela provet, hämtad först när den behövs.
-        var snapshot: [[String: Any]]?
-        func list() -> [[String: Any]] {
-            if snapshot == nil { snapshot = AX.windowList() }
-            return snapshot!
-        }
+        let panel = AX.inputPanel(at: px, py, in: snap.list)
+        var pointer = PanelHold.Pointer.outside
+        if case .stash(let i) = hit { pointer = i == o.id && panel.hit ? .panel : .stash }
+        return panelHold.sample(out: o.id, pointer: pointer, open: panel.open) ? .stash(o.id) : hit
+    }
+
+    private func classify(_ snap: WindowSnapshot = WindowSnapshot()) -> Hit {
+        let (px, py) = Screen.mousePosition()
+        func list() -> [[String: Any]] { snap.list }
         // Menyraden hör till appen i fokus, alltså den utfällda rutans: där fälls den inte in.
         if let o = model.out, Screen.inMenuBar(px, py) { return .stash(o.id) }
         if let o = model.out, let f = real[o.id], f.inset(by: settings.peekMargin).contains(px, py),
@@ -1310,7 +1326,7 @@ final class StashController {
     private func sample() {
         // Knappen nere på en titelrad: inget hover. Fälls rutan ut under trycket slåss vi med macOS om fönstret.
         guard enabled, !model.records.isEmpty, drag == nil else { return }
-        let hit = classify()
+        let hit = hover()
         let key: String
         switch hit { case .stash(let i): key = "s\(i)"; case .stage: key = "stage"; case .edge: key = "edge" }
         guard dwell.feed(key) != nil else { return }
@@ -1405,6 +1421,13 @@ final class StashController {
             }
             if let fw = AX.focusedWindow(), self.isStashed(fw) { return }
             if case .stash = self.classify() { return }
+            // Klicket som stängde emoji-rutan gav fokus åt fönstret under: tillbaka till rutan man skriver i.
+            let closed = self.panelClosedAt
+            self.panelClosedAt = nil
+            if let t = closed, Date().timeIntervalSince(t) < 1, self.drag == nil, let o = self.model.out, let w = self.windows[o.id] {
+                self.focus(w); return
+            }
+            self.panelHold = PanelHold()
             self.handle(.stageFocused)
             self.tileFocused()
         }
