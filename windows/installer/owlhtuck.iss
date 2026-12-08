@@ -53,6 +53,8 @@ Name: "autostart"; Description: "Start OwlhTuck when I sign in"
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Qt and the rest that others wrote, with their licences (notices.py).
+; OwlhTuck's own licence (MIT).
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "licenses\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

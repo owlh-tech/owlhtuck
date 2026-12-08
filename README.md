@@ -130,7 +130,8 @@ platform's deviation file too, and say why. That habit is what keeps the platfor
 
 ## License
 
-© 2026 Lucas Halvarsson & Oliwer Weber. All rights reserved.
+© 2026 Lucas Halvarsson & Oliwer Weber. Released under the [MIT License](LICENSE): use it,
+change it and share it, as long as the copyright notice comes along.
 
-The source is public so you can read it and build the app for your own use. No license is
-granted to reuse, modify or redistribute it.
+The Windows app ships Qt under the LGPL-3.0; the installer lists it and the rest in
+`THIRD-PARTY-NOTICES.txt` (see `windows/README.md`).

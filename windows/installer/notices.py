@@ -44,6 +44,8 @@ OTHERS = [
 
 HEADER = """OwlhTuck for Windows: third-party notices
 
+OwlhTuck itself is under the MIT License (LICENSE.txt, next to this file).
+
 OwlhTuck uses Qt and ships it alongside tuck-win.exe as separate,
 dynamically linked libraries (the Qt6*.dll files and the plugin folders).
 
