@@ -69,6 +69,16 @@ qt_add_qml_module(tuck-win
         qml/SettingsCard.qml
         qml/SettingsExpander.qml
         qml/SettingsHeader.qml
+        qml/SettingsNote.qml
+        qml/SettingsNav.qml
+        qml/SettingsGeneral.qml
+        qml/SettingsGutters.qml
+        qml/SettingsStashes.qml
+        qml/SettingsMonitors.qml
+        qml/SettingsApps.qml
+        qml/SettingsRail.qml
+        qml/SettingsKeyboard.qml
+        qml/KeyCaps.qml
         qml/MonitorPicker.qml
         qml/FluentToggle.qml
         qml/FluentSlider.qml

@@ -3,13 +3,13 @@ import QtTest
 import TuckWin
 
 // The settings page with a stand-in service (StubService.qml), offscreen:
-// it loads without a warning, has the spec's rows in the spec's order, and
-// its controls ask the service for what they should. Run by
+// it loads without a warning, has its pages in the Mac's order with the
+// rows in each, and its controls ask the service for what they should. Run by
 // `build.cmd test`, which makes the TuckWin module importable from the
 // sources.
 Item {
     id: root
-    width: 680
+    width: 960
     height: 2400
 
 TestCase {
@@ -21,7 +21,7 @@ TestCase {
     property var svc: null
     property var page: null
     Component { id: stubC; StubService {} }
-    Component { id: pageC; SettingsPage { width: 680; height: 2400 } }
+    Component { id: pageC; SettingsPage { width: 960; height: 2400 } }
 
     function init() {
         failOnWarning(/.*/)
@@ -49,29 +49,95 @@ TestCase {
     }
     function _called(name) { return svc.calls.filter(function(c) { return c[0] === name }) }
 
-    function test_rows_in_order() {
-        compare(_cards().map(function(c) { return c.title }),
-                ["Stash mode", "Sides", "Left gutter", "Right gutter",
-                 "Width", "Large screen", "At most (large screen)", "Small screen", "Line around the stage",
-                 "Tiling",
-                 "Default size", "Width", "Height", "Minimum height", "Stagger", "Remembered sizes", "Window title on spines",
-                 "Unread badges on spines",
-                 "App colour", "App colours",
-                 "Start at sign-in", "Keep a stash out after a click",
-                 "Win+Alt+H / L takes all the app's windows", "New windows fill the stage",
-                 "Shake a window to stash the others",
-                 "Animation time",
-                 "Rail", "Position", "Start button opens", "Start button colour", "Hide the taskbar",
-                 "Apps left alone", "Steam", "Xbox Game Bar", "^game.*"])
-        var head = _cards()[0]
-        compare(head.description, "3 windows stashed")
-        compare(_cards()[15].description, "7 apps")
+    function _titles() { return _cards().map(function(c) { return c.title }) }
+    // A page, as a click in the navigation pane shows it.
+    function _show(title) {
+        var e = findChild(page, "nav_" + title)
+        verify(e, title)
+        mouseClick(e)
+        compare(page.currentPane.title, title)
+        compare(findChild(page, "pageTitle").text, title)
+        waitForRendering(page)
+    }
+
+    function test_pages_in_order() {
+        compare(page.panes.map(function(p) { return p.title }),
+                ["General", "Gutters", "Stashes", "Monitors", "Apps", "Rail", "Keyboard"])
+        compare(page.currentPane.title, "General", "it opens on General")
+        compare(_titles(),
+                ["Stash mode", "Start at sign-in",
+                 "Keep a stash out after a click", "Shake a window to stash the others",
+                 "New windows fill the stage", "Tiling",
+                 "Window title on spines", "Unread badges on spines", "App colour", "Animation time"])
+        compare(_cards()[0].description, "3 windows stashed")
         verify(_button("Reset to defaults"))
+        _show("Gutters")
+        compare(_titles(), ["Sides", "Left gutter", "Right gutter",
+                            "Width", "Large screen", "At most (large screen)", "Small screen", "Line around the stage"])
+        verify(!_button("Reset to defaults"), "only on General")
+        _show("Stashes")
+        compare(_titles(), ["Default size", "Width", "Height", "Minimum height", "Stagger", "Remembered sizes"])
+        compare(_cards()[5].description, "7 apps")
+        _show("Monitors")
+        compare(_titles(), ["One monitor"])
+        _show("Apps")
+        compare(_titles(), ["Apps left alone", "Steam", "Xbox Game Bar", "^game.*", "App colours"])
+        _show("Rail")
+        compare(_titles(), ["Rail", "Position", "Start button opens", "Start button colour", "Hide the taskbar"])
+        _show("Keyboard")
+        compare(_titles(), ["Win+Alt+H / L takes all the app's windows",
+                            "Stash to the left / right",
+                            "Bring the stash out, or leave the window alone on its stage",
+                            "Stash all the others", "Swap a stash and the stage", "Put all stashes back",
+                            "Swap the stash you click and the stage",
+                            "Move a tile left, down, up or right"])
+        var caps = _all(page, function(c) { return c.objectName === "keyCaps" && c.visible })
+        compare(caps[0].keys, ["Win", "Alt", "H", "/", "L"])
+        compare(caps[0].Accessible.name, "Win+Alt+H or L")
+    }
+
+    // The keyboard goes through the pages too, and comes back to the top.
+    function test_nav_keys() {
+        var nav = findChild(page, "nav")
+        nav.forceActiveFocus()
+        keyClick(Qt.Key_Down)
+        compare(page.currentPane.title, "Gutters")
+        keyClick(Qt.Key_End)
+        compare(page.currentPane.title, "Keyboard")
+        keyClick(Qt.Key_Down)
+        compare(page.currentPane.title, "Keyboard", "no further than the last")
+        keyClick(Qt.Key_Up)
+        compare(page.currentPane.title, "Rail")
+        keyClick(Qt.Key_Home)
+        compare(page.currentPane.title, "General")
+        verify(page.show("Apps"))
+        compare(nav.current, 4, "the pane follows a page shown from outside")
+    }
+
+    // A page that holds changes has a dot, on every page, until Apply.
+    function test_nav_dots() {
+        var dots = function() {
+            return page.panes.filter(function(p) {
+                return findChild(findChild(page, "nav_" + p.title), "navDot").visible
+            }).map(function(p) { return p.title })
+        }
+        compare(dots(), [])
+        page.put("ratio", 0.25)
+        page.put("startLogo", "colorful")
+        page.put("stashAppWindows", false)
+        compare(dots(), ["Gutters", "Rail", "Keyboard"])
+        page.put("ratio", 0.16)
+        compare(dots(), ["Rail", "Keyboard"], "back where the service is")
+        _show("Rail")
+        mouseClick(findChild(page, "applyButton"))
+        compare(dots(), [])
+        compare(svc.startLogo, "colorful")
+        compare(svc.stashAppWindows, false)
     }
 
     // The gap shows only with tiling on, and both are drafts until Apply.
     function test_gap_shows_with_tiling() {
-        var titles = function() { return _cards().map(function(c) { return c.title }) }
+        var titles = _titles
         verify(titles().indexOf("Gap between tiles") < 0)
         verify(!findChild(page, "tilingToggle").checked)
         page.put("tiling", true)
@@ -83,6 +149,7 @@ TestCase {
     }
 
     function test_both_sides_off_is_refused() {
+        _show("Gutters")
         var left = findChild(page, "leftToggle"), right = findChild(page, "rightToggle")
         verify(left.checked && right.checked)
         mouseClick(left)
@@ -98,6 +165,7 @@ TestCase {
     }
 
     function test_slider_edits_the_draft() {
+        _show("Gutters")
         var s = findChild(page, "ratioSlider")
         // Half way along the track (150 px, a 20 px thumb): 0.20.
         mousePress(s, 75, s.height / 2)
@@ -122,6 +190,7 @@ TestCase {
     function test_apply_and_discard() {
         var bar = findChild(page, "applyBar")
         verify(!bar.visible)
+        _show("Gutters")
         mouseClick(findChild(page, "rightToggle"))
         page.put("motionMs", 200)
         page.put("startButton", "pocket")       // what the service has: not a change
@@ -144,8 +213,11 @@ TestCase {
     }
 
     function test_preview() {
+        _show("Gutters")
         var pv = findChild(page, "preview")
         verify(pv)
+        // Stashes has one too, following the same draft.
+        verify(findChild(page, "stashesPreview"))
         compare(pv.layout.recs.length, 5)
         // Each screen lays out; the ultrawide is wide, the laptop compact.
         pv.screenIndex = 0
@@ -192,6 +264,7 @@ TestCase {
     }
 
     function test_start_button_combo() {
+        _show("Rail")
         var c = findChild(page, "startCombo")
         compare(c.currentIndex, 2)
         c.forceActiveFocus()
@@ -204,6 +277,7 @@ TestCase {
     // Only with Pocket on the Start button and more than one monitor: the
     // pointer's, the primary, then each monitor by its key.
     function test_pocket_screen_combo() {
+        _show("Rail")
         var c = findChild(page, "pocketScreenCombo")
         verify(!c.visible)
         page.monitors = twoMonitors
@@ -225,6 +299,7 @@ TestCase {
     }
 
     function test_rail_position_combo() {
+        _show("Rail")
         var c = findChild(page, "railCombo")
         compare(c.currentIndex, 0)
         c.forceActiveFocus()
@@ -235,6 +310,7 @@ TestCase {
     }
 
     function test_never_stashed() {
+        _show("Apps")
         var b = findChild(page, "addAppButton"), menu = findChild(page, "addMenu")
         verify(b && menu)
         mouseClick(b)
@@ -248,7 +324,7 @@ TestCase {
         keyClick(Qt.Key_Return)
         verify(!menu.shown)
         compare(_called("addExclude"), [["addExclude", "notepad.exe", undefined]])
-        compare(_cards().slice(-1)[0].title, "Notepad")
+        compare(_titles()[_titles().indexOf("App colours") - 1], "Notepad")
         waitForRendering(page)     // the rows laid out again
         mouseClick(_all(page, function(c) { return c.accent !== undefined && c.text === "Remove" && c.visible })[0])
         compare(_called("removeExclude"), [["removeExclude", "steam\\.exe", undefined]])
@@ -256,6 +332,7 @@ TestCase {
     }
 
     function test_border_colours() {
+        _show("Apps")
         var b = findChild(page, "addColourButton"), menu = findChild(page, "colourMenu")
         verify(b && menu)
         mouseClick(b)
@@ -277,9 +354,11 @@ TestCase {
         mouseClick(b)
         compare(menu.items.map(function(i) { return i.text }), ["Notepad"])
         keyClick(Qt.Key_Escape)
-        var remove = _all(page, function(c) { return c.accent !== undefined && c.text === "Remove" && c.visible })[0]
+        // The colour list comes after the apps left alone: its row's Remove is the last.
+        var remove = _all(page, function(c) { return c.accent !== undefined && c.text === "Remove" && c.visible }).slice(-1)[0]
         mouseClick(remove)
         compare(svc.borderColors, {})
+        compare(_called("removeExclude").length, 0)
     }
 
     // An ultrawide (the primary) with a 1080p to its right, as
@@ -294,15 +373,15 @@ TestCase {
     }
 
     function test_monitors_only_with_more_than_one() {
-        var p = findChild(page, "monitorPicker")
-        verify(!p.visible)
+        _show("Monitors")
+        var p = findChild(page, "monitorPicker"), one = findChild(page, "oneMonitor")
+        verify(!p.visible && one.visible)
         page.monitors = [twoMonitors[0]]
-        verify(!p.visible)
+        verify(!p.visible && one.visible)
         page.monitors = twoMonitors
         waitForRendering(page)
-        verify(p.visible)
-        // No card for inner edges: their gutters never take stashes.
-        compare(_cards().map(function(c) { return c.title }).slice(0, 2), ["Stash mode", "Sides"])
+        verify(p.visible && !one.visible)
+        compare(_titles(), [], "no card for inner edges: their gutters never take stashes")
         // Drawn where they sit: the second to the right of the first, lower
         // down, and smaller.
         var t = _tiles()
@@ -314,6 +393,7 @@ TestCase {
     }
 
     function test_monitor_toggle_drafts() {
+        _show("Monitors")
         page.monitors = twoMonitors
         waitForRendering(page)
         var t = _tiles()
@@ -350,6 +430,7 @@ TestCase {
         verify(!t[0].on)
         // Reset to defaults leaves them alone.
         mouseClick(t[0])
+        _show("General")
         mouseClick(_button("Reset to defaults"))
         compare(page.val("disabledMonitors"), [])
     }
@@ -373,20 +454,23 @@ TestCase {
     }
 
     function test_buttons() {
-        var forget = _button("Forget"), restore = _button("Restore all")
-        verify(forget.enabled && restore.enabled)
+        var restore = _button("Restore all")
+        verify(restore.enabled)
         page.put("ratio", 0.25)
         page.put("rail", false)
         mouseClick(_button("Reset to defaults"))
         compare(page.val("ratio"), 0.16)
         compare(page.val("rail"), false, "the rail isn't one of the reset settings")
         compare(_called("resetDefaults").length, 0)
-        mouseClick(forget)
-        verify(!forget.enabled)
-        compare(_cards()[15].description, "0 apps")
         mouseClick(findChild(page, "enabledToggle"))
         compare(_called("setEnabled"), [["setEnabled", false, undefined]])
         verify(!restore.enabled)
+        _show("Stashes")
+        var forget = _button("Forget")
+        verify(forget.enabled)
+        mouseClick(forget)
+        verify(!forget.enabled)
+        compare(_cards()[5].description, "0 apps")
     }
 }
 }

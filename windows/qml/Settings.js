@@ -48,8 +48,8 @@ var DEFAULTS = {
     startLogo: "accent", pocketScreen: "cursor"
 }
 
-// What "Reset to defaults" puts back: the Gutters, Stashes and Behaviour
-// sections, as the Mac's reset covers the same group. Not the mode, the
+// What "Reset to defaults" (on General) puts back: the gutters, stashes and
+// behaviour settings, as the Mac's reset covers the same group. Not the mode, the
 // hairline, the app colour, the rail's settings, the exclude list, the monitors tuck runs
 // on or remembered sizes.
 var RESET = ["sides", "ratio", "gutterMax", "stageMargin", "defaultWidth", "defaultHeight", "minHeight", "jitter",

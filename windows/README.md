@@ -64,25 +64,31 @@ up again.
 ### Settings
 
 The settings window looks like Windows 11's Settings app (Mica behind it,
-settings cards) and holds what `settings.json` does, grouped as on the Mac
-version: stash mode and Restore all; with more than one monitor, the
-monitors (drawn as they are arranged; a click switches tuck on or off on
-one) and what an edge between two monitors gets (no gutter, or a gutter
-whose stashes stay on their monitor); the gutters (sides, width on large and
-small screens, the cap on large screens); stashes (default size, minimum
-height, remembered sizes, the window's title and unread badges on spines,
-the app colour); behaviour (start at sign-in, keep a stash out after
-a click, Win+Alt+H / L taking the app's windows, animation time); the rail;
-and apps that are never stashed (Add app lists the apps with a window open).
-A preview at the top of the gutters (ported from the Mac version) draws the
+a navigation pane on the left, settings cards) and holds what
+`settings.json` does, on the Mac version's pages and in its order, plus the
+rail: **General** (stash mode and Restore all, start at sign-in; pointer and
+drag: keep a stash out after a click, shake, touchpad swipes; the stage:
+new windows fill it, tiling and its gap; appearance: the window's title and
+unread badges on spines, the app colour, animation time; Reset to
+defaults), **Gutters** (sides, width on large and small screens, the cap on
+large screens, the line around the stage), **Stashes** (default size,
+minimum height, stagger, remembered sizes), **Monitors** (drawn as they are
+arranged; a click switches tuck on or off on one; with one monitor
+connected it says so), **Apps** (apps that are never stashed, and your own
+app colours; Add app lists the apps with a window open), **Rail** (the rail,
+its position, the Start button, where Pocket opens, hiding the taskbar) and
+**Keyboard** (Win+Alt+H / L taking the app's windows, and every shortcut
+tuck listens to, drawn as keys).
+A preview at the top of Gutters and Stashes (ported from the Mac version) draws the
 gutters, the rail, the taskbar and five stashes with the shell's own
 geometry, on this screen or a common size (an ultrawide, a 4K at 150 %, a
 laptop). Its stashes run the shell's own pose machine: rest the pointer on
 one and it peeks, move to the middle and they tuck, click one and it stays
 out (until a click elsewhere with "Keep a stash out after a click"). Settings are changed in the window first: the preview follows at
 once, and the shell only when you click Apply (or press Ctrl+S) in the bar
-that comes up; Discard drops the changes. Stash mode, Restore all, Forget,
-Start at sign-in and the app list are actions and happen at once. Edits to
+that comes up across the window; a page holding changes has a dot in the
+navigation pane, and Discard drops the changes. Stash mode, Restore all,
+Forget, Start at sign-in and the app lists are actions and happen at once. Edits to
 `settings.json` show in the window while it is open. Reset to defaults resets
 the gutters, stashes and behaviour, not stash mode, the rail, the app list or
 remembered sizes, and waits for Apply like any change. Start at sign-in is
@@ -208,8 +214,8 @@ process and the rail's Start button opens and closes it. Where it opens
 is `pocketScreen`, for the button and Pocket's hotkey alike: the monitor
 under the pointer (`cursor`, the default; a click on a rail is that rail's
 monitor), the `primary`, or one monitor by its key (the primary while that
-one isn't connected). The settings window offers it under the Start button
-with more than one monitor. A standalone `pocket.exe` ignores it. Pocket keeps its
+one isn't connected). The settings window offers it on the Rail page, under
+the Start button, with more than one monitor. A standalone `pocket.exe` ignores it. Pocket keeps its
 own settings (`%APPDATA%\pocket\settings.json`, its hotkey among them) and
 moves instantly when tuck-win's `motionMs` is 0. It is made only while the setting is
 `"pocket"`, so its hotkey is taken only then, and it goes again (hotkey and

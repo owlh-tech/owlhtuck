@@ -2,28 +2,32 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Settings.js" as Settings
 
-// The settings window's one page, in the Mac settings window's order and
-// names, drawn as Windows 11 Settings: a title, groups of cards, expanders
-// for rows that belong together, and the preview (StashPreview) at the top
-// of the gutters.
+// The settings window's content, drawn as Windows 11 Settings: a
+// navigation pane on the left (SettingsNav) and the chosen page on the
+// right, with its name as the title. The pages are the Mac settings
+// window's tabs, in its order and with its contents, plus Rail, which only
+// Windows has: General, Gutters, Stashes, Monitors, Apps, Rail, Keyboard
+// (SettingsGeneral.qml and so on). Each page reads and writes through this
+// one (`page`).
 //
-// The settings (Settings.SPEC) are edited in a draft: a control shows the
-// draft's value if it has one, else the service's, and the preview follows
-// the draft as it changes. Nothing reaches the shell until Apply, which
-// hands the whole draft over in one go (StashService.setValues: one save,
-// one relayout); Discard drops it. So a slider dragged across its range
-// moves the preview, not every window on the screen. An edit to
-// settings.json or `tuck-win.exe set` still shows at once for a setting the
-// draft doesn't hold. The monitors without tuck (`disabledMonitors`, kept
-// apart from Settings.SPEC like the app list) are drafted and applied the
-// same way, in the same setValues. The mode, Restore all, Forget, Start at
-// sign-in and the app list are actions, not settings, and still happen at
-// once.
+// The settings (Settings.SPEC) are edited in one draft for every page: a
+// control shows the draft's value if it has one, else the service's, and
+// the previews follow the draft as it changes. Nothing reaches the shell
+// until Apply, which hands the whole draft over in one go
+// (StashService.setValues: one save, one relayout); Discard drops it. So a
+// slider dragged across its range moves the preview, not every window on
+// the screen. The Apply bar spans the window, and a page holding changes
+// has a dot in the navigation pane. An edit to settings.json or
+// `tuck-win.exe set` still shows at once for a setting the draft doesn't
+// hold. The monitors without tuck (`disabledMonitors`, kept apart from
+// Settings.SPEC like the app list) are drafted and applied the same way, in
+// the same setValues. The mode, Restore all, Forget, Start at sign-in and
+// the app lists are actions, not settings, and still happen at once.
 //
 // Kept apart from SettingsWindow so a test can load it with a stand-in
 // service (tests/tst_settingswindow.qml).
 Item {
-    id: page
+    id: shell
     required property var service
     // Start at sign-in (Backend.autostart); null leaves the toggle off.
     property var backend: null
@@ -136,671 +140,100 @@ Item {
 
     Component.onCompleted: refreshApps()
     Connections {
-        target: page.service
-        function onExcludeChanged() { page.refreshApps() }
-        function onBorderColorsChanged() { page.refreshApps() }
+        target: shell.service
+        function onExcludeChanged() { shell.refreshApps() }
+        function onBorderColorsChanged() { shell.refreshApps() }
     }
 
     // Keyboard focus brings its control into view.
     Connections {
-        target: page.Window.window
+        target: shell.Window.window
         // Back from Windows' touchpad settings: the hint follows.
-        function onActiveChanged() { if (page.backend && page.Window.window.active) page.backend.refreshTouchpad() }
+        function onActiveChanged() { if (shell.backend && shell.Window.window.active) shell.backend.refreshTouchpad() }
         function onActiveFocusItemChanged() {
-            var w = page.Window.window, it = w ? w.activeFocusItem : null, up = it
+            var w = shell.Window.window, it = w ? w.activeFocusItem : null, up = it
             while (up && up !== flick.contentItem) up = up.parent
             if (!up) return
-            var p = it.mapToItem(flick.contentItem, 0, 0), m = page.px(16)
+            var p = it.mapToItem(flick.contentItem, 0, 0), m = shell.px(16)
             if (p.y - m < flick.contentY) flick.contentY = Math.max(0, p.y - m)
             else if (p.y + it.height + m > flick.contentY + flick.height)
                 flick.contentY = Math.min(flick.contentHeight - flick.height, p.y + it.height + m - flick.height)
         }
     }
 
+    // The pages, in the navigation pane's order. All of them are made at
+    // once and only the current one shows, so an expander stays as it was
+    // left and the Apply bar can count every page's changes.
+    readonly property var panes: [generalPane, guttersPane, stashesPane, monitorsPane, appsPane, railPane, keyboardPane]
+    property int current: 0
+    readonly property var currentPane: panes[current]
+    // Shows the page by its title (a test, or a link from another page).
+    function show(title) {
+        for (var i = 0; i < panes.length; i++) if (panes[i].title === title) { current = i; return true }
+        return false
+    }
+    onCurrentChanged: flick.contentY = 0
+
     HoverHandler { onPointChanged: scroll.poke() }
+
+    SettingsNav {
+        id: nav
+        objectName: "nav"
+        width: shell.px(280)
+        anchors.top: parent.top
+        anchors.bottom: applyBar.top
+        current: shell.current
+        onPicked: (i) => shell.current = i
+        items: shell.panes.map(function(p) {
+            var dirty = false
+            for (var i = 0; i < p.keys.length; i++) if (shell.draft.hasOwnProperty(p.keys[i])) dirty = true
+            return { title: p.title, glyph: p.glyph, dirty: dirty }
+        })
+    }
 
     Flickable {
         id: flick
-        anchors.fill: parent
-        anchors.bottomMargin: parent.height - applyBar.y
-        contentHeight: body.implicitHeight + page.px(4) + page.px(28)
+        anchors.left: nav.right
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: applyBar.top
+        clip: true
+        contentHeight: body.implicitHeight + shell.px(4) + shell.px(28)
         boundsBehavior: Flickable.StopAtBounds
         // The pointer and the scrollbar scroll it; touch has no say here.
         flickableDirection: Flickable.VerticalFlick
 
         Column {
             id: body
-            x: page.px(32)
-            y: page.px(4)
-            width: flick.width - 2 * page.px(32)
-            spacing: page.px(3)
+            x: shell.px(8)
+            y: shell.px(4)
+            width: flick.width - shell.px(8) - shell.px(32)
+            spacing: shell.px(3)
 
             Item {
                 width: parent.width
-                height: title.implicitHeight + page.px(10) + page.px(15)
+                height: title.implicitHeight + shell.px(10) + shell.px(15)
                 Text {
                     id: title
-                    y: page.px(10)
-                    text: "OwlhTuck"
+                    objectName: "pageTitle"
+                    y: shell.px(10)
+                    text: shell.currentPane.title
                     font.family: Theme.fontDisplay
-                    font.pixelSize: page.px(28)
+                    font.pixelSize: shell.px(28)
                     font.weight: Font.DemiBold
                     color: Theme.app.winText
                     Accessible.role: Accessible.Heading
+                    Accessible.name: text
                 }
             }
 
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Stash mode"
-                description: page.count(page.service.count, "window stashed", "windows stashed")
-                FluentButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Restore all"
-                    enabled: page.service.enabled && page.service.count > 0
-                    onClicked: page.service.restoreAll()
-                }
-                FluentToggle {
-                    objectName: "enabledToggle"
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.service.enabled
-                    onToggled: (on) => page.service.setEnabled(on)
-                }
-            }
-
-            // ── Monitors ───────────────────────────────────────────
-            // With more than one connected: on which tuck runs.
-            SettingsHeader { width: parent.width; visible: page.multiMonitor; text: "Monitors" }
-
-            MonitorPicker {
-                objectName: "monitorPicker"
-                width: parent.width
-                visible: page.multiMonitor
-                monitors: page.monitors
-                enabledKeys: page.monitorsOn
-                note: page.monitorsOn.length > 1
-                    ? "Click a monitor to turn tuck on or off there"
-                    : "Tuck stays on at least one monitor. Turn another one on first."
-                onToggled: (key, on) => page.putMonitor(key, on)
-            }
-
-            // ── Gutters ────────────────────────────────────────────
-            SettingsHeader { width: parent.width; text: "Gutters" }
-
-            StashPreview {
-                objectName: "preview"
-                width: parent.width
-                values: page.values
-                monitors: page.monitors
-            }
-
-            SettingsExpander {
-                width: parent.width
-                glyph: ""
-                title: "Sides"
-                description: "Where stashed windows are kept"
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "Left gutter"
-                    FluentToggle {
-                        id: leftToggle
-                        objectName: "leftToggle"
-                        anchors.verticalCenter: parent.verticalCenter
-                        checked: page.val("sides") !== "right"
-                        // Both off is refused, as on the Mac: it springs back.
-                        onToggled: (on) => { if (!page.putSide("left", on)) leftToggle.bounce() }
-                    }
-                }
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "Right gutter"
-                    FluentToggle {
-                        id: rightToggle
-                        objectName: "rightToggle"
-                        anchors.verticalCenter: parent.verticalCenter
-                        checked: page.val("sides") !== "left"
-                        onToggled: (on) => { if (!page.putSide("right", on)) rightToggle.bounce() }
-                    }
-                }
-            }
-
-            SettingsExpander {
-                width: parent.width
-                glyph: ""
-                title: "Width"
-                description: "A small screen is up to 2560 px wide, like a laptop"
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "Large screen"
-                    FluentSlider {
-                        objectName: "ratioSlider"
-                        anchors.verticalCenter: parent.verticalCenter
-                        from: Settings.SPEC.ratio[0]; to: Settings.SPEC.ratio[1]; stepSize: 0.01
-                        value: page.val("ratio")
-                        format: page.percent
-                        onMoved: (v) => page.put("ratio", v)
-                    }
-                }
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "At most (large screen)"
-                    FluentSlider {
-                        anchors.verticalCenter: parent.verticalCenter
-                        from: Settings.SPEC.gutterMax[0]; to: Settings.SPEC.gutterMax[1]; stepSize: 10
-                        value: page.val("gutterMax")
-                        format: page.pxText
-                        onMoved: (v) => page.put("gutterMax", v)
-                    }
-                }
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "Small screen"
-                    FluentSlider {
-                        anchors.verticalCenter: parent.verticalCenter
-                        from: Settings.SPEC.stageMargin[0]; to: Settings.SPEC.stageMargin[1]; stepSize: 5
-                        value: page.val("stageMargin")
-                        format: page.pxText
-                        onMoved: (v) => page.put("stageMargin", v)
-                    }
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Line around the stage"
-                description: "Stashes tuck behind it, drawn or not"
-                FluentToggle {
-                    objectName: "hairlineToggle"
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("hairline")
-                    onToggled: (on) => page.put("hairline", on)
-                }
-            }
-
-            // ── Stage ──────────────────────────────────────────────
-            SettingsHeader { width: parent.width; text: "Stage" }
-
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Tiling"
-                description: "Windows on the stage share it, each new one splitting the last one's tile. Win+Alt+Shift+H / J / K / L or a drag onto another trades tiles; drag the edge between two to resize"
-                FluentToggle {
-                    objectName: "tilingToggle"
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("tiling")
-                    onToggled: (on) => page.put("tiling", on)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                sub: true
-                visible: page.val("tiling")
-                title: "Gap between tiles"
-                FluentSlider {
-                    anchors.verticalCenter: parent.verticalCenter
-                    from: Settings.SPEC.tileGap[0]; to: Settings.SPEC.tileGap[1]; stepSize: 1
-                    value: page.val("tileGap")
-                    format: page.pxText
-                    onMoved: (v) => page.put("tileGap", v)
-                }
-            }
-
-            // ── Stashes ────────────────────────────────────────────
-            SettingsHeader { width: parent.width; text: "Stashes" }
-
-            SettingsExpander {
-                width: parent.width
-                glyph: ""
-                title: "Default size"
-                description: "For apps that don't have a remembered size yet"
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "Width"
-                    FluentSlider {
-                        anchors.verticalCenter: parent.verticalCenter
-                        from: Settings.SPEC.defaultWidth[0]; to: Settings.SPEC.defaultWidth[1]; stepSize: 0.01
-                        value: page.val("defaultWidth")
-                        format: page.percent
-                        onMoved: (v) => page.put("defaultWidth", v)
-                    }
-                }
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "Height"
-                    FluentSlider {
-                        anchors.verticalCenter: parent.verticalCenter
-                        from: Settings.SPEC.defaultHeight[0]; to: Settings.SPEC.defaultHeight[1]; stepSize: 0.01
-                        value: page.val("defaultHeight")
-                        format: page.percent
-                        onMoved: (v) => page.put("defaultHeight", v)
-                    }
-                }
-                SettingsCard {
-                    width: parent.width
-                    sub: true
-                    title: "Minimum height"
-                    FluentSlider {
-                        anchors.verticalCenter: parent.verticalCenter
-                        from: Settings.SPEC.minHeight[0]; to: Settings.SPEC.minHeight[1]; stepSize: 5
-                        value: page.val("minHeight")
-                        format: page.pxText
-                        onMoved: (v) => page.put("minHeight", v)
-                    }
-                }
-            }
-
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Stagger"
-                description: "How far each stash steps out from the line, by its own amount. 0 lines the pile up"
-                FluentSlider {
-                    objectName: "jitterSlider"
-                    anchors.verticalCenter: parent.verticalCenter
-                    from: Settings.SPEC.jitter[0]; to: Settings.SPEC.jitter[1]; stepSize: 0.05
-                    value: page.val("jitter")
-                    format: page.percent
-                    onMoved: (v) => page.put("jitter", v)
-                }
-            }
-
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Remembered sizes"
-                description: page.count(page.service.rememberedCount, "app", "apps")
-                FluentButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Forget"
-                    enabled: page.service.rememberedCount > 0
-                    onClicked: page.service.forgetSizes()
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Window title on spines"
-                description: "After the app's name, as the window's title changes"
-                FluentToggle {
-                    objectName: "spineTitlesToggle"
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("spineTitles")
-                    onToggled: (on) => page.put("spineTitles", on)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Unread badges on spines"
-                description: "A red count from the app's taskbar button, or from its window's title"
-                FluentToggle {
-                    objectName: "badgesToggle"
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("badges")
-                    onToggled: (on) => page.put("badges", on)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "App colour"
-                description: "Taken from the app's icon, on a stash's window border or on its spine"
-                FluentComboBox {
-                    objectName: "stashColorCombo"
-                    anchors.verticalCenter: parent.verticalCenter
-                    model: [{ text: "Window border", value: "border" },
-                            { text: "Spine", value: "spine" },
-                            { text: "Off", value: "none" }]
-                    currentValue: page.val("stashColor")
-                    onActivated: (v) => page.put("stashColor", v)
-                }
-            }
-            // Applied at once, as the "Never stashed" list is.
-            SettingsExpander {
-                width: parent.width
-                glyph: ""
-                title: "App colours"
-                description: "Your own colour for an app, in place of its icon's"
-                collapsible: false
-                trailing: FluentButton {
-                    id: addColour
-                    objectName: "addColourButton"
-                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                    text: "Add app"
-                    onClicked: {
-                        page.refreshApps()
-                        var c = page.service.borderCandidates()
-                        colourMenu.candidates = c
-                        colourMenu.items = c.map(function(a) {
-                            var icon = page.iconFor(a.addr, a.exe)
-                            return { text: a.name, icon: icon, glyph: icon ? "" : "" }
-                        })
-                        colourMenu.open(addColour, addColour.viaMouse)
-                    }
-                    FluentMenu {
-                        id: colourMenu
-                        objectName: "colourMenu"
-                        property var candidates: []
-                        emptyText: "No other apps have a window open"
-                        onPicked: (i) => page.service.setBorderColor(colourMenu.candidates[i].exe,
-                                                                     Settings.nextSwatch(page.service.borderColors))
-                    }
-                }
-
-                Repeater {
-                    model: page.borderRows
-                    SettingsCard {
-                        id: colourRow
-                        required property var modelData
-                        width: parent ? parent.width : 0
-                        sub: true
-                        title: modelData.name
-                        icon: page.iconFor(modelData.addr, modelData.exe)
-                        glyph: ""
-                        Row {
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: page.px(12)
-                            Row {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: page.px(6)
-                                Repeater {
-                                    model: Settings.SWATCHES
-                                    Item {
-                                        id: swatch
-                                        required property string modelData
-                                        readonly property bool chosen: colourRow.modelData.color === modelData
-                                        objectName: "swatch_" + modelData
-                                        width: page.px(24); height: width
-                                        activeFocusOnTab: true
-                                        Accessible.role: Accessible.RadioButton
-                                        Accessible.name: modelData
-                                        Accessible.checked: chosen
-                                        Accessible.onPressAction: pick()
-                                        Keys.onSpacePressed: pick()
-                                        Keys.onReturnPressed: pick()
-                                        function pick() { page.service.setBorderColor(colourRow.modelData.exe, modelData) }
-                                        // The chosen one wears a ring.
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: width / 2
-                                            color: "transparent"
-                                            border.width: page.px(2)
-                                            border.color: Theme.app.winText
-                                            visible: swatch.chosen
-                                        }
-                                        Rectangle {
-                                            anchors.centerIn: parent
-                                            width: parent.width - page.px(swatch.chosen ? 8 : 4); height: width
-                                            radius: width / 2
-                                            color: swatch.modelData
-                                            border.width: 1
-                                            border.color: Theme.app.controlStrokeSecondary
-                                        }
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: { ring.byMouse(); swatch.forceActiveFocus(); swatch.pick() }
-                                        }
-                                        FocusRing { id: ring; radius: 12 }
-                                    }
-                                }
-                            }
-                            FluentButton {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "Remove"
-                                onClicked: page.service.setBorderColor(colourRow.modelData.exe, "")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── Behaviour ──────────────────────────────────────────
-            SettingsHeader { width: parent.width; text: "Behaviour" }
-
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Start at sign-in"
-                FluentToggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    enabled: page.backend !== null
-                    checked: page.backend ? page.backend.autostart : false
-                    onToggled: (on) => page.backend.autostart = on
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Keep a stash out after a click"
-                description: "Until you click somewhere else"
-                FluentToggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("clickHold")
-                    onToggled: (on) => page.put("clickHold", on)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Win+Alt+H / L takes all the app's windows"
-                description: "Win+Alt+Left / Right too"
-                FluentToggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("stashAppWindows")
-                    onToggled: (on) => page.put("stashAppWindows", on)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "New windows fill the stage"
-                description: "A new window opens on the stage of the monitor the pointer is on, as its main window: the one before is stashed. Off, it keeps the size its app gives it, centred on the stage"
-                FluentToggle {
-                    objectName: "fillNewWindowsToggle"
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("fillNewWindows")
-                    onToggled: (on) => page.put("fillNewWindows", on)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Shake a window to stash the others"
-                description: "Grab it by its title bar, or anywhere with AltSnap, and shake it side to side"
-                FluentToggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("shake")
-                    onToggled: (on) => page.put("shake", on)
-                }
-            }
-            // Windows' own setting is the switch (Touchpad.h): tuck can't
-            // take a swipe Windows also acts on.
-            SettingsCard {
-                width: parent.width
-                visible: page.backend !== null && page.backend.touchpad
-                glyph: ""
-                title: "Touchpad swipes"
-                description: page.backend && page.backend.threeFingerFree
-                    ? "Swipe with 3 fingers toward a side to stash the focused window, back to bring it out"
-                    : "Set Three-finger gestures > Swipes to Nothing in Windows' touchpad settings to use them, or have Windows send Win+Alt+H / L"
-                FluentButton {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: page.backend !== null && !page.backend.threeFingerFree
-                    text: "Open touchpad settings"
-                    onClicked: page.backend.openSettings("devices-touchpad")
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Animation time"
-                description: "0 makes windows jump"
-                FluentSlider {
-                    anchors.verticalCenter: parent.verticalCenter
-                    from: Settings.SPEC.motionMs[0]; to: Settings.SPEC.motionMs[1]; stepSize: 10
-                    value: page.val("motionMs")
-                    format: page.msText
-                    onMoved: (v) => page.put("motionMs", v)
-                }
-            }
-
-            // ── Rail ───────────────────────────────────────────────
-            SettingsHeader { width: parent.width; text: "Rail" }
-
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Rail"
-                description: "Start, open windows, status and the clock"
-                FluentToggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("rail")
-                    onToggled: (on) => page.put("rail", on)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Position"
-                description: "Across the top or the bottom of the stage"
-                FluentComboBox {
-                    objectName: "railCombo"
-                    anchors.verticalCenter: parent.verticalCenter
-                    model: [{ text: "Top", value: "top" },
-                            { text: "Bottom", value: "bottom" }]
-                    currentValue: page.val("railPosition")
-                    onActivated: (v) => page.put("railPosition", v)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Start button opens"
-                FluentComboBox {
-                    objectName: "startCombo"
-                    anchors.verticalCenter: parent.verticalCenter
-                    model: [{ text: "Command Palette", value: "palette" },
-                            { text: "Windows Start", value: "start" },
-                            { text: "Pocket", value: "pocket" }]
-                    currentValue: page.val("startButton")
-                    onActivated: (v) => page.put("startButton", v)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                visible: page.multiMonitor && page.val("startButton") === "pocket"
-                glyph: ""
-                title: "Pocket opens on"
-                description: "For the Start button and Pocket's hotkey alike"
-                FluentComboBox {
-                    objectName: "pocketScreenCombo"
-                    anchors.verticalCenter: parent.verticalCenter
-                    model: page.pocketScreens
-                    currentValue: page.val("pocketScreen")
-                    onActivated: (v) => page.put("pocketScreen", v)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Start button colour"
-                FluentComboBox {
-                    objectName: "logoCombo"
-                    anchors.verticalCenter: parent.verticalCenter
-                    model: [{ text: "Accent", value: "accent" },
-                            { text: "Colourful", value: "colorful" }]
-                    currentValue: page.val("startLogo")
-                    onActivated: (v) => page.put("startLogo", v)
-                }
-            }
-            SettingsCard {
-                width: parent.width
-                glyph: ""
-                title: "Hide the taskbar"
-                description: "While stash mode is on"
-                FluentToggle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    checked: page.val("hideTaskbar")
-                    onToggled: (on) => page.put("hideTaskbar", on)
-                }
-            }
-
-            // ── Never stashed ──────────────────────────────────────
-            SettingsHeader { width: parent.width; text: "Never stashed" }
-
-            SettingsExpander {
-                width: parent.width
-                glyph: ""
-                title: "Apps left alone"
-                description: "Their stashes are put back. Windows' own shell is always left alone."
-                collapsible: false
-                trailing: FluentButton {
-                    id: addApp
-                    objectName: "addAppButton"
-                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                    text: "Add app"
-                    onClicked: {
-                        page.refreshApps()
-                        var c = page.service.excludeCandidates()
-                        addMenu.candidates = c
-                        addMenu.items = c.map(function(a) {
-                            var icon = page.iconFor(a.addr, a.exe)
-                            return { text: a.name, icon: icon, glyph: icon ? "" : "" }
-                        })
-                        addMenu.open(addApp, addApp.viaMouse)
-                    }
-                    FluentMenu {
-                        id: addMenu
-                        objectName: "addMenu"
-                        property var candidates: []
-                        emptyText: "No other apps have a window open"
-                        onPicked: (i) => page.service.addExclude(addMenu.candidates[i].exe)
-                    }
-                }
-
-                Repeater {
-                    model: page.excludeRows
-                    SettingsCard {
-                        id: appRow
-                        required property var modelData
-                        width: parent ? parent.width : 0
-                        sub: true
-                        title: modelData.name
-                        // A plain exe is an app: its icon, or a generic one
-                        // while it has no window open. A pattern has neither.
-                        icon: modelData.plain ? page.iconFor(modelData.addr, modelData.exe) : ""
-                        glyph: modelData.plain ? "" : ""
-                        FluentButton {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Remove"
-                            onClicked: page.service.removeExclude(appRow.modelData.entry)
-                        }
-                    }
-                }
-            }
-
-            Item {
-                width: parent.width
-                height: reset.height + page.px(19)
-                FluentButton {
-                    id: reset
-                    objectName: "resetButton"
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    text: "Reset to defaults"
-                    onClicked: page.putDefaults()
-                }
-            }
+            SettingsGeneral { id: generalPane; page: shell; width: parent.width; visible: shell.currentPane === generalPane }
+            SettingsGutters { id: guttersPane; page: shell; width: parent.width; visible: shell.currentPane === guttersPane }
+            SettingsStashes { id: stashesPane; page: shell; width: parent.width; visible: shell.currentPane === stashesPane }
+            SettingsMonitors { id: monitorsPane; page: shell; width: parent.width; visible: shell.currentPane === monitorsPane }
+            SettingsApps { id: appsPane; page: shell; width: parent.width; visible: shell.currentPane === appsPane }
+            SettingsRail { id: railPane; page: shell; width: parent.width; visible: shell.currentPane === railPane }
+            SettingsKeyboard { id: keyboardPane; page: shell; width: parent.width; visible: shell.currentPane === keyboardPane }
         }
     }
 
@@ -818,8 +251,8 @@ Item {
         id: applyBar
         objectName: "applyBar"
         width: parent.width
-        height: page.px(64)
-        y: page.pending ? parent.height - height : parent.height
+        height: shell.px(64)
+        y: shell.pending ? parent.height - height : parent.height
         visible: y < parent.height
         Behavior on y { enabled: Theme.appMotion; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
 
@@ -833,33 +266,33 @@ Item {
 
         Text {
             anchors.left: parent.left
-            anchors.leftMargin: page.px(32)
+            anchors.leftMargin: shell.px(32)
             anchors.verticalCenter: parent.verticalCenter
-            text: page.count(page.pending, "change", "changes") + " not applied yet"
+            text: shell.count(shell.pending, "change", "changes") + " not applied yet"
             font.family: Theme.fontSans
-            font.pixelSize: page.px(14)
+            font.pixelSize: shell.px(14)
             color: Theme.app.winText
         }
         Row {
             anchors.right: parent.right
-            anchors.rightMargin: page.px(32)
+            anchors.rightMargin: shell.px(32)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: page.px(8)
+            spacing: shell.px(8)
             FluentButton {
                 text: "Discard"
-                onClicked: page.discard()
+                onClicked: shell.discard()
             }
             FluentButton {
                 objectName: "applyButton"
                 accent: true
                 text: "Apply"
-                onClicked: page.apply()
+                onClicked: shell.apply()
             }
         }
     }
     Shortcut {
         sequence: "Ctrl+S"
-        enabled: page.pending > 0
-        onActivated: page.apply()
+        enabled: shell.pending > 0
+        onActivated: shell.apply()
     }
 }

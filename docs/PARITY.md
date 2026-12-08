@@ -28,7 +28,7 @@ usual. When a point is done:
 
 The Windows code worth reading: `windows/qml/StashService.qml` (the policy),
 `windows/qml/StashGeometry.js` (pure geometry, tested in `windows/tests/tst_geometry.qml`),
-`windows/qml/SettingsPage.qml` (the settings window). `docs/WINDOWS.md` has a row per
+`windows/qml/SettingsPage.qml` (the settings window, one file per page beside it). `docs/WINDOWS.md` has a row per
 behaviour with the reason.
 
 - [x] **M1. New windows take the stage (check only).** Lucas reports this already

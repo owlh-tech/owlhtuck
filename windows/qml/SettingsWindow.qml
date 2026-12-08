@@ -4,9 +4,10 @@ import QtQuick.Window
 // The settings window: a real top-level window with Windows' own title bar
 // (the exe's owl, minimize and close), Mica behind it (Backend, Mica.h) and
 // the page on top (SettingsPage). It follows App mode, as Settings does
-// (Theme.app). 680 px wide, as tall as fits up to 760, centred on the
-// primary monitor whenever it opens. Main.qml keeps one: present() brings it
-// back to the front, and closing it only hides it.
+// (Theme.app). 960 px wide (the navigation pane and a page), as tall as
+// fits up to 760, centred on the primary monitor whenever it opens.
+// Main.qml keeps one: present() brings it back to the front, and closing it
+// only hides it.
 //
 // Everything is in physical px, as in the rest of tuck-win: the page scales
 // by its monitor's DPI (Theme.appScale), and Backend tells it when that
@@ -25,7 +26,7 @@ Window {
          | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint
     color: "transparent"
     visible: false
-    width: Math.round(680 * dpiScale)
+    width: Math.round(960 * dpiScale)
     minimumWidth: width
     maximumWidth: width
     minimumHeight: Math.round(360 * dpiScale)
