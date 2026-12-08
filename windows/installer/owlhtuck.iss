@@ -8,7 +8,8 @@
 ; A running tuck-win is asked to quit before files are replaced or removed
 ; (`tuck-win.exe quit`), so it puts the taskbar, Snap and the work area back
 ; itself. Its settings (%LOCALAPPDATA%\tuck-win) and Pocket's (%APPDATA%\pocket)
-; are kept on uninstall.
+; are kept on uninstall. THIRD-PARTY-NOTICES.txt goes next to tuck-win.exe:
+; Qt's licence (LGPL-3.0) and those of the code inside it.
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
@@ -51,6 +52,8 @@ Name: "autostart"; Description: "Start OwlhTuck when I sign in"
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Qt and the rest that others wrote, with their licences (notices.py).
+Source: "licenses\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\OwlhTuck"; Filename: "{app}\tuck-win.exe"

@@ -29,6 +29,11 @@ mkdir "%STAGE%" || exit /b 1
 copy /y "%TUCK_BUILD_DIR%\tuck-win.exe" "%STAGE%\" >nul || exit /b 1
 "%QT_DIR%\bin\windeployqt.exe" --release --no-translations --no-compiler-runtime --qmldir "%~dp0qml" --qmldir "%~dp0pocket\qml" "%STAGE%\tuck-win.exe" >nul || exit /b 1
 copy /y "%VCToolsRedistDir%x64\Microsoft.VC143.CRT\*.dll" "%STAGE%\" >nul || exit /b 1
+rem windeployqt brings Windows' own ICU from System32; every Windows 11 has it.
+if exist "%STAGE%\icuuc.dll" del "%STAGE%\icuuc.dll"
+rem The notices for what the stage holds (installer\notices.py, from Qt's
+rem SBOM). Without Python the committed file is used as it is.
+where python >nul 2>&1 && (python -I "%~dp0installer\notices.py" "%STAGE%" "%QT_DIR%" || exit /b 1)
 
 "%ISCC%" /Q /DAppVersion=%VERSION% "/DStageDir=%STAGE%" "%~dp0installer\owlhtuck.iss" || exit /b 1
 copy /y "%~dp0dist\OwlhTuck-Setup-%VERSION%.exe" "%~dp0dist\OwlhTuck-Setup.exe" >nul || exit /b 1

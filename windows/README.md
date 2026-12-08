@@ -34,6 +34,12 @@ copied as `dist\OwlhTuck-Setup.exe`: the name a release carries it under, as
 the Mac's `OwlhTuck-mac.dmg`, so
 `releases/latest/download/OwlhTuck-Setup.exe` always finds the newest.
 Installing over a running copy asks it to quit first (`tuck-win.exe quit`).
+The installer puts `THIRD-PARTY-NOTICES.txt` next to `tuck-win.exe`: Qt
+(LGPL-3.0, dynamically linked, so it can be swapped for another build of the
+same version), the code inside Qt, Mesa, the DirectX compilers and the C++
+runtime, with the licence texts. `installer\notices.py` writes it from Qt's
+SBOM (`<Qt>\sbom`) and the texts in `installer\licenses\texts`; `package.cmd`
+runs it when Python is there, so a new Qt or Qt module updates it.
 
 ## Build
 
