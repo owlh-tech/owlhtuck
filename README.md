@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="macos/assets/AppIcon.png" width="112" alt="OwlhTuck owl icon">
+  <img src="macos/assets/AppIcon.png" width="112" alt="OwlhTuck icon">
 </p>
 
 <h1 align="center">OwlhTuck</h1>

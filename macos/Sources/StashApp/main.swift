@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func makeMenu() {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        // Ugglan som template: macOS färgar den efter menyradens ljusa/mörka läge.
+        // Ikonen som template: macOS färgar den efter menyradens ljusa/mörka läge.
         // I OwlhTuck.app ligger ikonen i appens Resources; körd från repot i SwiftPM:s resursbundle.
         let res = LoginItem.inApp ? Bundle.main : Bundle.module
         if let icon = res.image(forResource: "MenuIcon") {

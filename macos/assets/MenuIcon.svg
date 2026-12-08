@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="60 60 780 780" width="512" height="512">
+<!-- The one-colour glyph's source: menu bar (MenuIcon) and Windows tray. -->
+<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="900"><rect width="900" height="900" fill="#fff"/><path d="M187 327C250.12 416.7 452.63 440.85 450 672C397.4 540.9 187 589.2 187 396Z" stroke="#000" stroke-width="56"/><path d="M450 628 518 704 450 780 382 704Z" stroke="#000" stroke-width="60"/></mask>
+<mask id="b" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="900"><rect width="900" height="900" fill="#fff"/><rect x="148" y="88" width="604" height="664" rx="150"/></mask></defs>
+<g mask="url(#b)"><rect x="80" y="205" width="740" height="180" rx="50"/><rect x="80" y="435" width="740" height="180" rx="50"/></g>
+<g mask="url(#m)"><rect x="212" y="152" width="476" height="552" rx="100" fill="none" stroke="#000" stroke-width="64"/><rect x="300" y="250" width="210" height="60" rx="30"/></g>
+<path d="M187 327C250.12 416.7 452.63 440.85 450 672C397.4 540.9 187 589.2 187 396Z"/><path d="M450 628 518 704 450 780 382 704Z"/></svg>

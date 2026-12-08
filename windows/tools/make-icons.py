@@ -3,8 +3,8 @@
     python windows/tools/make-icons.py
 
 Writes windows/assets/owlhtuck.ico (the exe icon, from AppIcon.png) and
-windows/assets/tray-owl.png (a white owl on transparent, for the tray, which
-tuck-win recolours at run time). Needs Pillow.
+windows/assets/tray-owl.png (the one-colour glyph in white on transparent, from
+MenuIcon.png, for the tray, which tuck-win recolours at run time). Needs Pillow.
 """
 
 from pathlib import Path
@@ -13,6 +13,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "macos" / "assets" / "AppIcon.png"
+GLYPH = ROOT / "macos" / "assets" / "MenuIcon.png"
 OUT = ROOT / "windows" / "assets"
 
 ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
@@ -35,19 +36,14 @@ def square(src):
     return sq
 
 
-def owl_mask(sq):
-    # The owl is white on navy: its alpha is how far a pixel is from navy
-    # towards white. The navy is at most about 60 in luminance.
-    lum = sq.convert("L")
-    alpha = lum.point(lambda v: max(0, min(255, (v - 70) * 255 // (235 - 70))))
-    alpha = ImageChops.multiply(alpha, sq.getchannel("A"))
-    box = alpha.point(lambda v: 255 if v > 128 else 0).getbbox()
-    owl = alpha.crop(box)
+def glyph_mask():
+    alpha = Image.open(GLYPH).convert("RGBA").getchannel("A")
+    glyph = alpha.crop(alpha.getbbox())
     # Fit into a square, centred, a pixel of air at the edges at 64 px.
-    side = max(owl.size)
+    side = max(glyph.size)
     pad = side // 30
     canvas = Image.new("L", (side + 2 * pad, side + 2 * pad), 0)
-    canvas.paste(owl, ((canvas.width - owl.width) // 2, (canvas.height - owl.height) // 2))
+    canvas.paste(glyph, ((canvas.width - glyph.width) // 2, (canvas.height - glyph.height) // 2))
     return canvas.resize((TRAY, TRAY), Image.LANCZOS)
 
 
@@ -60,7 +56,7 @@ def main():
     frames[-1].save(OUT / "owlhtuck.ico", format="ICO",
                     sizes=[(s, s) for s in ICO_SIZES], append_images=frames[:-1])
 
-    mask = owl_mask(sq)
+    mask = glyph_mask()
     tray = Image.new("RGBA", mask.size, (255, 255, 255, 0))
     tray.putalpha(mask)
     tray.save(OUT / "tray-owl.png", optimize=True)
