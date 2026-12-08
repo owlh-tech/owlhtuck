@@ -750,10 +750,17 @@ final class StashController {
             fill(w, f); then(); return
         }
         let start = drawerStart(from: cur, to: f)
-        let got = w.place(start) ?? start          // vägrad storlek: glid i den storlek appen tog
-        let end = fitted(got, in: f, stage: tileStage(id))   // fast storlek: glid till mitten
+        let got = w.place(start) ?? start
+        let fit = fitted(got, in: f, stage: tileStage(id))
+        // Från höger växer fönstret ut förbi skärmens högerkant, och där behåller en del appar sin gamla
+        // bredd (från vänster växer det in över skärmen). Går storleken att ändra glider det därför till
+        // målets hörn, där hela ramen ryms, och får storleken igen. Fast storlek: glid till mitten.
+        let retry = w.isResizable && (f.w - got.w > 32 || f.h - got.h > 32)
+        let end = retry ? Rect(x: f.x, y: f.y, w: got.w, h: got.h) : fit
         animator.move(id, w, from: got, to: end) { [weak self] in
-            self?.filled[id] = w.place(end.x == f.x && end.y == f.y ? f : end)
+            guard let self else { return }
+            if retry { self.fill(w, f) }
+            else { self.filled[id] = w.place(end.x == f.x && end.y == f.y ? f : end) }
             then()
         }
     }

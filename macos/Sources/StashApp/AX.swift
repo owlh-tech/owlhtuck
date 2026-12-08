@@ -67,6 +67,12 @@ final class AXWindow: Hashable {
         return a == .success && b == .success && c == .success
     }
 
+    /// Går storleken att ändra, eller har fönstret en fast?
+    var isResizable: Bool {
+        var ok: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &ok) == .success && ok.boolValue
+    }
+
     func setPosition(_ x: Double, _ y: Double) {
         var p = CGPoint(x: x, y: y)
         if let pv = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pv) }
