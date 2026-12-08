@@ -14,7 +14,8 @@ click in it.
 
 ## Install
 
-For anyone who just wants to use it: run `OwlhTuck-Setup-<version>.exe`. It
+For anyone who just wants to use it: download `OwlhTuck-Setup.exe` from the
+[releases](https://github.com/owlh-tech/owlhtuck/releases) and run it. It
 installs for the current user (no admin rights) under
 `%LOCALAPPDATA%\Programs\OwlhTuck`, adds OwlhTuck to the Start menu, starts it
 at sign-in (a checkbox in the installer; "Start at sign-in" in the settings
@@ -25,9 +26,13 @@ rail's Start button. It is not signed, so SmartScreen warns the first time:
 (`%LOCALAPPDATA%\tuck-win`, `%APPDATA%\pocket`) are kept.
 
 To make the installer: `package.cmd [version]` (default 0.1.0). It runs
-`build.cmd Release test`, stages a self-contained copy in `dist\stage` and
+`build.cmd Release test` in `dist\build` (so a tuck-win running from `build`
+doesn't stop it), stages a self-contained copy in `dist\stage` and
 compiles `installer\owlhtuck.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-(`winget install JRSoftware.InnoSetup`) into `dist\OwlhTuck-Setup-<version>.exe`.
+(`winget install JRSoftware.InnoSetup`) into `dist\OwlhTuck-Setup-<version>.exe`,
+copied as `dist\OwlhTuck-Setup.exe`: the name a release carries it under, as
+the Mac's `OwlhTuck-mac.dmg`, so
+`releases/latest/download/OwlhTuck-Setup.exe` always finds the newest.
 Installing over a running copy asks it to quit first (`tuck-win.exe quit`).
 
 ## Build

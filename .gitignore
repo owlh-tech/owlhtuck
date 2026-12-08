@@ -8,3 +8,6 @@ macos/dist/
 
 # windows installer output
 windows/dist/
+
+# a second windows build beside a running one (TUCK_BUILD_DIR)
+windows/build-next/
