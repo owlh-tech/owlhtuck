@@ -2,6 +2,7 @@
 <!-- The app icon's source, in flat colours, on macOS's icon grid (824 px square, 100 px margin). Render at 1024 px in a browser to AppIcon.png. -->
 <g transform="translate(100 100) scale(0.9155555555555556)">
 <rect id="plate" width="900" height="900" rx="202" fill="#12382b"/>
+<g transform="translate(0 17.1)">
 <g transform="translate(450 450) scale(.95) translate(-450 -438)">
 <rect x="75" y="400" width="750" height="215" rx="54" fill="#74cda3"/>
 <rect x="105" y="215" width="690" height="250" rx="60" fill="#f5eddd" stroke="#12382b" stroke-width="36" paint-order="stroke"/>
@@ -10,6 +11,7 @@
 <rect x="285" y="225" width="200" height="40" rx="20" fill="#f5eddd"/>
 <g stroke="#12382b" stroke-width="36" paint-order="stroke"><path d="M187 327C250.12 416.7 452.63 440.85 450 642C397.4 530 187 589.2 187 396Z" fill="#74cda3"/><path d="M450 668 498 722 450 776 402 722Z" fill="#f7983a"/></g>
 <path d="M450 668 498 722 450 776Z" fill="#ee7426"/>
+</g>
 </g>
 </g>
 </svg>
