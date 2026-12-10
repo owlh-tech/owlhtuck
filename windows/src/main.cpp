@@ -10,7 +10,11 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <cwchar>
 #include <mutex>
+#include <stdlib.h>
+#include <string>
+#include <vector>
 #include <windows.h>
 
 // tuck-win: Stash Mode from tuck, on Windows 11.
@@ -63,6 +67,25 @@ int forward(int argc, char **argv)
     return 0;
 }
 
+// Started from a herdr pane (a dev build run from a terminal), this process
+// carries herdr's HERDR_* variables, and so would every terminal it opens:
+// herdr started in one of those takes itself for nested and refuses to run.
+void dropHerdrEnv()
+{
+    std::vector<std::wstring> names;
+    if (wchar_t *block = GetEnvironmentStringsW()) {
+        for (const wchar_t *p = block; *p; p += wcslen(p) + 1) {
+            if (_wcsnicmp(p, L"HERDR_", 6) != 0) continue;
+            if (const wchar_t *eq = wcschr(p, L'=')) names.emplace_back(p, eq);
+        }
+        FreeEnvironmentStringsW(block);
+    }
+    for (const std::wstring &n : names) {
+        _wputenv_s(n.c_str(), L"");
+        SetEnvironmentVariableW(n.c_str(), nullptr);
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -70,6 +93,7 @@ int main(int argc, char **argv)
     HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\tuck-win-single-instance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return forward(argc, argv);
     if (argc > 1) return 1;   // a command, but nothing is running to take it
+    dropHerdrEnv();
 
     // Physical pixels everywhere: the geometry, the hooks and the overlays
     // all speak the same coordinates as Win32. DPI is handled by hand

@@ -15,7 +15,11 @@
 #include <QQuickWindow>
 #include <QSystemTrayIcon>
 #include <QUrl>
+#include <cwchar>
 #include <mutex>
+#include <stdlib.h>
+#include <string>
+#include <vector>
 #include <windows.h>
 
 // pocket.exe: Pocket on its own, with a tray icon.
@@ -83,6 +87,25 @@ QIcon trayIcon(bool light)
     return QIcon(pm);
 }
 
+// Started from a herdr pane (a dev build run from a terminal), this process
+// carries herdr's HERDR_* variables, and so would every terminal it opens:
+// herdr started in one of those takes itself for nested and refuses to run.
+void dropHerdrEnv()
+{
+    std::vector<std::wstring> names;
+    if (wchar_t *block = GetEnvironmentStringsW()) {
+        for (const wchar_t *p = block; *p; p += wcslen(p) + 1) {
+            if (_wcsnicmp(p, L"HERDR_", 6) != 0) continue;
+            if (const wchar_t *eq = wcschr(p, L'=')) names.emplace_back(p, eq);
+        }
+        FreeEnvironmentStringsW(block);
+    }
+    for (const std::wstring &n : names) {
+        _wputenv_s(n.c_str(), L"");
+        SetEnvironmentVariableW(n.c_str(), nullptr);
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -96,6 +119,7 @@ int main(int argc, char **argv)
         return forward(command) ? 0 : 1;
     }
     if (command == u"quit") return 0;
+    dropHerdrEnv();
 
     // wintuck's two process-wide choices, which Pocket must also live under
     // when hosted: physical pixels (sizes go through px()), and the software
