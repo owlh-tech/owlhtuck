@@ -80,6 +80,7 @@ private:
 
     static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT onCopyData(HWND from, const COPYDATASTRUCT *cd);
+    LRESULT relay(UINT msg, WPARAM wp, LPARAM lp);
     bool notify(const void *data, size_t size);
     int find(HWND hwnd, UINT id, const GUID *guid) const;
     void remove(int row);

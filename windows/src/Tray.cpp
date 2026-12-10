@@ -126,7 +126,29 @@ LRESULT CALLBACK Tray::proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     // Explorer started again (it has put its new taskbar on top), or this is
     // our own ask: the guard sorts out which.
     if (msg == t->m_taskbarCreated) return 0;
+    // Anything else meant for the taskbar's own private messages (Settings
+    // telling it to move to another edge, say) finds ours too, being the
+    // first Shell_TrayWnd: it goes on to Explorer's, sent if it was sent to
+    // us, else posted. Without this Settings shows the new edge while the
+    // taskbar stays where it was (and keeps its space reserved). Pointers
+    // can't cross processes in these anyway, so the values travel as they came.
+    if (msg >= WM_USER) return t->relay(msg, wp, lp);
     return DefWindowProcW(h, msg, wp, lp);
+}
+
+LRESULT Tray::relay(UINT msg, WPARAM wp, LPARAM lp)
+{
+    const HWND ex = Windows::explorerTray();
+    if (qEnvironmentVariableIsSet("TUCK_DEBUG"))
+        qWarning("[tray] relaying 0x%04x (%s) to Explorer", msg, InSendMessage() ? "sent" : "posted");
+    if (!ex) return 0;
+    if (!InSendMessage()) {
+        PostMessageW(ex, msg, wp, lp);
+        return 0;
+    }
+    DWORD_PTR r = 0;
+    SendMessageTimeoutW(ex, msg, wp, lp, SMTO_ABORTIFHUNG, 1000, &r);
+    return LRESULT(r);
 }
 
 // Every WM_COPYDATA goes on to Explorer's tray as it came: tray icons, and
