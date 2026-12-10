@@ -1,16 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-<!-- The app icon's source, in flat colours, on macOS's icon grid (824 px square, 100 px margin). Render at 1024 px in a browser to AppIcon.png. -->
+<!-- The app icon's source, in flat colours on black, on macOS's icon grid (824 px square, 100 px margin). The shapes are MenuIcon.svg's, coloured. Render at 1024 px in a browser to AppIcon.png. -->
 <g transform="translate(100 100) scale(0.9155555555555556)">
-<rect id="plate" width="900" height="900" rx="202" fill="#12382b"/>
-<g transform="translate(0 17.1)">
-<g transform="translate(450 450) scale(.95) translate(-450 -438)">
-<rect x="75" y="400" width="750" height="215" rx="54" fill="#74cda3"/>
-<rect x="105" y="215" width="690" height="250" rx="60" fill="#f5eddd" stroke="#12382b" stroke-width="36" paint-order="stroke"/>
-<rect x="205" y="118" width="490" height="604" rx="112" fill="#12382b" stroke="#12382b" stroke-width="72"/>
-<rect x="205" y="118" width="490" height="604" rx="112" fill="none" stroke="#f5eddd" stroke-width="36"/>
-<rect x="285" y="225" width="200" height="40" rx="20" fill="#f5eddd"/>
-<g stroke="#12382b" stroke-width="36" paint-order="stroke"><path d="M187 327C250.12 416.7 452.63 440.85 450 642C397.4 530 187 589.2 187 396Z" fill="#74cda3"/><path d="M450 668 498 722 450 776 402 722Z" fill="#f7983a"/></g>
-<path d="M450 668 498 722 450 776Z" fill="#ee7426"/>
+<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="900"><rect width="900" height="900" fill="#fff"/><path d="M187 327C250.12 416.7 452.63 440.85 450 672C397.4 540.9 187 589.2 187 396Z" stroke="#000" stroke-width="52"/><path d="M450 628 518 704 450 780 382 704Z" stroke="#000" stroke-width="56"/></mask>
+<mask id="b" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="900"><rect width="900" height="900" fill="#fff"/><rect x="112" y="40" width="676" height="760" rx="160"/></mask></defs>
+<rect id="plate" width="900" height="900" rx="202" fill="#141414"/>
+<g transform="translate(450 450) scale(.918) translate(-450 -417)">
+<g mask="url(#b)"><rect x="62" y="174" width="776" height="196" rx="50" fill="#f5eddd"/><rect x="62" y="425" width="776" height="195" rx="50" fill="#74cda3"/></g>
+<g transform="translate(450 417) scale(1.148 1.088) translate(-450 -428)">
+<g mask="url(#m)" fill="#f5eddd"><rect x="212" y="152" width="476" height="552" rx="100" fill="none" stroke="#f5eddd" stroke-width="58"/><rect x="300" y="250" width="210" height="60" rx="30"/></g>
+<path d="M187 327C250.12 416.7 452.63 440.85 450 672C397.4 540.9 187 589.2 187 396Z" fill="#74cda3"/><path d="M450 628 518 704 450 780 382 704Z" fill="#f7983a"/><path d="M450 628 518 704 450 780Z" fill="#ee7426"/>
 </g>
 </g>
 </g>
