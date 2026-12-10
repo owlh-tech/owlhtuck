@@ -211,7 +211,10 @@ Item {
             Meta {
                 textFormat: Text.PlainText
                 visible: pane.kind === "url"
-                text: pane.p.target || ""
+                // Only a URL's: hidden or not, a Text lays its text out, and
+                // an emoji's target is the emoji, which sent Qt looking
+                // through the fallback fonts (half a second, the first time).
+                text: pane.kind === "url" ? (pane.p.target || "") : ""
             }
             Meta {
                 textFormat: Text.PlainText
