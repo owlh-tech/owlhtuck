@@ -55,8 +55,8 @@ the [spec](docs/SPEC.md).
 
 | | Status | Built with | Differs from the spec |
 | --- | --- | --- | --- |
-| [macOS](macos/) | 0.1.2 test release, in daily use | Swift, AppKit, Accessibility API | [docs/MACOS.md](docs/MACOS.md) |
-| [Windows](windows/) | 0.1.3 test release, in daily use, Windows 11 | C++, Qt 6 / QML | [docs/WINDOWS.md](docs/WINDOWS.md) |
+| [macOS](macos/) | 0.1.4 test release, in daily use | Swift, AppKit, Accessibility API | [docs/MACOS.md](docs/MACOS.md) |
+| [Windows](windows/) | 0.1.4 test release, in daily use, Windows 11 | C++, Qt 6 / QML | [docs/WINDOWS.md](docs/WINDOWS.md) |
 | [Linux](linux/) | Planned | | [docs/LINUX.md](docs/LINUX.md) |
 
 All platforms follow one shared behaviour spec, [docs/SPEC.md](docs/SPEC.md). Where a platform
