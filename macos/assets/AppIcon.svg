@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-<!-- The app icon's source, in flat colours on black, on macOS's icon grid (824 px square, 100 px margin). The shapes are MenuIcon.svg's, coloured. Render at 1024 px in a browser to AppIcon.png. -->
+<!-- The app icon's source, in flat colours on black, on macOS's icon grid (824 px square, 100 px margin). Laid out like MenuIcon.svg, with thinner lines and a smaller beak. Render at 1024 px in a browser to AppIcon.png. -->
 <g transform="translate(100 100) scale(0.9155555555555556)">
-<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="900"><rect width="900" height="900" fill="#fff"/><path d="M187 327C250.12 416.7 452.63 440.85 450 672C397.4 540.9 187 589.2 187 396Z" stroke="#000" stroke-width="52"/><path d="M450 628 518 704 450 780 382 704Z" stroke="#000" stroke-width="56"/></mask>
-<mask id="b" maskUnits="userSpaceOnUse" x="0" y="0" width="900" height="900"><rect width="900" height="900" fill="#fff"/><rect x="112" y="40" width="676" height="760" rx="160"/></mask></defs>
 <rect id="plate" width="900" height="900" rx="202" fill="#141414"/>
-<g transform="translate(450 450) scale(.918) translate(-450 -417)">
-<g mask="url(#b)"><rect x="62" y="174" width="776" height="196" rx="50" fill="#f5eddd"/><rect x="62" y="425" width="776" height="195" rx="50" fill="#74cda3"/></g>
-<g transform="translate(450 417) scale(1.148 1.088) translate(-450 -428)">
-<g mask="url(#m)" fill="#f5eddd"><rect x="212" y="152" width="476" height="552" rx="100" fill="none" stroke="#f5eddd" stroke-width="58"/><rect x="300" y="250" width="210" height="60" rx="30"/></g>
-<path d="M187 327C250.12 416.7 452.63 440.85 450 672C397.4 540.9 187 589.2 187 396Z" fill="#74cda3"/><path d="M450 628 518 704 450 780 382 704Z" fill="#f7983a"/><path d="M450 628 518 704 450 780Z" fill="#ee7426"/>
-</g>
+<g transform="translate(450 450) scale(.95) translate(-450 -438)">
+<rect x="75" y="202.5" width="750" height="190" rx="50" fill="#f5eddd"/>
+<rect x="75" y="447.5" width="750" height="191" rx="50" fill="#74cda3"/>
+<rect x="170" y="133.5" width="560" height="609" rx="120" fill="#141414" stroke="#141414" stroke-width="100"/>
+<rect x="170" y="133.5" width="560" height="609" rx="120" fill="none" stroke="#f5eddd" stroke-width="40"/>
+<rect x="282" y="250" width="234" height="40" rx="20" fill="#f5eddd"/>
+<g stroke="#141414" stroke-width="36" paint-order="stroke"><path d="M157.8 331.6C227.9 426.1 452.9 451.5 450 695.1C391.6 556.9 157.8 607.8 157.8 404.3Z" fill="#74cda3"/><path d="M450 688.5 498 742.5 450 796.5 402 742.5Z" fill="#f7983a"/></g>
+<path d="M450 688.5 498 742.5 450 796.5Z" fill="#ee7426"/>
 </g>
 </g>
 </svg>
