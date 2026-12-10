@@ -22,10 +22,23 @@ set VSDIR=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 set PATH=%VSDIR%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VSDIR%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%
 cmake -S "%~dp0." -B "%OUT%" -G Ninja -DCMAKE_BUILD_TYPE=%CONFIG% -DCMAKE_PREFIX_PATH="%QT_DIR%" || exit /b 1
-cmake --build "%OUT%" || exit /b 1
+rem A tuck-win running from this folder (login starts build\tuck-win.exe) is
+rem quit first, its stashes put back, and started again on the new exe after.
+rem Otherwise the linker fails, or a build elsewhere leaves the old one as
+rem the one that runs. 1: it was running and has quit; 2: it would not quit.
+set RESTART=
+powershell -NoProfile -Command "$exe=[IO.Path]::GetFullPath('%OUT%\tuck-win.exe'); $p=Get-Process tuck-win -ErrorAction SilentlyContinue | Where-Object { $_.Path -and [IO.Path]::GetFullPath($_.Path) -eq $exe }; if (-not $p) { exit 0 }; & $exe quit; $p | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue; if (Get-Process -Id $p.Id -ErrorAction SilentlyContinue) { exit 2 }; exit 1"
+if errorlevel 2 (echo tuck-win from %OUT% did not quit; not building over it. & exit /b 1)
+if errorlevel 1 set RESTART=1
+cmake --build "%OUT%"
+set BUILT=%ERRORLEVEL%
 rem Keyed on the newest Qt library tuck-win needs (Network, for Pocket), so an
 rem older build folder is deployed again once.
-if not exist "%OUT%\Qt6Network.dll" "%QT_DIR%\bin\windeployqt.exe" --qmldir "%~dp0qml" --qmldir "%~dp0pocket\qml" --no-translations "%OUT%\tuck-win.exe" >nul
+if "%BUILT%"=="0" if not exist "%OUT%\Qt6Network.dll" "%QT_DIR%\bin\windeployqt.exe" --qmldir "%~dp0qml" --qmldir "%~dp0pocket\qml" --no-translations "%OUT%\tuck-win.exe" >nul
+rem Through Explorer, so it runs detached and without this build's environment.
+rem After a failed build that is the old exe, so tuck-win is never left off.
+if "%RESTART%"=="1" explorer.exe "%OUT%\tuck-win.exe"
+if not "%BUILT%"=="0" exit /b 1
 if not "%TEST%"=="1" exit /b 0
 rem The TuckWin module for the tests that load its QML (the settings page):
 rem its files side by side under the build's qmldir, without `prefer :/`,

@@ -57,7 +57,11 @@ tuck-win (its library only). On its own it builds with `pocket\build.cmd`
 
 `build.cmd` (Release; `build.cmd Debug` for a debug build; with
 `TUCK_BUILD_DIR` set it builds into that folder instead of `build`, for a
-second build beside a tuck-win.exe that is running). It runs
+second build beside a tuck-win.exe that is running). A tuck-win running from
+the folder it builds into is quit first (`tuck-win quit`, stashes put back)
+and started again on the new exe afterwards, so the copy login starts is
+never older than the source. `package.cmd` builds from an empty
+`dist\build` every time. It runs
 `vcvars64`, CMake and Ninja from the Build Tools, and `windeployqt` the first
 time. The result is `build\tuck-win.exe`. `build.cmd Release test` also runs
 the QML tests in `tests/` (settings, geometry, the settings window), offscreen.

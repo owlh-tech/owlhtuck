@@ -44,6 +44,10 @@ qt_add_executable(tuck-win WIN32
     src/tuck-win.rc
 )
 
+# Ninja doesn't see the .rc's include of the icon, so a new owlhtuck.ico left
+# the old one in the exe (0.1.4 shipped with it). Name the dependency.
+set_source_files_properties(src/tuck-win.rc PROPERTIES
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/owlhtuck.ico")
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(tuck-win

@@ -19,6 +19,8 @@ if not exist "%ISCC%" set ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe
 if not exist "%ISCC%" (echo Inno Setup 6 not found: winget install JRSoftware.InnoSetup & exit /b 1)
 
 set TUCK_BUILD_DIR=%~dp0dist\build
+rem From scratch: an incremental build missed the new icon in 0.1.4.
+if exist "%TUCK_BUILD_DIR%" rmdir /s /q "%TUCK_BUILD_DIR%"
 call "%~dp0build.cmd" Release test || exit /b 1
 rem For VCToolsRedistDir: the runtime DLLs to put next to the exe.
 call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
