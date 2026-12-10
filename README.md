@@ -13,9 +13,9 @@
 <p align="center"><a href="https://owlh-tech.github.io/owlhtuck/"><b>Try it in your browser</b></a></p>
 
 <p align="center">
-  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-Swift%20%2B%20AppKit-0b1730?logo=apple&logoColor=white">
-  <img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-Qt%20%2F%20QML-0b1730?logo=windows11&logoColor=white">
-  <img alt="Status" src="https://img.shields.io/badge/status-early%20but%20used%20daily-f2b84b">
+  <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-Swift%20%2B%20AppKit-141414?logo=apple&logoColor=white">
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-Qt%20%2F%20QML-141414?logo=windows11&logoColor=white">
+  <img alt="Status" src="https://img.shields.io/badge/status-early%20but%20used%20daily-f7983a">
 </p>
 
 <p align="center">
@@ -55,8 +55,8 @@ the [spec](docs/SPEC.md).
 
 | | Status | Built with | Differs from the spec |
 | --- | --- | --- | --- |
-| [macOS](macos/) | v0.1, in daily use, in development | Swift, AppKit, Accessibility API | [docs/MACOS.md](docs/MACOS.md) |
-| [Windows](windows/) | In daily use, Windows 11 | C++, Qt 6 / QML | [docs/WINDOWS.md](docs/WINDOWS.md) |
+| [macOS](macos/) | 0.1.2 test release, in daily use | Swift, AppKit, Accessibility API | [docs/MACOS.md](docs/MACOS.md) |
+| [Windows](windows/) | 0.1.3 test release, in daily use, Windows 11 | C++, Qt 6 / QML | [docs/WINDOWS.md](docs/WINDOWS.md) |
 | [Linux](linux/) | Planned | | [docs/LINUX.md](docs/LINUX.md) |
 
 All platforms follow one shared behaviour spec, [docs/SPEC.md](docs/SPEC.md). Where a platform
@@ -69,9 +69,11 @@ can't do what the spec says, it does the closest thing and its deviation file sa
 - **Shake to clear.** Shake a window while dragging it and every other window is stashed.
 - **Remembers you.** Resize a stash once and that app's stashes keep the size. Quit and restart,
   and the stashes come back where they were.
-- **Several screens** on macOS, each with its own stage and gutters. Turn it off per screen.
+- **Several screens,** each with its own stage and gutters. Turn it off per screen.
+- **Unread badges.** A stash shows its app's unread count, so a waiting chat is visible at the edge.
 - **On Windows,** an optional rail across the top of the stage with open windows, network, sound,
-  battery, tray and clock, plus three-finger swipes on a Precision Touchpad.
+  battery, tray and clock, and Pocket, a small launcher behind the rail's logo. Three-finger
+  swipes on a Precision Touchpad stash and take out windows.
 - **Settings with a live preview** of your gutters on both platforms.
 
 ## Keys
@@ -89,7 +91,8 @@ can't do what the spec says, it does the closest thing and its deviation file sa
 
 Installers are collected under [Releases](https://github.com/owlh-tech/owlhtuck/releases). They are early
 test versions. The Mac one is not notarized yet: the first time, macOS blocks it and you choose "Open Anyway"
-under System Settings > Privacy & Security.
+under System Settings > Privacy & Security. The Windows one is not signed yet: when Windows
+warns, choose "More info", then "Run anyway".
 
 Or build from source:
 
@@ -112,7 +115,7 @@ build.cmd
 build\tuck-win.exe
 ```
 
-It lives in the tray as the owl. See [windows/README.md](windows/README.md).
+It lives in the tray. See [windows/README.md](windows/README.md).
 
 ## Repository layout
 
