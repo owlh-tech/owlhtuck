@@ -88,7 +88,12 @@ final class StashController {
     private var ids: [AXWindow: Int] = [:]
     private var nextID = 1
     private var real: [Int: Rect] = [:]              // senast lästa verkliga ram
-    private var enabled = false
+    private var enabled = false {
+        didSet {
+            guard enabled != oldValue else { return }
+            if enabled { EdgeTiling.hold(SystemEdgeTiling.shared) } else { EdgeTiling.release(SystemEdgeTiling.shared) }
+        }
+    }
     private var away = Away()                        // var fönstren från urkopplade skärmar hör hemma
 
     private var dwell: Dwell<String>

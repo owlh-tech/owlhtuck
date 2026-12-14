@@ -4,7 +4,7 @@ import ServiceManagement
 import StashCore
 
 /// Meny-bar-app utan Dock-ikon. Allt arbete sker i StashController.
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status: NSStatusItem!
     private var controller: StashController?     // nil tills Hjälpmedel är påslaget
     private var hotkeys: Hotkeys!
@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         makeMenu()
         if AX.trusted { start() } else { welcome.show() }
     }
+
+    func applicationWillTerminate(_ n: Notification) { EdgeTiling.release(SystemEdgeTiling.shared) }
 
     /// Utan Hjälpmedel går det varken att se eller flytta fönster, och musavlyssningen går inte att skapa.
     /// Därför börjar allt först när behörigheten finns.
@@ -45,7 +47,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeys.bind(key: kVK_ANSI_K, mods: cmdAlt | shiftKey) { [weak self] in self?.controller?.moveFocusedTile(.up) }
         hotkeys.bind(key: kVK_ANSI_L, mods: cmdAlt | shiftKey) { [weak self] in self?.controller?.moveFocusedTile(.right) }
 
-        if EdgeTiling.enabled { askDisableTiling() }
         LoginItem.enableOnFirstLaunch()
     }
 
@@ -84,13 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Inställningar…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Hjälpmedel-behörighet…", action: #selector(trust), keyEquivalent: "")
-        tilingItem = menu.addItem(withTitle: "Stäng av macOS kanttiling (krockar med drag)", action: #selector(disableTiling),
-                                  keyEquivalent: "")
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "Avsluta", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.items.forEach { $0.target = self }
         quit.target = NSApp     // terminate(_:) finns på NSApplication, inte här: med self som mål blev raden död
-        menu.delegate = self
         status.menu = menu
     }
 
@@ -100,27 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return false
     }
 
-    private var tilingItem: NSMenuItem!
     private var settingsWindow: SettingsWindow?
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        tilingItem.isHidden = !EdgeTiling.enabled
-    }
-
-    /// macOS egen tiling tar fönstret när pekaren når sidokanten, där drag-in fäster. Fråga en gång per start.
-    private func askDisableTiling() {
-        let a = NSAlert()
-        a.messageText = "macOS kanttiling är på"
-        a.informativeText = "När du drar ett fönster mot sidokanten tar macOS över och tilar det, och då krockar det med "
-            + "OwlhTuck. Stäng av ”Dra fönster till skärmkanter för att placera dem sida vid sida”? "
-            + "Option-drag och dra mot toppen fungerar som förut."
-        a.addButton(withTitle: "Stäng av")
-        a.addButton(withTitle: "Inte nu")
-        NSApp.activate(ignoringOtherApps: true)
-        if a.runModal() == .alertFirstButtonReturn { EdgeTiling.disable() }
-    }
-
-    @objc func disableTiling() { EdgeTiling.disable() }
 
     @objc func stashLeft()   { controller?.stashFocused(side: .left) }
     @objc func stashRight()  { controller?.stashFocused(side: .right) }
@@ -167,17 +145,30 @@ enum LoginItem {
 }
 
 /// macOS 15+: "Dra fönster till skärmkanter för att placera dem sida vid sida" (Skrivbord och Dock).
-enum EdgeTiling {
-    private static let domain = "com.apple.WindowManager" as CFString
-    private static let key = "EnableTilingByEdgeDrag" as CFString
+/// macOS tar annars fönstret när pekaren når sidokanten, där drag-in fäster.
+final class SystemEdgeTiling: EdgeTilingStore {
+    static let shared = SystemEdgeTiling()
+    private let domain = "com.apple.WindowManager" as CFString
+    private let key = "EnableTilingByEdgeDrag" as CFString
+    private let savedKey = "edgeTilingBefore"
 
-    static var enabled: Bool {
-        (CFPreferencesCopyAppValue(key, domain) as? Bool) ?? true     // saknas nyckeln är det på
+    var system: Bool? {
+        get {
+            CFPreferencesAppSynchronize(domain)
+            return CFPreferencesCopyAppValue(key, domain) as? Bool
+        }
+        set {
+            CFPreferencesSetAppValue(key, newValue.map { $0 as CFBoolean }, domain)
+            CFPreferencesAppSynchronize(domain)
+        }
     }
 
-    static func disable() {
-        CFPreferencesSetAppValue(key, kCFBooleanFalse, domain)
-        CFPreferencesAppSynchronize(domain)
+    var saved: EdgeTilingBefore? {
+        get { UserDefaults.standard.string(forKey: savedKey).flatMap(EdgeTilingBefore.init) }
+        set {
+            UserDefaults.standard.set(newValue?.rawValue, forKey: savedKey)
+            UserDefaults.standard.synchronize()     // på disk innan macOS inställning ändras
+        }
     }
 }
 

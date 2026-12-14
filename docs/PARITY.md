@@ -205,7 +205,6 @@ alone, and one with no owner stays on the screen its app chose.
 |---|---|---|
 | Keep the main window on the stage | Mac only | Windows already reserves the gutters, so maximized and snapped windows stop at the stage |
 | Pointer in the menu bar keeps a stash out | Mac only | Windows has no global menu bar |
-| Ask to turn off edge tiling | Mac only | Windows switches Snap off itself |
 | Size memory only after a press | Mac only | A macOS workaround; Windows knows who resized |
 | Touchpad swipes, Pocket, status panel, hide taskbar, coloured window borders | Windows only | Not possible or not meaningful on macOS |
 | Fills survive a restart | Windows only | Low value; with a main window per screen the start rule decides what is on the stage |
