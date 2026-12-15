@@ -81,15 +81,23 @@ function innerEdgesOf(m, monitors) {
 // on each side and stashed windows tuck DEEP, hanging off the edge with
 // only a strip (and a spine with their name) showing.
 //
+// SIDES: `sides` says which gutters a monitor has (both, left or right), and
+// `monitorSides` (monitor key -> both | left | right) says so for one
+// monitor in its place (sidesOf). A gutter that is off takes no room: the
+// stage runs to that edge.
+//
 // INNER EDGES: an edge that touches another connected monitor (innerEdgesOf).
 // Each monitor is laid out as if it were the only one: its gutters, their
 // widths and its stage are the same. A gutter on an inner left or right edge
-// is kept but takes no stashes (leftOn / rightOn false there, GL / GR still
-// its width), so two monitors side by side stash on their outer sides only
-// and their stages stay clear of the seam. One with neighbours both ways
-// stashes nothing (it still has its stage). A stash never hangs off an
-// inner top or bottom edge either (restY): the corner overhang of the spec
-// is only for free edges.
+// is CONTAINED (containLeft / containRight): a stash there can't hang off
+// the edge as on a free one, where the part hanging off would show on the
+// other monitor and Windows would count the window as being there. It stays
+// on its own monitor, up against the shared edge (pileX), and is not shown
+// there: what shows is a picture of it in its strip (restClip; StashService
+// hands that to Backend, which hides the window and draws the picture:
+// src/Clips.h). The strip looks and moves as on a free edge: the window's
+// far end, sliding out and in. A stash never hangs off an inner top or bottom edge either
+// (restY): the corner overhang of the spec is only for free edges.
 //
 // Sizes in `o` are px at the scale `o.dpi` (the primary's, as StashService
 // makes them). A monitor with its own `dpi` has them all taken to its own
@@ -101,8 +109,8 @@ function innerEdgesOf(m, monitors) {
 // edge gap) and `spineW`, `castGap`.
 //
 // o: { compactMaxWidth, stageMargin, ratio, gutterMin, gutterMax, sides,
-//      minFocusWidth, inset, spinePad, spineW, castGap, gaps: {t, r, b, l},
-//      disabled: [key], dpi }
+//      monitorSides: { key: sides }, minFocusWidth, inset, spinePad, spineW,
+//      castGap, gaps: {t, r, b, l}, disabled: [key], dpi }
 // Returns { zones: id -> zone, primaryId, mainId } plus the main zone's
 // compact, leftOn, rightOn, narrowFallback, GL and GR (the main zone: the
 // primary's, or the first one when the primary is disabled).
@@ -125,18 +133,17 @@ function zonesFor(monitors, o) {
         if (!compact && o.gutterMax > 0) G = Math.min(G, Math.round(o.gutterMax * f))
         if (!compact && o.gutterMin > 0) G = Math.max(G, Math.round(o.gutterMin * f))
         var inner = innerEdgesOf(m, monitors)
-        var l = o.sides !== "right", r = o.sides !== "left", fb = false
+        var sides = sidesOf(o, m)
+        var l = sides !== "right", r = sides !== "left", fb = false
         // Too narrow for both: one gutter goes. The inner one if there is
-        // one (it takes no stashes anyway), else the left, as on one screen.
+        // one (the free edge is the plainer place for a stash), else the
+        // left, as on one screen.
         if (l && r && u.uw - 2 * G - 2 * inset < o.minFocusWidth * f) {
             if (inner.right && !inner.left) r = false
             else l = false
             fb = true
         }
         var GL = l ? G : 0, GR = r ? G : 0
-        // A gutter on an inner edge is kept but stashes nothing.
-        if (inner.left) l = false
-        if (inner.right) r = false
         var z = {
             id: m.id, name: m.name, key: keyOf(m), label: m.label || m.name || m.id, primary: m === primary,
             scale: (m.dpi || o.dpi || 96) / 96, inset: inset, gap: g.t, spineW: spineW, castGap: castGap,
@@ -144,7 +151,13 @@ function zonesFor(monitors, o) {
             uy: u.uy,
             uw: u.uw, uh: u.uh,                    // usable size: what stash sizes are shares of
             compact: compact, leftOn: l, rightOn: r, narrowFallback: fb, GL: GL, GR: GR,
+            G: G,                                  // a gutter's width here, on or off
             innerLeft: inner.left, innerRight: inner.right, innerTop: inner.top, innerBottom: inner.bottom,
+            // A gutter on an inner edge: its stashes stay on this monitor,
+            // shown as their strip only. sl / sr: the usable area's edges,
+            // where such a stash's outer edge rests.
+            containLeft: l && inner.left, containRight: r && inner.right,
+            sl: u.ux, sr: u.ux + u.uw,
             fl: u.ux + inset + GL,                 // hairline edges
             fr: u.ux + u.uw - inset - GR,
             // Compact: where a tucked window's inner edge sits, leaving room
@@ -162,6 +175,13 @@ function zonesFor(monitors, o) {
     return { zones: zones, primaryId: primary.id, mainId: main.id,
              compact: main.compact, leftOn: main.leftOn, rightOn: main.rightOn,
              narrowFallback: main.narrowFallback, GL: main.GL, GR: main.GR }
+}
+
+// Which gutters monitor m has: its own choice (o.monitorSides, by its key)
+// if it has one, else the one for every monitor (o.sides).
+function sidesOf(o, m) {
+    var own = o.monitorSides ? o.monitorSides[keyOf(m)] : undefined
+    return own === "both" || own === "left" || own === "right" ? own : o.sides
 }
 
 function zoneAt(zones, x, y) {
@@ -218,16 +238,54 @@ function hash(s, salt) {
 }
 function unitHash(s, salt) { return (hash(s, salt) % 1000) / 999 }
 
+// A side whose stashes must stay on this monitor: a gutter on an inner edge
+// (zonesFor's containLeft / containRight).
+function contained(z, side) { return side === "left" ? !!z.containLeft : !!z.containRight }
+
 // THE PILE, horizontally: on every screen a stash rests on its side's tuck
 // line, hanging off the screen edge with only a strip showing and room for
 // its spine between it and the hairline (zonesFor's tl / tr). `jitter` (0
 // to 1, a setting) steps each window further out by its own stable amount,
 // up to 18 % of the gutter, so the pile can look organic instead of ruled.
+// tuckEdge: where a stash's strip ends toward the stage.
 var jitterSpan = 0.18
-function pileX(z, side, addr, w, jitter) {
+function tuckEdge(z, side, addr, jitter) {
     var sz = z[side]
     var off = jitter > 0 ? Math.round(jitterSpan * jitter * (sz.x1 - sz.x0) * unitHash(addr, "tuck")) : 0
-    return Math.round(side === "left" ? z.tl - w - off : z.tr + off)
+    return side === "left" ? z.tl - off : z.tr + off
+}
+// On a contained side the window can't hang off the edge: its outer edge
+// rests on the usable area's (sl / sr), all of it on this monitor, and
+// restClip says how wide its strip is. `keep` (px, optional) holds it that
+// far in from the shared edge (keepIn).
+function pileX(z, side, addr, w, jitter, keep) {
+    if (contained(z, side)) return Math.round(side === "left" ? z.sl + (keep || 0) : z.sr - (keep || 0) - w)
+    var e = tuckEdge(z, side, addr, jitter)
+    return Math.round(side === "left" ? e - w : e)
+}
+// The strip of a stash of width w at rest on a contained side: { l, r },
+// px across the window from its left edge (as wide as from the shared edge
+// to the tuck line, at least `minStrip` px). Null when all of it shows: on
+// a free edge, or a window no wider than its strip.
+var minStrip = 8
+function restClip(z, side, addr, w, jitter, keep) {
+    if (!contained(z, side)) return null
+    var e = tuckEdge(z, side, addr, jitter), x = pileX(z, side, addr, w, jitter, keep)
+    var strip = Math.max(minStrip, Math.round(side === "left" ? e - x : x + w - e))
+    if (strip >= w) return null
+    return side === "left" ? { l: 0, r: strip } : { l: w - strip, r: w }
+}
+// A window Windows scales itself (rec.scaled: its program doesn't follow
+// each monitor's scale) must not reach over a shared edge at all, not even
+// with the invisible frame around it: Windows then gives it another size
+// and place altogether (measured: 790 px wide asked for, 1384 got). Such a
+// stash stays this far in from the edge, more than that frame is wide. Its
+// strip is drawn flush with the edge all the same (StashService._pushClips).
+function keepIn(rec, z) { return rec && rec.scaled ? Math.ceil(8 * (z.scale || 1)) : 0 }
+// The part of a placed window (place's result) that shows: all of it, or
+// its strip when it is clipped.
+function shown(p) {
+    return p.clip ? { x: p.x + p.clip.l, y: p.y, w: p.clip.r - p.clip.l, h: p.h } : { x: p.x, y: p.y, w: p.w, h: p.h }
 }
 
 // Top edge at rest. A stash may hang off the top or bottom (a corner is a
@@ -353,14 +411,20 @@ function centred(size, stage, screen) {
 //   tucked          the top edge the pile gave it (pile)
 //   peek, held      slid in until none of it hangs off the work area; a
 //                   stash near a corner comes in diagonally
+// On a contained side a window at rest is clipped: `clip` ({ l, r }, as
+// restClip) is its strip; a window that shows whole has none.
 function place(rec, z, jitter) {
-    var r = rec.rest, side = rec.side, w = r.w, h = r.h
-    var x = pileX(z, side, rec.addr, w, jitter || 0), y = r.y
-    if (rec.pose === "peek" || rec.pose === "held") {
+    var r = rec.rest, side = rec.side, w = r.w, h = r.h, keep = keepIn(rec, z)
+    var x = pileX(z, side, rec.addr, w, jitter || 0, keep), y = r.y
+    var out = rec.pose === "peek" || rec.pose === "held"
+    if (out) {
         x = side === "left" ? Math.max(x, z.left.x0) : Math.min(x, z.right.x1 - w)
         y = h >= z.y1 - z.y0 ? z.y0 : Math.max(z.y0, Math.min(z.y1 - h, y))
     }
-    return { x: Math.round(x), y: Math.round(y), w: w, h: h }
+    var p = { x: Math.round(x), y: Math.round(y), w: w, h: h }
+    var clip = out ? null : restClip(z, side, rec.addr, w, jitter || 0, keep)
+    if (clip) p.clip = clip
+    return p
 }
 
 // ── Aimed swipes ──────────────────────────────────────────────────

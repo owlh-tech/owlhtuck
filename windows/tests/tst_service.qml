@@ -97,7 +97,7 @@ TestCase {
               "b", {}, [mon("A", 0, true), mon("B", 1920)])
         compare(mains(), { A: "b", B: "c" })
         compare(svc.records["a"].monitor, "A")
-        compare(svc.records["a"].side, "left")           // the only side that stashes there
+        compare(svc.records["a"].side, "left")           // the nearer side
         compare(svc.records["d"].monitor, "B")
         compare(svc.records["d"].side, "right")
     }
@@ -561,6 +561,105 @@ TestCase {
         Backend.dropped({ addr: a, x: x, y: y, moved: Math.abs(x - r.x), cx: to[0] + r.w / 2, cy: to[1] + r.h / 2,
                           maxd: Math.abs(x - r.x), ax: r.x, ay: r.y, w0: r.w, h0: r.h, armed: false, resized: false,
                           maximized0: false })
+    }
+
+    // ── Gutters between monitors ──────────────────────────────────
+    // A's right edge touches B: a stash in that gutter can't hang off it.
+    // It stays on A, up against the edge, and only its strip is shown
+    // (Backend.setClips: [l, r, x, right]); out, it is whole.
+    function test_a_stash_at_a_shared_edge_stays_on_its_monitor_clipped() {
+        start([win("a", 300, 100, 800, 600), win("b", 900, 200, 800, 600)], "a", {}, two)
+        var z = svc.zones["A"]
+        verify(z.rightOn && z.containRight && !z.containLeft)
+        compare(svc.records["b"].side, "right")
+        var r = rectOf("b")
+        compare(r.x + r.w, 1920)                          // its outer edge on the shared edge
+        verify(r.x >= 0, "all of it on A")
+        var strip = z.sr - z.tr
+        compare(Backend.clips, { b: [r.w - strip, r.w, z.tr, 1] })
+        compare(svc.status().spines[0].edge, z.tr)        // the spine runs along the strip's end
+        // The pointer on it (after it has been to the stage once: a stash
+        // just put down doesn't peek): whole, and in from the edge like any
+        // stash.
+        Backend.pointer("", "stage")
+        compare(Backend.clips, { b: [r.w - strip, r.w, z.tr, 1] })
+        Backend.pointer("b", "on")
+        compare(Backend.clips, {})
+        compare(rectOf("b").x + rectOf("b").w, z.right.x1)
+        // Back to the stage: its strip again.
+        Backend.pointer("", "stage")
+        compare(Backend.clips, { b: [r.w - strip, r.w, z.tr, 1] })
+        compare(rectOf("b").x + rectOf("b").w, 1920)
+        // A click in it holds it out, whole.
+        Backend.pressed("b")
+        compare(Backend.clips, {})
+        Backend.pressed("")
+        Backend.pointer("", "stage")
+        compare(Backend.clips, { b: [r.w - strip, r.w, z.tr, 1] })
+        // To the free side: it hangs off the edge there, nothing cut.
+        svc.command("left", ["b"])
+        compare(svc.records["b"].side, "left")
+        compare(Backend.clips, {})
+        compare(rectOf("b").x + rectOf("b").w, z.tl)
+        // And out of the stash from the shared edge: whole.
+        svc.command("right", ["b"])
+        compare(Object.keys(Backend.clips), ["b"])
+        svc.command("unstash", ["b"])
+        verify(!stashed("b"))
+        compare(Backend.clips, {})
+    }
+
+    function test_both_gutters_of_both_monitors_take_stashes() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        // B's left gutter is at the shared edge: Win+Alt+H stays on B.
+        svc.command("left", ["c"])
+        compare(svc.records["c"].monitor, "B")
+        compare(svc.records["c"].side, "left")
+        var r = rectOf("c"), z = svc.zones["B"]
+        compare(r.x, 1920)                                // on B, against the shared edge
+        compare(Backend.clips, { c: [0, z.tl - z.sl, z.sl, 0] })
+        // In the hand it is whole; let go where it was, its strip again.
+        Backend.dragHover("left", 1960, 300, "c", 2400, 400, false)
+        compare(Backend.clips, {})
+        Backend.dragIdle()
+        compare(Backend.clips, { c: [0, z.tl - z.sl, z.sl, 0] })
+        // The mode off: every window whole.
+        svc.setEnabled(false)
+        compare(Backend.clips, {})
+    }
+
+    // One monitor's own gutters (monitorSides): B without its left one
+    // hands Win+Alt+H on to A, as a monitor with one side always did.
+    function test_a_monitors_own_gutters() {
+        start([win("a", 300, 100, 800, 600), win("c", 2300, 100, 800, 600, { monitor: "B" })], "a", {}, two)
+        verify(svc.setMonitorSide("kB", "left", false))
+        compare(svc.monitorSides, { kB: "right" })
+        tryVerify(function() { return !svc.zones["B"].leftOn })
+        verify(svc.zones["B"].rightOn && svc.zones["A"].leftOn && svc.zones["A"].rightOn)
+        compare(svc.zones["B"].GL, 0)
+        svc.command("left", ["c"])
+        compare(svc.records["c"].monitor, "A")
+        compare(svc.records["c"].side, "left")
+        compare(Backend.clips, {})                        // A's left edge is free
+        // Its last gutter stays.
+        verify(!svc.setMonitorSide("kB", "right", false))
+        compare(svc.monitorSides, { kB: "right" })
+        // Back on: the same as `sides`, so nothing is kept for it.
+        verify(svc.setMonitorSide("kB", "left", true))
+        compare(svc.monitorSides, {})
+        tryVerify(function() { return JSON.stringify(Backend.files["settings.json"].monitorSides) === "{}" })
+        tryVerify(function() { return svc.zones["B"].leftOn })
+        // A stash in a gutter that is switched off moves to the other one.
+        svc.command("left", ["c"])
+        tryCompare(svc.records["c"], "monitor", "A")
+        svc.command("unstash", ["c"])
+        var b = win("d", 2300, 100, 800, 600, { monitor: "B" })
+        open(b)
+        svc.command("left", ["d"])
+        compare(svc.records["d"].monitor, "B")
+        verify(svc.setValue("monitorSides", { kB: "right" }))
+        tryCompare(svc.records["d"], "side", "right")
+        compare(Backend.clips, {})
     }
 
     function test_a_window_dropped_on_an_empty_stage_of_another_monitor_fills_it() {

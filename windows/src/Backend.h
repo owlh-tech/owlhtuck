@@ -2,6 +2,7 @@
 
 #include "AppBar.h"
 #include "Hooks.h"
+#include "Clips.h"
 #include "Motion.h"
 #include "PocketHosting.h"
 #include "StallWatch.h"
@@ -70,6 +71,13 @@ public:
     Q_INVOKABLE void apply(const QVariantList &ops);
     // Phase 4: the same ops, animated.
     Q_INVOKABLE void animate(const QVariantList &ops, int ms);
+    // The stashes that show as a strip at a shared edge (Clips.h): hwnd ->
+    // [l, r, x, right], the part of the window that is its strip, in px
+    // across its visible bounds, where on the screen the strip's left edge
+    // is, and whether the shared edge is to its right.
+    // One clipped now and not named is made whole. The change slides over
+    // `ms`, in step with a move animated over the same time.
+    Q_INVOKABLE void setClips(const QVariantMap &clips, int ms);
     // The gutters' AppBars, per monitor: [{ id, left, right }] (widths in
     // physical px, 0 for none); a monitor not listed gets none.
     Q_INVOKABLE void setGutters(const QVariantList &list);
@@ -264,6 +272,7 @@ private:
     QWinEventNotifier *m_touchpadWatch = nullptr;
     void watchTouchpad();
     Motion m_motion{ &m_win };
+    Clips m_clips;
     QSet<HWND> m_stashes;
     StashBorders m_borders{ [this](const QStringList &hwnds) {
         if (hwnds.isEmpty()) m_store.remove(QStringLiteral("borders.json"));

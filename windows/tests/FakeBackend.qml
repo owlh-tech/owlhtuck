@@ -67,7 +67,7 @@ QtObject {
     function reset() {
         clients = []; monitors = []; active = ""; files = ({})
         ops = []; moves = []; focuses = []; dialogs = ({}); tracking = ({})
-        lag = false; flying = []; badgeWatch = false
+        lag = false; flying = []; badgeWatch = false; clips = ({})
     }
     function client(h) {
         for (var i = 0; i < clients.length; i++) if (clients[i].addr === h) return clients[i]
@@ -144,6 +144,9 @@ QtObject {
     function dialogInfo(h) { return dialogs[h] || ({}) }
     function focus(h) { focuses.push(h); raise(h, true); return true }
     function setTracking(t) { tracking = t }
+    // The stashes shown as a strip at a shared edge, as last asked: hwnd -> [l, r, x, right].
+    property var clips: ({})
+    function setClips(c, ms) { clips = JSON.parse(JSON.stringify(c)) }
     function setGutters(list) {}
     function setTopBars(list, bottom) {}
     function topBar(id) { return { x: 0, y: 0, w: 0, h: 0 } }

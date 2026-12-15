@@ -27,6 +27,7 @@ qt_add_executable(tuck-win WIN32
     src/Windows.h src/Windows.cpp
     src/AppBar.h src/AppBar.cpp
     src/Motion.h src/Motion.cpp
+    src/ClipHosts.h src/Clips.h src/Clips.cpp
     src/Store.h src/Store.cpp
     src/Surface.h src/Surface.cpp
     src/Status.h src/Status.cpp

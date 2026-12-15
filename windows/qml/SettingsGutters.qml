@@ -23,7 +23,11 @@ Column {
         width: parent.width
         glyph: ""
         title: "Sides"
-        description: "Where stashed windows are kept"
+        description: pane.page.multiMonitor
+            ? (pane.page.ownSides > 0
+               ? "On every monitor, but " + pane.page.count(pane.page.ownSides, "monitor has", "monitors have") + " its own (Monitors)"
+               : "On every monitor. One monitor's own are set under Monitors")
+            : "Where stashed windows are kept"
         SettingsCard {
             width: parent.width
             sub: true

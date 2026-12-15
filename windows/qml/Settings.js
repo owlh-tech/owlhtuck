@@ -6,8 +6,8 @@
 
 // The plain settings, as `set <key> <value>`, settings.json and the settings
 // window take them: a range for numbers, the choices for strings, or "bool".
-// `enabled`, `exclude`, `disabledMonitors`, `borderColors` and the
-// remembered sizes are kept apart.
+// `enabled`, `exclude`, `disabledMonitors`, `monitorSides`, `borderColors`
+// and the remembered sizes are kept apart.
 var SPEC = {
     sides:           ["both", "left", "right"],
     ratio:           [0.10, 0.30],     // gutter width per side, of the usable width
@@ -138,12 +138,67 @@ function withMonitor(disabled, key, on) {
     return out
 }
 
+// The gutters of single monitors (`monitorSides`): monitor key -> "both",
+// "left" or "right", for the monitors whose gutters differ from `sides`.
+// From settings.json (an object), `set monitorSides` (JSON) or the settings
+// window; what isn't a key and one of the three is left out. Undefined if
+// `v` isn't a map at all.
+function monitorSides(v) {
+    if (v === undefined || v === null) return undefined
+    if (typeof v === "string") {
+        var t = v.trim()
+        if (t === "") return {}
+        try { v = JSON.parse(t) } catch (e) { return undefined }
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined
+    var out = {}
+    for (var k in v) {
+        var key = ("" + k).trim()
+        if (key !== "" && SPEC.sides.indexOf(v[k]) >= 0) out[key] = v[k]
+    }
+    return out
+}
+
+// Two such maps that say the same.
+function sameSides(a, b) {
+    if (!a || !b) return false
+    var ka = Object.keys(a), kb = Object.keys(b)
+    if (ka.length !== kb.length) return false
+    for (var i = 0; i < ka.length; i++) if (a[ka[i]] !== b[ka[i]]) return false
+    return true
+}
+
+// The gutters monitor `key` has: its own in `map`, else `sides`.
+function sidesOfMonitor(map, sides, key) {
+    var own = map ? map[key] : undefined
+    return SPEC.sides.indexOf(own) >= 0 ? own : sides
+}
+
+// One gutter (`side`: left | right) of one monitor switched on or off: the
+// new map. A monitor's last gutter can't be switched off (null), as `sides`
+// can't be neither. A choice that says what `sides` says is not kept, so
+// that monitor follows `sides` again.
+function withMonitorSide(map, sides, key, side, on) {
+    if (!key || (side !== "left" && side !== "right")) return null
+    var now = sidesOfMonitor(map, sides, key)
+    var l = now !== "right", r = now !== "left"
+    if (side === "left") l = !!on
+    else r = !!on
+    var v = sidesFor(l, r)
+    if (v === null) return null
+    var out = {}
+    for (var k in (map || {})) if (k !== key) out[k] = map[k]
+    if (v !== sides) out[key] = v
+    return out
+}
+
 // An older settings.json as today's. Safe to run on its own output.
 //   motion (bool)     -> motionMs: 0 when it was off, else 500
 //   openOnStage       -> fillNewWindows (a new window always opens on the
 //                     stage now; the setting only says whether it fills it)
 //   gutterTint        dropped
-//   innerEdges        dropped (an inner edge's gutter never takes stashes)
+//   innerEdges        dropped (a gutter on an inner edge is like any other
+//                     now: its stashes are clipped to their strip)
 //   sizes {rw, rh}    handed back as legacySizes (gutter units: only the
 //                     service knows the screen to convert them with)
 //   exclude           without the built-ins, the rest once each

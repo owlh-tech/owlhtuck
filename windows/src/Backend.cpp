@@ -218,6 +218,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
 
 Backend::~Backend()
 {
+    m_clips.release();       // no stash stays hidden behind its strip without us
     m_borders.clear();
     m_win.setPeek(true);
     suppressSnap(false);
@@ -259,11 +260,30 @@ void Backend::apply(const QVariantList &ops)
     QElapsedTimer t;
     t.start();
     m_motion.cancelMoves(ops);
+    m_clips.follow(0);
     m_win.apply(ops);
     if (debug() && t.elapsed() > 100) qWarning("[slow] apply of %d ops %lld ms", int(ops.size()), t.elapsed());
 }
 
-void Backend::animate(const QVariantList &ops, int ms) { m_motion.animate(ops, ms); }
+void Backend::animate(const QVariantList &ops, int ms)
+{
+    m_clips.follow(ms);      // the clipped stashes' pictures go with their windows
+    m_motion.animate(ops, ms);
+}
+
+void Backend::setClips(const QVariantMap &clips, int ms)
+{
+    QHash<HWND, Clips::Range> want;
+    for (auto it = clips.cbegin(); it != clips.cend(); ++it) {
+        HWND h = Windows::fromHex(it.key());
+        QVariant v = it.value();
+        if (v.metaType() == QMetaType::fromType<QJSValue>()) v = v.value<QJSValue>().toVariant();
+        const QVariantList r = v.toList();
+        if (!h || r.size() != 4 || r[1].toInt() <= r[0].toInt()) continue;
+        want.insert(h, { r[0].toInt(), r[1].toInt(), r[2].toInt(), r[3].toInt() != 0 });
+    }
+    m_clips.set(want, ms);
+}
 
 namespace {
 

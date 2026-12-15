@@ -381,7 +381,7 @@ TestCase {
         page.monitors = twoMonitors
         waitForRendering(page)
         verify(p.visible && !one.visible)
-        compare(_titles(), [], "no card for inner edges: their gutters never take stashes")
+        compare(_titles(), [], "no cards: the monitors and their gutters are picked on the drawing")
         // Drawn where they sit: the second to the right of the first, lower
         // down, and smaller.
         var t = _tiles()
@@ -433,6 +433,61 @@ TestCase {
         _show("General")
         mouseClick(_button("Reset to defaults"))
         compare(page.val("disabledMonitors"), [])
+    }
+
+    function _strips(tile) { return _all(tile, function(c) { return c.objectName === "gutterStrip" }) }
+
+    // Each monitor with tuck shows its two gutters; a click on one turns
+    // it on or off for that monitor, into the draft.
+    function test_monitor_gutters() {
+        _show("Monitors")
+        page.monitors = twoMonitors
+        waitForRendering(page)
+        var t = _tiles()
+        var a = _strips(t[0]), b = _strips(t[1])
+        compare([a.length, b.length], [2, 2])
+        compare([b[0].side, b[1].side], ["left", "right"])
+        verify(a[0].on && a[1].on && b[0].on && b[1].on)
+        verify(b[0].x < b[1].x)
+        compare(page.gutters["k2"].left, true)
+        // The second monitor's left gutter (at the shared edge) off.
+        mouseClick(b[0])
+        compare(page.val("monitorSides"), { k2: "right" })
+        compare(page.pending, 1)
+        compare(svc.monitorSides, {})
+        verify(!b[0].on && b[1].on && a[0].on && a[1].on)
+        // Its last gutter can't go: the strip takes no click.
+        verify(!b[1].free && b[0].free)
+        mouseClick(b[1])
+        compare(page.val("monitorSides"), { k2: "right" })
+        verify(!page.putMonitorSide("k2", "right", false))
+        verify(!page.putMonitorSide("nope", "left", false))
+        // On again: back where the service is.
+        mouseClick(b[0])
+        compare(page.pending, 0)
+        verify(b[0].on && b[1].free)
+        // Apply hands it over; the Gutters page says a monitor has its own.
+        mouseClick(a[1])
+        mouseClick(findChild(page, "applyButton"))
+        compare(_called("setValues"), [["setValues", { monitorSides: { k1: "left" } }, undefined]])
+        compare(svc.monitorSides, { k1: "left" })
+        compare(page.pending, 0)
+        verify(a[0].on && !a[1].on)
+        compare(page.ownSides, 1)
+        // `sides` is for the monitors without a choice of their own.
+        page.put("sides", "right")
+        verify(a[0].on && !a[1].on && !b[0].on && b[1].on)
+        // A choice that says what `sides` says is not kept.
+        verify(page.putMonitorSide("k1", "left", false) === false)      // its last
+        verify(page.putMonitorSide("k1", "right", true))
+        verify(page.putMonitorSide("k1", "left", false))
+        compare(page.val("monitorSides"), {})
+        page.discard()
+        // A monitor without tuck shows no gutters.
+        mouseClick(t[1])
+        verify(!t[1].on)
+        compare(_strips(t[1]).length, 0)
+        page.discard()
     }
 
     function test_monitor_keys_kept() {

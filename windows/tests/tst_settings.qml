@@ -223,8 +223,9 @@ TestCase {
         compare(S.nextSwatch(all), S.SWATCHES[0])
     }
 
-    // innerEdges is gone (an inner edge's gutter never takes stashes): an
-    // older file's value is dropped, and it is no setting any more.
+    // innerEdges is gone (a gutter on an inner edge is like any other, its
+    // stashes clipped): an older file's value is dropped, and it is no
+    // setting any more.
     function test_inner_edges_gone() {
         verify(S.DEFAULTS.innerEdges === undefined)
         verify(S.valid("innerEdges", "contained") === undefined)
@@ -263,5 +264,49 @@ TestCase {
         compare(S.withMonitor(["a", "b"], "a", true), ["b"])
         compare(S.withMonitor(["a"], "a", false), ["a"])
         compare(S.withMonitor([], "a", true), [])
+    }
+
+    // monitorSides is kept apart too: monitor key -> both | left | right,
+    // for the monitors whose gutters differ from `sides`.
+    function test_monitor_sides() {
+        verify(S.SPEC.monitorSides === undefined)
+        verify(S.valid("monitorSides", {}) === undefined)
+        verify(S.RESET.indexOf("monitorSides") < 0)
+        compare(S.monitorSides({ a: "left", b: "none", c: 3, " d ": "both", "": "right" }), { a: "left", d: "both" })
+        var path = "\\\\?\\DISPLAY#DEL4321#5&1a2b#0#{e6f07b5f}"
+        var one = {}
+        one[path] = "right"
+        compare(S.monitorSides(JSON.stringify(one)), one)
+        compare(S.monitorSides(""), {})
+        compare(S.monitorSides("{}"), {})
+        verify(S.monitorSides("{broken") === undefined)
+        verify(S.monitorSides(["a"]) === undefined)
+        verify(S.monitorSides(null) === undefined)
+        verify(S.monitorSides(undefined) === undefined)
+        verify(S.sameSides({ a: "left", b: "both" }, { b: "both", a: "left" }))
+        verify(!S.sameSides({ a: "left" }, { a: "right" }))
+        verify(!S.sameSides({ a: "left" }, {}))
+        verify(S.sameSides({}, {}))
+        // A monitor's own choice, else `sides`.
+        compare(S.sidesOfMonitor({ a: "left" }, "both", "a"), "left")
+        compare(S.sidesOfMonitor({ a: "left" }, "both", "b"), "both")
+        compare(S.sidesOfMonitor(undefined, "right", "b"), "right")
+        compare(S.sidesOfMonitor({ a: "odd" }, "right", "a"), "right")
+        // One gutter switched: kept only where it differs from `sides`.
+        compare(S.withMonitorSide({}, "both", "a", "right", false), { a: "left" })
+        compare(S.withMonitorSide({ a: "left" }, "both", "a", "right", true), {})
+        compare(S.withMonitorSide({ a: "left", b: "right" }, "both", "a", "right", true), { b: "right" })
+        compare(S.withMonitorSide({}, "left", "a", "right", true), { a: "both" })
+        compare(S.withMonitorSide({ a: "both" }, "left", "a", "left", false), { a: "right" })
+        compare(S.withMonitorSide({}, "both", "a", "left", true), {})
+        // A monitor's last gutter stays.
+        verify(S.withMonitorSide({ a: "left" }, "both", "a", "left", false) === null)
+        verify(S.withMonitorSide({}, "right", "a", "right", false) === null)
+        verify(S.withMonitorSide({}, "both", "", "left", false) === null)
+        verify(S.withMonitorSide({}, "both", "a", "top", false) === null)
+        // What it is given is left as it was.
+        var given = { a: "left" }
+        S.withMonitorSide(given, "both", "a", "right", true)
+        compare(given, { a: "left" })
     }
 }

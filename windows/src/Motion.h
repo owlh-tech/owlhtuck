@@ -40,6 +40,14 @@ class Windows;
 // (The plan's first choice, DWM thumbnails flown over a parked window, is
 // kept as a spike in tools/spike-thumbnail.ps1: it can't be checked from a
 // screenshot, because GDI capture doesn't see thumbnails.)
+// The frame clock and the curve, for whatever else moves in step with the
+// windows (Clips).
+namespace Frame {
+double now();              // ms, on a steady clock
+void wait();               // until the next frame DWM composes
+double eased(double t);    // tuck's ease-out for a time fraction 0..1
+}
+
 class Motion
 {
 public:

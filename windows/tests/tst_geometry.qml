@@ -62,12 +62,14 @@ TestCase {
     function pair() { return [at("A", 0, 0, 3440, 1440, { primary: true }), at("B", 3440, 0, 3440, 1440)] }
 
     // Side by side: each laid out as if it were alone, gutters and stage
-    // alike, but only the outer gutters take stashes.
+    // alike. The gutters at the shared edge take stashes too, contained.
     function test_side_by_side() {
         var r = Geo.zonesFor(pair(), opts({}))
         var a = r.zones["A"], b = r.zones["B"]
         verify(a.innerRight && !a.innerLeft && b.innerLeft && !b.innerRight)
-        verify(a.leftOn && !a.rightOn && !b.leftOn && b.rightOn)
+        verify(a.leftOn && a.rightOn && b.leftOn && b.rightOn)
+        verify(!a.containLeft && a.containRight && b.containLeft && !b.containRight)
+        compare([a.sl, a.sr, b.sl, b.sr], [0, 3440, 3440, 6880])
         compare([a.GL, a.GR, b.GL, b.GR], [420, 420, 420, 420])
         // The same stage as on its own: clear of the seam.
         var alone = Geo.zonesFor([mon(3440)], opts({})).zones["A"]
@@ -75,25 +77,147 @@ TestCase {
         compare([b.fl, b.fr], [3440 + alone.fl, 3440 + alone.fr])
         verify(a.primary && !b.primary)
         compare([a.key, b.key, b.label], ["kA", "kB", "B"])
-        // A drop is judged by each zone's own sides: the inner gutters are
-        // no side, so a drop there is on the stage.
-        compare(Geo.classify(r.zones, 3440 + 100, 500).side, "focus")
+        // A drop is judged by each zone's own sides: the gutters at the
+        // shared edge are sides like the outer ones.
+        compare(Geo.classify(r.zones, 3440 + 100, 500).side, "left")
+        compare(Geo.classify(r.zones, 3440 + 100, 500).zone.id, "B")
         compare(Geo.classify(r.zones, 6880 - 50, 500).side, "right")
         compare(Geo.classify(r.zones, 50, 500).side, "left")
-        compare(Geo.classify(r.zones, 3440 - 50, 500).side, "focus")
+        compare(Geo.classify(r.zones, 3440 - 50, 500).side, "right")
+        compare(Geo.classify(r.zones, 3440 - 50, 500).zone.id, "A")
         compare(Geo.classify(r.zones, 9000, 500).side, "none")
     }
 
-    // Stashing toward a side with no stashes: on to the nearest monitor
-    // that way whose gutter on that side takes them.
+    // A stash in a gutter at a shared edge stays on its own monitor: its
+    // outer edge on the shared edge, shown as the strip a stash on a
+    // free edge shows. Out (peek, held), it is whole and where any stash is.
+    function test_contained() {
+        var r = Geo.zonesFor(pair(), opts({}))
+        var a = r.zones["A"], b = r.zones["B"]
+        verify(Geo.contained(a, "right") && !Geo.contained(a, "left"))
+        verify(Geo.contained(b, "left") && !Geo.contained(b, "right"))
+        // A free edge: hanging off it, on the tuck line, nothing cut.
+        compare(Geo.pileX(a, "left", "w", 1000, 0), a.tl - 1000)
+        compare(Geo.pileX(b, "right", "w", 1000, 0), b.tr)
+        verify(Geo.restClip(a, "left", "w", 1000, 0) === null)
+        verify(Geo.restClip(b, "right", "w", 1000, 0) === null)
+        // The shared edge: all of the window on its own monitor.
+        compare(Geo.pileX(a, "right", "w", 1000, 0), 3440 - 1000)
+        compare(Geo.pileX(b, "left", "w", 1000, 0), 3440)
+        // What shows is the gutter's strip, from the edge to the tuck line:
+        // as wide as the strip on the free side of the same monitor.
+        var free = a.tl - a.sl                       // A's left strip
+        compare(Geo.restClip(a, "right", "w", 1000, 0), { l: 1000 - free, r: 1000 })
+        compare(Geo.restClip(b, "left", "w", 1000, 0), { l: 0, r: free })
+        compare(a.sr - a.tr, free)
+        // Jitter steps the strip's end out, as it steps a free stash out.
+        var e = Geo.tuckEdge(b, "left", "w", 1)
+        verify(e <= b.tl)
+        compare(Geo.restClip(b, "left", "w", 1000, 1).r, e - b.sl)
+        // A window no wider than the strip shows whole.
+        verify(Geo.restClip(b, "left", "w", free, 0) === null)
+        verify(Geo.restClip(b, "left", "w", free - 20, 0) === null)
+
+        var rec = { addr: "w", side: "left", pose: "rest", rest: { x: 0, y: 300, w: 1000, h: 600 } }
+        var p = Geo.place(rec, b, 0)
+        compare([p.x, p.y, p.w, p.h], [3440, 300, 1000, 600])
+        compare(p.clip, { l: 0, r: free })
+        compare(Geo.shown(p), { x: 3440, y: 300, w: free, h: 600 })
+        verify(p.x >= b.mx && p.x + p.w <= b.mx + b.mw, "on its own monitor")
+        rec.pose = "tucked"
+        compare(Geo.place(rec, b, 0).clip, { l: 0, r: free })
+        rec.pose = "landing"
+        compare(Geo.place(rec, b, 0).clip, { l: 0, r: free })
+        // Out: whole, in from the edge by the gap, as on a free side.
+        rec.pose = "peek"
+        p = Geo.place(rec, b, 0)
+        verify(p.clip === undefined)
+        compare(p.x, b.left.x0)
+        compare(Geo.shown(p), { x: b.left.x0, y: 300, w: 1000, h: 600 })
+        rec.pose = "held"
+        verify(Geo.place(rec, b, 0).clip === undefined)
+        // The right gutter of A, the other way round.
+        var q = Geo.place({ addr: "v", side: "right", pose: "rest", rest: { x: 0, y: 100, w: 800, h: 500 } }, a, 0)
+        compare(q.x, 3440 - 800)
+        compare(q.clip, { l: 800 - free, r: 800 })
+        compare(Geo.shown(q), { x: a.tr, y: 100, w: free, h: 500 })
+        // A free side places and shows as it always did.
+        var f = Geo.place({ addr: "u", side: "left", pose: "rest", rest: { x: 0, y: 100, w: 800, h: 500 } }, a, 0)
+        verify(f.clip === undefined)
+        compare(f.x, a.tl - 800)
+        // The spine runs along the strip's end either way.
+        compare(Geo.spineEdge("left", [Geo.shown(p = Geo.place(rec = { addr: "w", side: "left", pose: "rest",
+                rest: { x: 0, y: 300, w: 1000, h: 600 } }, b, 0))], { a: 300, len: 600 }), b.tl)
+    }
+
+    // A window Windows scales itself stays clear of the shared edge, frame
+    // and all: further in by 8 px at the monitor's scale, its strip that
+    // much narrower. On a free edge it is like any other.
+    function test_scaled_window_keeps_clear_of_the_shared_edge() {
+        var r = Geo.zonesFor([at("A", 0, 0, 3440, 1440, { primary: true }), at("B", 3440, 0, 3840, 2160, { dpi: 144 })],
+                             opts({ dpi: 96 }))
+        var a = r.zones["A"], b = r.zones["B"]
+        var rec = { addr: "w", side: "left", pose: "rest", scaled: true, rest: { x: 0, y: 300, w: 1000, h: 600 } }
+        compare(Geo.keepIn(rec, b), 12)
+        compare(Geo.keepIn(rec, a), 8)
+        compare(Geo.keepIn({ addr: "v" }, b), 0)
+        var p = Geo.place(rec, b, 0)
+        compare(p.x, 3440 + 12)
+        compare(p.clip, { l: 0, r: b.tl - b.sl - 12 })
+        compare(Geo.shown(p).x + Geo.shown(p).w, b.tl)            // the strip still ends on the tuck line
+        var q = Geo.place({ addr: "w", side: "right", pose: "rest", scaled: true, rest: { x: 0, y: 300, w: 1000, h: 600 } }, a, 0)
+        compare(q.x + q.w, 3440 - 8)
+        compare(Geo.shown(q).x, a.tr)
+        compare(Geo.shown(q).w, a.sr - a.tr - 8)
+        // Out, and on a free edge: as any window.
+        rec.pose = "peek"
+        compare(Geo.place(rec, b, 0).x, b.left.x0)
+        var f = Geo.place({ addr: "w", side: "left", pose: "rest", scaled: true, rest: { x: 0, y: 300, w: 1000, h: 600 } }, a, 0)
+        compare(f.x, a.tl - 1000)
+        verify(f.clip === undefined)
+    }
+
+    // A monitor's own gutters (monitorSides) stand over `sides`.
+    function test_monitor_sides() {
+        var r = Geo.zonesFor(pair(), opts({ monitorSides: { kA: "left", kB: "both" } }))
+        var a = r.zones["A"], b = r.zones["B"]
+        verify(a.leftOn && !a.rightOn && b.leftOn && b.rightOn)
+        compare([a.GL, a.GR, b.GL, b.GR], [420, 0, 420, 420])
+        verify(!a.containRight && b.containLeft)          // no gutter, nothing to contain
+        compare(a.fr, 3440 - 6)                           // the stage runs to that edge
+        compare(a.G, 420)                                 // a gutter's width here, on or off
+        // `sides` for a monitor without its own; its own even against it.
+        r = Geo.zonesFor(pair(), opts({ sides: "right", monitorSides: { kB: "left" } }))
+        verify(!r.zones["A"].leftOn && r.zones["A"].rightOn)
+        verify(r.zones["B"].leftOn && !r.zones["B"].rightOn)
+        // Anything else is no choice: `sides`.
+        r = Geo.zonesFor(pair(), opts({ monitorSides: { kA: "none", kB: 3 } }))
+        verify(r.zones["A"].leftOn && r.zones["A"].rightOn && r.zones["B"].leftOn && r.zones["B"].rightOn)
+        compare(Geo.sidesOf(opts({ sides: "left", monitorSides: { kA: "right" } }), pair()[0]), "right")
+        compare(Geo.sidesOf(opts({ sides: "left" }), pair()[0]), "left")
+        // Stashing toward a side a monitor has switched off goes on to the
+        // nearest one that way that has it.
+        r = Geo.zonesFor(pair(), opts({ monitorSides: { kB: "right" } }))
+        compare(Geo.sideZone(r.zones, r.zones["B"], "left").id, "A")
+        compare(Geo.sideZone(r.zones, r.zones["B"], "right").id, "B")
+    }
+
+    // Stashing toward a side a monitor has no gutter on: on to the nearest
+    // monitor that way that has one.
     function test_side_zone() {
         var ms = [at("A", 0, 0, 2560, 1440), at("B", 2560, 0, 3440, 1440, { primary: true }), at("C", 6000, 0, 2560, 1440)]
-        var zs = Geo.zonesFor(ms, opts({})).zones
-        compare(Geo.sideZone(zs, zs["B"], "left").id, "A")
+        // Every gutter on: each monitor takes its own.
+        var all = Geo.zonesFor(ms, opts({})).zones
+        compare(Geo.sideZone(all, all["B"], "left").id, "B")
+        compare(Geo.sideZone(all, all["C"], "left").id, "C")
+        // B without gutters at the shared edges (it keeps one: its left),
+        // C and A with the outer ones only.
+        var zs = Geo.zonesFor(ms, opts({ monitorSides: { kA: "left", kB: "left", kC: "right" } })).zones
+        compare(Geo.sideZone(zs, zs["B"], "left").id, "B")
         compare(Geo.sideZone(zs, zs["B"], "right").id, "C")
-        compare(Geo.sideZone(zs, zs["C"], "left").id, "A")       // past B, which takes none
+        compare(Geo.sideZone(zs, zs["C"], "left").id, "B")       // the nearest that way
         compare(Geo.sideZone(zs, zs["A"], "left").id, "A")       // its own
-        compare(Geo.sideZone(zs, zs["A"], "right").id, "C")
+        compare(Geo.sideZone(zs, zs["A"], "right").id, "C")      // past B, which has none there
         // Only the left side on: nothing to the right of C takes stashes.
         var l = Geo.zonesFor(ms, opts({ sides: "left" })).zones
         verify(Geo.sideZone(l, l["C"], "right") === null)
@@ -109,7 +233,7 @@ TestCase {
     function test_compact_side_by_side() {
         var ms = [at("A", 0, 0, 1920, 1200, { primary: true }), at("B", 1920, 0, 1920, 1200)]
         var a = Geo.zonesFor(ms, opts({})).zones["A"]
-        verify(a.compact && a.leftOn && !a.rightOn)
+        verify(a.compact && a.leftOn && a.rightOn && a.containRight)
         compare([a.GL, a.GR], [100, 100])
         compare(a.fr, 1920 - 6 - 100)
     }
@@ -141,28 +265,28 @@ TestCase {
         verify(laid[0].y >= b.y0, "back off B's top")
     }
 
-    // Three in a row: the middle one has neighbours both ways, so it stashes
-    // nothing (its gutters and stage are as if it were alone); a
-    // switched-off neighbour still counts as one.
+    // Three in a row: the middle one has neighbours both ways, so both its
+    // gutters are contained (its gutters and stage are as if it were
+    // alone); a switched-off neighbour still counts as one.
     function test_three_in_a_row() {
         var ms = [at("A", 0, 0, 2560, 1440), at("B", 2560, 0, 3440, 1440, { primary: true }), at("C", 6000, 0, 2560, 1440)]
         var r = Geo.zonesFor(ms, opts({}))
         var b = r.zones["B"]
-        verify(!b.leftOn && !b.rightOn)
+        verify(b.leftOn && b.rightOn && b.containLeft && b.containRight)
         compare([b.GL, b.GR], [420, 420])
         compare([b.fl, b.fr], [2560 + 6 + 420, 6000 - 6 - 420])
-        verify(r.zones["A"].leftOn && !r.zones["A"].rightOn)
-        verify(!r.zones["C"].leftOn && r.zones["C"].rightOn)
+        verify(r.zones["A"].leftOn && r.zones["A"].rightOn && r.zones["A"].containRight && !r.zones["A"].containLeft)
+        verify(r.zones["C"].leftOn && r.zones["C"].rightOn && r.zones["C"].containLeft && !r.zones["C"].containRight)
         compare(r.mainId, "B")
-        verify(!r.leftOn && !r.rightOn)                          // the main zone's, as the service shows
+        verify(r.leftOn && r.rightOn)                            // the main zone's, as the service shows
         // B switched off: no zone, but A and C still don't hang into it.
         var d = Geo.zonesFor(ms, opts({ disabled: ["kB"] }))
         compare(Object.keys(d.zones).sort(), ["A", "C"])
-        verify(!d.zones["A"].rightOn && d.zones["A"].innerRight)
-        verify(!d.zones["C"].leftOn && d.zones["C"].innerLeft)
+        verify(d.zones["A"].containRight && d.zones["A"].innerRight)
+        verify(d.zones["C"].containLeft && d.zones["C"].innerLeft)
         compare(d.primaryId, "B")                                // still named, without a zone
         compare(d.mainId, "A")                                   // the first zone stands in
-        verify(d.leftOn && !d.rightOn)
+        verify(d.leftOn && d.rightOn)
         compare(d.zones["A"].GR, 100)                            // still kept clear of B
     }
 
@@ -175,7 +299,8 @@ TestCase {
         verify(!r.compact)
         verify(a.innerLeft && l.innerRight)                       // overlapping only in part
         compare([a.GL, a.GR, l.GL, l.GR], [420, 420, 100, 100])
-        verify(!a.leftOn && a.rightOn && l.leftOn && !l.rightOn)
+        verify(a.leftOn && a.rightOn && l.leftOn && l.rightOn)
+        verify(a.containLeft && !a.containRight && l.containRight && !l.containLeft)
         // A 4K screen at 150 % shows 2560 px: compact, its sizes at its scale.
         var k = Geo.zonesFor([ms[0], at("K", 3440, 0, 3840, 2160, { dpi: 144 })], opts({ dpi: 96 })).zones["K"]
         verify(k.compact)
@@ -191,7 +316,7 @@ TestCase {
         var r = Geo.zonesFor(ms, opts({ disabled: ["kA", "kB"] }))
         compare(Object.keys(r.zones), ["B"])
         verify(r.zones["B"].primary)
-        verify(!r.zones["B"].leftOn && r.zones["B"].rightOn)     // A is still its neighbour
+        verify(r.zones["B"].leftOn && r.zones["B"].containLeft)  // A is still its neighbour
         function ids(list) { return list.map(function(m) { return m.id }) }
         compare(ids(Geo.enabledMonitors(ms, ["kA", "kB"])), ["B"])
         compare(ids(Geo.enabledMonitors(ms, ["kB"])), ["A"])

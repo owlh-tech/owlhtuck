@@ -88,8 +88,9 @@ unread badges on spines, the app colour, animation time; Reset to
 defaults), **Gutters** (sides, width on large and small screens, the cap on
 large screens, the line around the stage), **Stashes** (default size,
 minimum height, stagger, remembered sizes), **Monitors** (drawn as they are
-arranged; a click switches tuck on or off on one; with one monitor
-connected it says so), **Apps** (apps that are never stashed, and your own
+arranged, each with its gutters as strips on its sides; a click on a monitor
+switches tuck on or off there, a click on a strip that gutter; with one
+monitor connected it says so), **Apps** (apps that are never stashed, and your own
 app colours; Add app lists the apps with a window open), **Rail** (the rail,
 its position, the Start button, where Pocket opens, hiding the taskbar) and
 **Keyboard** (Win+Alt+H / L taking the app's windows, and every shortcut
@@ -273,6 +274,8 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   colorful: the Start button's squares in the accent colour or Windows' four
   colours), `pocketScreen` (cursor | primary | a monitor's key: where
   Pocket opens), `disabledMonitors` (monitor device paths tuck is off on),
+  `monitorSides` (monitor device path -> both | left | right, for the
+  monitors whose gutters differ from `sides`),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizesByScreen` (remembered
   sizes in px, per app and screen size), `sizeShares` (sizes remembered

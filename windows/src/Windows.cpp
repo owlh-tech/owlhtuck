@@ -570,6 +570,11 @@ QVariantMap Windows::snapshot(const QSet<HWND> &stashes)
         c.insert("eligible", cloaked == 0 && !p.exe.isEmpty() && (m_selfElevated || !p.elevated)
                              && !IsHungAppWindow(h));
         c.insert("resizable", bool(st & WS_THICKFRAME));
+        // Windows scales it itself: its program doesn't follow each
+        // monitor's scale. Such a window gets another size and place
+        // altogether when its rect reaches over an edge between monitors.
+        c.insert("scaled", GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(h))
+                               != DPI_AWARENESS_PER_MONITOR_AWARE);
         c.insert("dialog", dialogLike(h));
         c.insert("topmost", bool(ex & WS_EX_TOPMOST));
         c.insert("stashed", stashes.contains(h));

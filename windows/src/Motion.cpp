@@ -68,6 +68,10 @@ void waitFrame()
 
 } // namespace
 
+double Frame::now() { return nowMs(); }
+void Frame::wait() { waitFrame(); }
+double Frame::eased(double t) { return ease(t); }
+
 Motion::Motion(Windows *w) : m_win(w), m_wake(CreateEventW(nullptr, FALSE, FALSE, nullptr))
 {
     m_thread = std::thread([this] { run(); });

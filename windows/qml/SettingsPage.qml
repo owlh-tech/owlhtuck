@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "Settings.js" as Settings
+import "StashGeometry.js" as Geo
 
 // The settings window's content, drawn as Windows 11 Settings: a
 // navigation pane on the left (SettingsNav) and the chosen page on the
@@ -19,9 +20,9 @@ import "Settings.js" as Settings
 // the screen. The Apply bar spans the window, and a page holding changes
 // has a dot in the navigation pane. An edit to settings.json or
 // `tuck-win.exe set` still shows at once for a setting the draft doesn't
-// hold. The monitors without tuck (`disabledMonitors`, kept apart from
-// Settings.SPEC like the app list) are drafted and applied the same way, in
-// the same setValues. The mode, Restore all, Forget, Start at sign-in and
+// hold. The monitors without tuck (`disabledMonitors`) and the gutters of
+// single monitors (`monitorSides`), kept apart from Settings.SPEC like the
+// app list, are drafted and applied the same way, in the same setValues. The mode, Restore all, Forget, Start at sign-in and
 // the app lists are actions, not settings, and still happen at once.
 //
 // Kept apart from SettingsWindow so a test can load it with a stand-in
@@ -109,6 +110,57 @@ Item {
         var same = off.length === was.length && off.every(function(k) { return was.indexOf(k) >= 0 })
         if (same) delete d.disabledMonitors
         else d.disabledMonitors = off
+        draft = d
+        return true
+    }
+
+    // The gutters of the monitors tuck is on, as the settings in the window
+    // give them, for the Monitors page's drawing: key -> { left, right (the
+    // gutter is there, as the shell would lay it out: one too narrow for
+    // two has one), leftFree, rightFree (it may be switched: off, or not
+    // the monitor's last), share (a gutter's width, of the monitor's) }.
+    // The shell's own numbers (StashService's constants, at the primary's
+    // scale), so the drawing says what Apply gives.
+    readonly property var gutters: {
+        var ms = [], primary = null, out = {}
+        for (var i = 0; i < monitors.length; i++) {
+            var m = monitors[i]
+            ms.push(m.work || m.base ? m : Object.assign({}, m, { work: { x: m.x, y: m.y, w: m.w, h: m.h } }))
+            if (m.primary && !primary) primary = m
+        }
+        if (!ms.length) return out
+        primary = primary || ms[0]
+        var dpi = primary.dpi || 96, s = dpi / 96
+        function q(v) { return Math.round(v * s) }
+        var r = Geo.zonesFor(ms, {
+            compactMaxWidth: q(2560), stageMargin: q(val("stageMargin")), ratio: val("ratio"), gutterMin: q(160),
+            gutterMax: q(val("gutterMax")), sides: val("sides"), monitorSides: val("monitorSides") || {},
+            minFocusWidth: q(900), inset: q(6), spinePad: q(8), spineW: q(16), castGap: q(3),
+            gaps: { t: q(8), r: q(8), b: q(8), l: q(8) }, disabled: val("disabledMonitors") || [], dpi: dpi
+        })
+        if (!r) return out
+        for (var k in r.zones) {
+            var z = r.zones[k], set = Settings.sidesOfMonitor(val("monitorSides"), val("sides"), z.key)
+            out[z.key] = { left: z.leftOn, right: z.rightOn, leftFree: !z.leftOn || set === "both",
+                           rightFree: !z.rightOn || set === "both", share: z.G / Math.max(1, z.mw) }
+        }
+        return out
+    }
+    // How many connected monitors have gutters of their own.
+    readonly property int ownSides: {
+        var own = val("monitorSides") || {}, n = 0
+        for (var i = 0; i < monitors.length; i++) if (own[_key(monitors[i])] !== undefined) n++
+        return n
+    }
+    // One gutter of one monitor on or off, into the draft as `monitorSides`
+    // (Settings.withMonitorSide). The monitor's last gutter stays (false).
+    function putMonitorSide(key, side, on) {
+        if (monitors.map(_key).indexOf(key) < 0) return false
+        var next = Settings.withMonitorSide(val("monitorSides") || {}, val("sides"), key, side, !!on)
+        if (next === null) return false
+        var d = Object.assign({}, draft)
+        if (Settings.sameSides(next, service.monitorSides || {})) delete d.monitorSides
+        else d.monitorSides = next
         draft = d
         return true
     }

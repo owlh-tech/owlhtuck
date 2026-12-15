@@ -11,6 +11,12 @@ import QtQuick
 // does nothing.
 // A monitor without tuck looks off: no accent, its name greyed.
 //
+// A monitor with tuck also shows its gutters: a strip along its left and
+// right edge, filled where that gutter is on and an outline where it is off
+// (`gutters`, by monitor key). A click on a strip, or Space on a focused
+// one, asks to turn that gutter on or off (`sideToggled`). A monitor's last
+// gutter can't be turned off: its strip takes no click.
+//
 // Drawn in a card of its own, with a line under the tiles saying what a
 // click does, or why the last monitor with tuck can't be turned off.
 Item {
@@ -21,6 +27,10 @@ Item {
     property var enabledKeys: []
     property string note: ""
     signal toggled(string key, bool on)
+    // key -> { left, right: the gutter takes stashes; leftFree, rightFree:
+    // it may be switched; share: a gutter's width, of the monitor's }.
+    property var gutters: ({})
+    signal sideToggled(string key, string side, bool on)
 
     function px(v) { return Math.round(v * Theme.appScale) }
     function _tint(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
@@ -74,6 +84,10 @@ Item {
                     readonly property bool free: !on || mp.enabledKeys.length > 1
                     readonly property bool _hover: area.containsMouse && free
                     function flip() { if (free) mp.toggled(key, !on) }
+                    readonly property var gut: mp.gutters[key] || null
+                    // A gutter's strip: to scale, but wide enough to hit.
+                    readonly property real stripW: !on || !gut ? 0
+                        : Math.min(width / 4, Math.max(mp.px(12), Math.round(width * (gut.share || 0))))
 
                     // A little gap between neighbours, so two that touch
                     // read as two.
@@ -155,7 +169,7 @@ Item {
                             id: name
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(0, Math.min(Math.ceil(nameM.advanceWidth),
-                                                        tile.width - 2 * mp.px(8) - box.width - row.spacing))
+                                                        tile.width - 2 * tile.stripW - 2 * mp.px(8) - box.width - row.spacing))
                             text: tile.modelData.label || tile.modelData.id
                             elide: Text.ElideRight
                             font.family: Theme.fontSans
@@ -166,6 +180,61 @@ Item {
                     }
 
                     FocusRing { id: ring; radius: Theme.radiusControl }
+
+                    // The gutters, over the tile: one strip per side.
+                    Repeater {
+                        model: tile.stripW > 0 ? ["left", "right"] : []
+                        Item {
+                            id: strip
+                            objectName: "gutterStrip"
+                            required property string modelData
+                            readonly property string side: modelData
+                            readonly property bool on: !!tile.gut && !!tile.gut[side]
+                            readonly property bool free: !!tile.gut && !!tile.gut[side + "Free"]
+                            function flip() { if (free) mp.sideToggled(tile.key, side, !on) }
+
+                            readonly property real inset: mp.px(4)
+                            x: side === "left" ? inset : tile.width - width - inset
+                            y: inset
+                            width: Math.max(0, tile.stripW - inset)
+                            height: Math.max(0, tile.height - 2 * inset)
+
+                            activeFocusOnTab: free
+                            Accessible.role: Accessible.CheckBox
+                            Accessible.checkable: true
+                            Accessible.checked: on
+                            Accessible.name: (tile.modelData.label || tile.modelData.id)
+                                             + (side === "left" ? ", left gutter" : ", right gutter")
+                            Accessible.onToggleAction: flip()
+                            Accessible.onPressAction: flip()
+                            Keys.onSpacePressed: flip()
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: mp.px(2)
+                                readonly property var p: Theme.app
+                                readonly property bool hot: stripArea.containsMouse && strip.free
+                                color: strip.on ? (stripArea.pressed && strip.free ? p.accentPressed : hot ? p.accentHover : p.accent)
+                                     : stripArea.pressed && strip.free ? p.controlAltFillPressed
+                                     : hot ? p.controlAltFillHover : "transparent"
+                                border.width: strip.on ? 0 : Math.max(1, mp.px(1))
+                                border.color: p.controlStrongStroke
+                                Behavior on color { enabled: Theme.appMotion; ColorAnimation { duration: Theme.durFast } }
+                            }
+                            MouseArea {
+                                id: stripArea
+                                anchors.fill: parent
+                                // Easier to hit than it is wide, without
+                                // reaching past the tile.
+                                anchors.leftMargin: strip.side === "left" ? -strip.inset : -mp.px(4)
+                                anchors.rightMargin: strip.side === "right" ? -strip.inset : -mp.px(4)
+                                hoverEnabled: true
+                                onPressed: { stripRing.byMouse(); if (strip.free) strip.forceActiveFocus(Qt.MouseFocusReason) }
+                                onClicked: strip.flip()
+                            }
+                            FocusRing { id: stripRing; radius: 2 }
+                        }
+                    }
                 }
             }
         }

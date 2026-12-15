@@ -145,6 +145,10 @@ QtObject {
     // holds when one is plugged in again). Kept apart like `exclude`; the
     // last connected enabled monitor can't be switched off (setValue).
     property var    disabledMonitors: []
+    // The gutters of single monitors, where they differ from `sides`:
+    // monitor key -> both | left | right (Settings.monitorSides). A monitor
+    // not named has `sides`. Kept for unplugged monitors too.
+    property var    monitorSides: ({})
     // What each plain setting may hold, and its default: Settings.js.
 
     // ── Constants, in logical px; px() scales by the primary's DPI ──
@@ -291,6 +295,14 @@ QtObject {
                 if (_setDisabled(values[key])) { ch.disabledMonitors = disabledMonitors; any = true }
                 continue
             }
+            if (key === "monitorSides") {
+                var ms = Settings.monitorSides(values[key])
+                if (ms === undefined || Settings.sameSides(ms, monitorSides)) continue
+                monitorSides = ms
+                ch.monitorSides = ms
+                any = true
+                continue
+            }
             var v = Settings.valid(key, values[key])
             if (v === undefined || root[key] === v) continue
             root[key] = v
@@ -312,7 +324,7 @@ QtObject {
         if (relayout) _relayoutSoon()
         return true
     }
-    readonly property var _relayoutKeys: ["ratio", "gutterMax", "sides", "minHeight", "stageMargin",
+    readonly property var _relayoutKeys: ["ratio", "gutterMax", "sides", "monitorSides", "minHeight", "stageMargin",
                                           "disabledMonitors", "jitter"]
 
     // The monitors tuck leaves alone (`set disabledMonitors <json or a,b>`,
@@ -359,6 +371,14 @@ QtObject {
         if (v === null) return false
         setValue("sides", v)
         return true
+    }
+
+    // One gutter of one monitor (by its key) on or off: the Monitors page's
+    // strips. The monitor's last gutter can't go (false). A choice that is
+    // the same as `sides` is not kept: the monitor follows `sides` again.
+    function setMonitorSide(key, side, on) {
+        var next = Settings.withMonitorSide(monitorSides, sides, key, side, !!on)
+        return next !== null && setValue("monitorSides", next)
     }
 
     // The Gutters, Stashes and Behaviour settings back to their defaults
@@ -460,10 +480,9 @@ QtObject {
         return _onActive(function(st, a, c, rec) { _stashFocused(st, a, c, rec, side, hwnd) }, hwnd)
     }
     // `cy`: where it lands; by default its own height. The app's other
-    // windows always land at theirs. A monitor whose gutter on that side
-    // takes no stashes (it touches another monitor) hands them on to the
-    // nearest one that way that does (Geo.sideZone): Win+Alt+H on the right
-    // of two monitors stashes into the left one's left gutter, at the same
+    // windows always land at theirs. A monitor that has no gutter on that
+    // side (switched off there, or too narrow for two) hands them on to the
+    // nearest monitor that way that has one (Geo.sideZone), at the same
     // share of its height.
     function _stashFocused(st, a, c, rec, side, hwnd, cy) {
         var mon = rec ? rec.monitor : c.monitor, z = zones[mon]
@@ -678,7 +697,7 @@ QtObject {
             enabled: enabled, count: count, sides: sides, leftOn: leftOn, rightOn: rightOn,
             narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
             compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMons,
-            disabledMonitors: disabledMonitors, tiling: tiling, tiles: _tiles, mains: _mains,
+            disabledMonitors: disabledMonitors, monitorSides: monitorSides, tiling: tiling, tiles: _tiles, mains: _mains,
             zones: zones, spines: spines, records: records
         }
     }
@@ -758,7 +777,7 @@ QtObject {
                 var k = order[j], o = records[k]
                 if (!st.byAddr[k] || o.side !== rec.side || o.monitor !== rec.monitor || _isOut(o.pose)
                         || _underFullscreen(k) || (dragging && k === dragAddr)) continue
-                var q = Geo.place(o, z, jitter)
+                var q = Geo.shown(Geo.place(o, z, jitter))    // what shows of it: a clipped one's strip
                 if (!(crosses(q, b.from) || crosses(q, b.to))) continue
                 up[k] = true
             }
@@ -773,9 +792,44 @@ QtObject {
     function _isOut(pose) { return pose === "peek" || pose === "held" }
 
     function _send(ops) {
+        _pushClips()
         if (!ops.length) return
         if (motionMs > 0) Backend.animate(ops, motionMs)
         else Backend.apply(ops)
+    }
+
+    // A window Windows scales itself (Backend's `scaled`) is kept clear of
+    // a shared edge (Geo.keepIn): its record says so.
+    function _noteScaled(rec, c) {
+        if (c && c.scaled) rec.scaled = true
+        else delete rec.scaled
+    }
+
+    // The stashes that show as a strip without hanging off the edge: those
+    // at rest in a gutter on an edge that touches another monitor
+    // (Geo.restClip). Backend hides the windows and draws their strips
+    // (src/Clips.h), and makes whole whatever is no longer named: a stash
+    // that came out, left the stash, or is in the hand. Sent with every
+    // batch of moves, so a strip slides out and in in step with them, and
+    // only when it changed. [l, r, x, right]: the strip across the window,
+    // where on the screen it is, and whether the shared edge is to the
+    // right. The strip is drawn flush with the edge also for a window that
+    // itself keeps clear of it (Geo.keepIn): only the window has to.
+    property string _clipSig: ""
+    function _pushClips() {
+        var want = {}
+        if (enabled) for (var a in records) {
+            var rec = records[a], z = zones[rec.monitor]
+            if (!z || (dragging && a === dragAddr)) continue
+            var p = Geo.place(rec, z, jitter)
+            if (!p.clip) continue
+            var w = rec.rest.w, c = Geo.restClip(z, rec.side, rec.addr, w, jitter, 0)
+            want[a] = [c.l, c.r, Geo.pileX(z, rec.side, rec.addr, w, jitter, 0) + c.l, rec.side === "right" ? 1 : 0]
+        }
+        var sig = JSON.stringify(want)
+        if (sig === _clipSig) return
+        _clipSig = sig
+        Backend.setClips(want, motionMs)
     }
 
     // Bring the model up to date with a fresh snapshot: windows that are
@@ -884,7 +938,7 @@ QtObject {
         var r = Geo.zonesFor(st.monitors, {
             compactMaxWidth: compactMaxWidth, stageMargin: px(stageMargin),
             ratio: ratio, gutterMin: gutterMin, gutterMax: px(gutterMax),
-            sides: sides, minFocusWidth: minFocusWidth, inset: inset,
+            sides: sides, monitorSides: monitorSides, minFocusWidth: minFocusWidth, inset: inset,
             spinePad: spinePad, spineW: spineW, castGap: castGap, gaps: { t: g, r: g, b: g, l: g },
             disabled: disabledMonitors, dpi: p.dpi || 96
         })
@@ -957,11 +1011,11 @@ QtObject {
     }
     property Connections _recordsWatch: Connections {
         target: root._model
-        function onRecordsChanged() { root._pushTracking() }
+        function onRecordsChanged() { root._pushTracking(); root._pushClips() }
     }
 
-    // Does zone z stash on that side? (A gutter on an inner edge never
-    // does, so a zone with neighbours both ways stashes nothing.)
+    // Does zone z stash on that side? (Its gutter there is on: `sides`, or
+    // the monitor's own in `monitorSides`.)
     function _sideOn(z, side) { return !!z && (side === "left" ? z.leftOn : side === "right" ? z.rightOn : false) }
     function _anySide(z) { return !!z && (z.leftOn || z.rightOn) }
 
@@ -1093,7 +1147,8 @@ QtObject {
             var w = c.resizable ? Math.min(z.compact ? z.right.x1 - z.left.x0 : z.mw, sz[0]) : sz[0]
             var h = c.resizable ? Math.min(z.y1 - z.y0, sz[1]) : sz[1]
             var y = stranded ? Math.round((z.y0 + z.y1) / 2 - h / 2) : r.y
-            rec.rest = { x: Geo.pileX(z, rec.side, a, w, jitter), y: Geo.restY(z, h, y), w: w, h: h }
+            _noteScaled(rec, c)
+            rec.rest = { x: Geo.pileX(z, rec.side, a, w, jitter, Geo.keepIn(rec, z)), y: Geo.restY(z, h, y), w: w, h: h }
             rec.screen = screen
             delete rec.unit; delete rec.uw; delete rec.uh       // what records had before
         }
@@ -1278,7 +1333,8 @@ QtObject {
         var size = _arrivalSize(z, c)
         rec.side = side; rec.monitor = mon; rec.exe = c.exe || rec.exe
         rec.screen = Geo.screenKey(z)
-        rec.rest = { x: Geo.pileX(z, side, a, size[0], jitter), y: Geo.restY(z, size[1], cy - size[1] / 2),
+        _noteScaled(rec, c)
+        rec.rest = { x: Geo.pileX(z, side, a, size[0], jitter, Geo.keepIn(rec, z)), y: Geo.restY(z, size[1], cy - size[1] / 2),
                      w: size[0], h: size[1] }
         rec.z = _model.nextZ()
         rec.pose = "rest"
@@ -1727,7 +1783,8 @@ QtObject {
         if (!z) return
         var w = c.size[0], h = c.size[1]
         var y = keepY ? rec.rest.y : c.at[1]
-        rec.rest = { x: Geo.pileX(z, rec.side, a, w, jitter), y: Geo.restY(z, h, y), w: w, h: h }
+        _noteScaled(rec, c)
+        rec.rest = { x: Geo.pileX(z, rec.side, a, w, jitter, Geo.keepIn(rec, z)), y: Geo.restY(z, h, y), w: w, h: h }
         rec.z = _model.nextZ()
         rec.pose = "rest"
         _emit(st, [], _model.dispatch({ type: "landed", target: a }))
@@ -1777,10 +1834,11 @@ QtObject {
         // Its place in the pile: the stash's own top edge.
         var nr = {
             addr: t, side: rec.side, monitor: rec.monitor, exe: T.exe, screen: Geo.screenKey(z), z: rec.z,
-            rest: { x: Geo.pileX(z, rec.side, t, size[0], jitter), y: Geo.restY(z, size[1], rec.rest.y),
+            rest: { x: Geo.pileX(z, rec.side, t, size[0], jitter, Geo.keepIn(T, z)), y: Geo.restY(z, size[1], rec.rest.y),
                     w: size[0], h: size[1] },
             pre: { maximized: !!T.maximized || tf, rect: tr }, pose: "tucked"
         }
+        _noteScaled(nr, T)
         // The stash fills its stage, going back to its own size from before
         // it was stashed.
         var w = _wayBack(rec, S, null, true)
@@ -2172,9 +2230,14 @@ QtObject {
             var laid = Geo.pile(z, grp.list, zonePx(z, spineMinSpan))
             var rects = []
             for (var i = 0; i < laid.length; i++) {
-                var rec = records[laid[i].addr], x = Geo.pileX(z, side, rec.addr, rec.rest.w, jitter)
+                var rec = records[laid[i].addr], keep = Geo.keepIn(rec, z)
+                var x = Geo.pileX(z, side, rec.addr, rec.rest.w, jitter, keep)
                 if (rec.rest.y !== laid[i].y || rec.rest.x !== x) { rec.rest.y = laid[i].y; rec.rest.x = x; moved = true }
-                rects.push({ x: x, y: rec.rest.y, w: rec.rest.w, h: rec.rest.h })
+                // What shows of it at rest (a clipped one's strip): the
+                // spine runs along that.
+                var cl0 = Geo.restClip(z, side, rec.addr, rec.rest.w, jitter, keep)
+                rects.push(cl0 ? { x: x + cl0.l, y: rec.rest.y, w: cl0.r - cl0.l, h: rec.rest.h }
+                               : { x: x, y: rec.rest.y, w: rec.rest.w, h: rec.rest.h })
             }
             for (var j = 0; j < laid.length; j++) {
                 var run = laid[j].run, cl = st.byAddr[laid[j].addr]
@@ -2727,6 +2790,7 @@ QtObject {
         var was = dragging
         dragging = false; dragZone = ""; dragArmed = false; ghost = null
         _dragClient = null; _dragFrom = ""
+        _pushClips()
         if (was && enabled) Backend.resetPointer()
     }
 
@@ -2746,6 +2810,7 @@ QtObject {
         dragAddr = addr
         dragArmed = armed
         dragZone = zone
+        _pushClips()                 // a clipped stash in the hand is whole
         var stashy = function(z) { return z === "left" || z === "right" }
         var rec = records[dragAddr]
         var under = Geo.zoneAt(zones, x, y)
@@ -3068,6 +3133,8 @@ QtObject {
         if (bc !== undefined && JSON.stringify(bc) !== JSON.stringify(borderColors)) borderColors = bc
         var dm = Settings.monitorKeys(n.disabledMonitors)
         if (dm !== undefined && !Settings.sameMonitors(dm, disabledMonitors)) disabledMonitors = dm
+        var sd = Settings.monitorSides(n.monitorSides)
+        if (sd !== undefined && !Settings.sameSides(sd, monitorSides)) monitorSides = sd
         if (n.sizeShares !== undefined) sizeMemory = Settings.shares(n.sizeShares)
         if (n.sizesByScreen !== undefined) sizeByScreen = Settings.sizesByScreen(n.sizesByScreen)
         if (m.legacySizes) _legacySizes = m.legacySizes
@@ -3147,6 +3214,7 @@ QtObject {
         d.exclude = exclude
         d.borderColors = borderColors
         d.disabledMonitors = disabledMonitors
+        d.monitorSides = monitorSides
         d.sizeShares = sizeMemory
         d.sizesByScreen = sizeByScreen
         if (_legacySizes) d.sizes = _legacySizes      // not converted yet: kept as they were

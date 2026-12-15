@@ -1,4 +1,5 @@
 #include "Hooks.h"
+#include "ClipHosts.h"
 #include "Windows.h"
 
 #include <QStringList>
@@ -514,6 +515,9 @@ void Hooks::pointerTick()
     POINT p;
     if (!GetCursorPos(&p)) return;
     HWND root = Windows::rootAt(p);
+    // A clipped stash's strip is a window of ours (Clips.h): on it is on
+    // the stash.
+    if (HWND shown = ClipHosts::stashOf(root)) root = shown;
     // Over our own windows (the tray menu) or a popup menu: says nothing
     // about the stash, so the state stands.
     wchar_t cls[64] = {};
@@ -1145,6 +1149,7 @@ HWND Hooks::stashAt(POINT p)
 
 HWND Hooks::stashAt(HWND root)
 {
+    if (HWND shown = ClipHosts::stashOf(root)) root = shown;   // a clipped stash's strip (Clips.h)
     for (HWND r = root; r; r = GetWindow(r, GW_OWNER))
         if (isStash(r)) return r;
     return nullptr;
