@@ -1,0 +1,40 @@
+name: Feature request
+description: An idea, or something you wish worked differently
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape OwlhTuck! One idea per issue, please.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Which platform is this for?
+      options:
+        - macOS
+        - Windows
+        - Linux (planned)
+        - All platforms
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation you're in, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+      description: A rough idea is fine. Sketches and examples from other apps are welcome.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OwlhTuck version
+      description: If you have it installed, in case a newer version already does this.
+      placeholder: e.g. 0.1.4

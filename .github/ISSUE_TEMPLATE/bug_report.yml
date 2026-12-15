@@ -1,0 +1,69 @@
+name: Bug report
+description: Something doesn't work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying OwlhTuck and taking the time to report this! One bug per issue, please. Short answers are fine.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      description: Where did you see it?
+      options:
+        - macOS
+        - Windows
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OwlhTuck version
+      description: |
+        **macOS:** select OwlhTuck in Finder > Applications and press ⌘I.
+        **Windows:** Settings > Apps > Installed apps.
+        Built it yourself? Give the commit. Tried both platforms? Give both versions.
+      placeholder: e.g. 0.1.4
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version
+      description: "**macOS:** Apple menu > About This Mac. **Windows:** press Win+R and run `winver`."
+      placeholder: e.g. macOS 15.5, or Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: A screenshot or recording helps a lot. You can drag one in here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: If it only happens sometimes, say so.
+      placeholder: |
+        1. Stash a window to the left
+        2. Rest the pointer on it
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: screens
+    attributes:
+      label: Screens
+      description: How many, how they are arranged, and their scaling if you know it. Many window bugs depend on this.
+      placeholder: e.g. two screens side by side, laptop on the left at 150%, external on the right at 100%
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: |
+        For example which app's window it was, or other window managers you run.
+        On Windows, lines from `%LOCALAPPDATA%\tuck-win\tuck-win.log` can help. Issues are public, so check them for anything private first.
