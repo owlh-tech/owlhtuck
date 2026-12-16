@@ -4,142 +4,154 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>OwlhTuck 0.2.0 roadmap</title>
+<title>OwlhTuck 0.2.0 plan</title>
 <style>
 :root {
   --bg: #0e0f0e; --panel: #151816; --panel2: #1c211e; --line: #2a302c;
   --ink: #f5eddd; --mist: #b5afa3; --green: #74cda3; --green-ink: #0e0f0e;
-  --red: #e5806f; --amber: #e0b566; --blue: #8fb8e0; --violet: #b9a2e6;
+  --red: #e5806f; --amber: #e0b566; --blue: #8fb8e0;
 }
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f8f5ef; --panel: #ffffff; --panel2: #efeae0; --line: #ddd7cb;
     --ink: #2b2a26; --mist: #6d685e; --green: #3f9c74; --green-ink: #ffffff;
-    --red: #b8452f; --amber: #96690f; --blue: #2f6aa3; --violet: #6a4bb0;
+    --red: #b8452f; --amber: #96690f; --blue: #2f6aa3;
   }
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
-  margin: 0; background: var(--bg); color: var(--ink);
-  font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-}
-.wrap { max-width: 980px; margin: 0 auto; padding: 40px 20px 96px; }
-h1 { font-size: 30px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.01em; }
-h2 { font-size: 19px; margin: 44px 0 4px; }
-h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--mist); margin: 18px 0 6px; font-weight: 600; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 36px 20px 96px; }
+h1 { font-size: 28px; line-height: 1.15; margin: 0 0 6px; letter-spacing: -0.01em; }
+h2 { font-size: 18px; margin: 0; }
+h3 { font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--mist); margin: 18px 0 6px; font-weight: 600; }
 p { margin: 0 0 10px; }
-.lede { color: var(--mist); max-width: 68ch; }
-.sub { color: var(--mist); margin: 0 0 14px; max-width: 72ch; }
+.lede, .sub { color: var(--mist); max-width: 74ch; }
+.sec { margin-top: 44px; }
 code { font: 12.5px/1.4 "Cascadia Code", Consolas, ui-monospace, monospace; background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
-a { color: var(--green); }
+button, select, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 
-/* summary strip */
-.strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 26px 0 8px; }
+.strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 22px 0 6px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
-.stat b { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat b { display: block; font-size: 23px; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat span { color: var(--mist); font-size: 12.5px; }
 .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 8px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .25s ease; }
 
-/* toolbar */
-.tools { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 0; margin-top: 18px;
+.tools { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 0; margin-top: 14px;
   border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .group > span { color: var(--mist); font-size: 12.5px; margin-right: 2px; }
-button { font: inherit; color: inherit; cursor: pointer; }
 .chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
 .chip[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
 .ghost { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 13px; color: var(--mist); }
 .ghost:hover, .chip:hover { border-color: var(--green); }
 .spacer { flex: 1; }
-:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 
-/* phases and cards */
-.phase-head { display: flex; align-items: baseline; gap: 12px; margin-top: 40px; }
-.phase-head h2 { margin: 0; }
-.phase-head .count { color: var(--mist); font-size: 13px; font-variant-numeric: tabular-nums; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 10px 0; overflow: hidden; }
-.card.done { opacity: .62; }
-.card.out { opacity: .5; border-style: dashed; }
-.card.done .title { text-decoration: line-through; text-decoration-thickness: 1px; }
-.row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 13px 14px; }
-.row input[type=checkbox] { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--green); cursor: pointer; }
-.head { background: none; border: 0; padding: 0; text-align: left; width: 100%; }
-.title { font-weight: 600; font-size: 15.5px; }
-.title .id { color: var(--mist); font-weight: 500; font-size: 12.5px; margin-right: 8px; font-variant-numeric: tabular-nums; }
-.one { color: var(--mist); font-size: 13.5px; margin-top: 2px; }
-.tags { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 250px; }
+/* roadmap */
+.ms { margin-top: 30px; }
+.ms-head { display: flex; align-items: baseline; gap: 12px; }
+.ms-head .count { color: var(--mist); font-size: 13px; font-variant-numeric: tabular-nums; }
+.ms-head .bar { flex: 1; max-width: 220px; align-self: center; margin: 0; }
+.ms .sub { margin: 2px 0 8px; font-size: 13.5px; }
+.empty { color: var(--mist); padding: 10px 0; font-size: 13.5px; }
+
+/* ticket row and card */
+.tk { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 7px 0; }
+.tk:hover { border-color: var(--green); }
+.tk.done { opacity: .6; }
+.tk.done .tt { text-decoration: line-through; text-decoration-thickness: 1px; }
+.num { color: var(--mist); font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 500; }
+.tt { font-weight: 600; }
+.one { color: var(--mist); font-size: 13px; }
+.meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .tag { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mist); white-space: nowrap; }
-.tag.blocker { color: var(--red); border-color: var(--red); }
-.tag.feature { color: var(--amber); border-color: var(--amber); }
-.tag.release { color: var(--violet); border-color: var(--violet); }
-.body { display: none; padding: 2px 16px 16px 44px; border-top: 1px solid var(--line); }
-.card.open .body { display: block; }
-.body ul { margin: 0 0 4px; padding-left: 18px; }
-.body li { margin: 3px 0; }
-.quote { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; color: var(--mist); }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+.tag.must { color: var(--red); border-color: var(--red); }
+.tag.should { color: var(--amber); border-color: var(--amber); }
+.tag.nice { color: var(--blue); border-color: var(--blue); }
+.tag.wait { border-style: dashed; }
+.pill { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel2); white-space: nowrap; }
+.pill::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--mist); opacity: .5; }
+.pill.doing { border-color: var(--amber); } .pill.doing::before { background: var(--amber); opacity: 1; }
+.pill.done { border-color: var(--green); } .pill.done::before { background: var(--green); opacity: 1; }
+
+/* board */
+.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; align-items: start; }
+.col { background: var(--panel2); border-radius: 12px; padding: 10px; min-height: 120px; }
+.col > header { display: flex; justify-content: space-between; font-size: 13px; color: var(--mist); font-weight: 600; padding: 2px 4px 6px; }
+.col .tk { grid-template-columns: 26px 1fr; }
+.col .tk .meta { grid-column: 2; justify-content: flex-start; }
+.col .one { display: none; }
+
+/* dialog */
+dialog { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 40px); background: var(--panel); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 14px; padding: 0; }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.dhead { position: sticky; top: 0; background: var(--panel); display: flex; gap: 12px; align-items: flex-start; padding: 16px 18px 12px; border-bottom: 1px solid var(--line); }
+.dhead h2 { flex: 1; font-size: 19px; line-height: 1.25; }
+.dbody { padding: 4px 18px 20px; }
+.fields { display: flex; gap: 10px 18px; flex-wrap: wrap; margin-top: 12px; align-items: center; font-size: 13.5px; color: var(--mist); }
+.fields label { display: flex; gap: 6px; align-items: center; }
+select { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 13.5px; color: var(--ink); }
+.dbody ul { margin: 0; padding-left: 18px; }
+.dbody li { margin: 3px 0; }
+.track { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.track > header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.track > header b { flex: 1; }
+.track > header small { color: var(--mist); font-weight: 400; margin-left: 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 3px 10px; font-size: 12.5px; color: var(--mist); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--green); color: var(--green-ink); font-weight: 600; }
+.check { display: flex; gap: 9px; align-items: flex-start; padding: 4px 0; cursor: pointer; }
+.check input { margin-top: 4px; accent-color: var(--green); flex: none; }
+.check:has(input:checked) span { color: var(--mist); text-decoration: line-through; text-decoration-thickness: 1px; }
 .note { background: var(--panel2); border-radius: 8px; padding: 9px 12px; font-size: 13.5px; margin-top: 12px; }
-.note b { color: var(--amber); }
-.chev { color: var(--mist); font-size: 12px; margin-left: 6px; display: inline-block; transition: transform .15s; }
-.card.open .chev { transform: rotate(90deg); }
+textarea, input[type=text] { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; resize: vertical; }
 
 /* decisions */
-.dec { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
+.dec { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 10px 0; }
+.qrow { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .dec .q { font-weight: 600; }
-.dec .why { color: var(--mist); font-size: 13.5px; margin: 2px 0 10px; }
-.opts { display: flex; flex-direction: column; gap: 6px; }
-.opt { display: flex; gap: 9px; align-items: flex-start; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
-.opt:has(input:checked) { border-color: var(--green); background: var(--panel2); }
-.opt input { margin-top: 4px; accent-color: var(--green); }
-.opt small { color: var(--mist); display: block; }
-.rec { font-size: 11px; color: var(--green); border: 1px solid var(--green); border-radius: 999px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
-
-table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.dec .why { color: var(--mist); font-size: 13.5px; margin: 2px 0 8px; }
+.addq { display: flex; gap: 8px; margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-top: 10px; }
 th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--mist); font-weight: 600; font-size: 12.5px; }
-tr:last-child td { border-bottom: 0; }
-.empty { color: var(--mist); padding: 18px 0; }
+td button { margin-left: 8px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--green); color: var(--green-ink);
   padding: 8px 16px; border-radius: 999px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .toast.on { opacity: 1; }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   .strip { grid-template-columns: repeat(2, 1fr); }
-  .cols { grid-template-columns: 1fr; }
-  .row { grid-template-columns: auto 1fr; }
-  .tags { grid-column: 2; justify-content: flex-start; max-width: none; }
-  .body { padding-left: 16px; }
+  .board { grid-template-columns: 1fr; }
+  .tk { grid-template-columns: 28px 1fr; }
+  .tk .meta { grid-column: 2; justify-content: flex-start; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
-select.prio { font: inherit; font-size: 12px; color: var(--mist); background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 6px; cursor: pointer; }
-select.prio.unset { border-style: dashed; }
-select.prio.must { color: var(--red); border-color: var(--red); }
-select.prio.should { color: var(--amber); border-color: var(--amber); }
-select.prio.nice { color: var(--blue); border-color: var(--blue); }
-textarea, input[type=text] { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; resize: vertical; }
-.qrow { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
-.addq { display: flex; gap: 8px; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <div class="wrap">
 
-<h1>OwlhTuck 0.2.0 roadmap</h1>
-<p class="lede">The work towards 0.2.0, grouped by area. Every item is a suggestion until you decide on it: each starts as Not decided, and you set whether it is a must, a should, a nice to have, postponed or not planned.</p>
-<p class="lede">Written 2026-12-16 from a read of the code on <code>main</code> at <code>51d2f35</code>. The status as decided on 2026-12-16 is saved in the file. Changes made after that are saved in this browser only; use <em>Copy status</em> to share them.</p>
+<h1>OwlhTuck 0.2.0 plan</h1>
+<p class="lede">The tickets that make up 0.2.0, in the order they can be worked. Windows and macOS are tracked separately on each ticket. Click a ticket for its tasks.</p>
+<p class="lede">Scope and priorities were set on 2026-12-16 and are saved in the file. Progress made on this page is saved in this browser only; use <em>Copy status</em> to hand it over so it can be written into the file.</p>
 
 <div class="strip">
-  <div class="stat"><b id="sDone">0 / 0</b><span>items done, of those in 0.2.0</span><div class="bar"><i id="barAll"></i></div></div>
-  <div class="stat"><b id="sBlock">0 / 0</b><span>must-haves done</span><div class="bar"><i id="barBlock"></i></div></div>
-  <div class="stat"><b id="sUnset">0</b><span>items not decided</span></div>
-  <div class="stat"><b id="sQ">0 / 0</b><span>questions answered</span></div>
+  <div class="stat"><b id="sAll">0 / 0</b><span>tickets done</span><div class="bar"><i id="bAll"></i></div></div>
+  <div class="stat"><b id="sMust">0 / 0</b><span>must-haves done</span><div class="bar"><i id="bMust"></i></div></div>
+  <div class="stat"><b id="sWin">0 / 0</b><span>Windows parts done</span><div class="bar"><i id="bWin"></i></div></div>
+  <div class="stat"><b id="sMac">0 / 0</b><span>macOS parts done</span><div class="bar"><i id="bMac"></i></div></div>
 </div>
 
 <div class="tools">
-  <div class="group" id="fGroup"><span>Group by</span>
-    <button class="chip" data-v="area" aria-pressed="true">Area</button>
-    <button class="chip" data-v="prio" aria-pressed="false">Priority</button>
+  <div class="group" id="fView"><span>View</span>
+    <button class="chip" data-v="road" aria-pressed="true">Roadmap</button>
+    <button class="chip" data-v="board" aria-pressed="false">Board</button>
   </div>
   <div class="group" id="fPlat"><span>Platform</span>
     <button class="chip" data-v="all" aria-pressed="true">All</button>
@@ -151,391 +163,436 @@ textarea, input[type=text] { font: inherit; color: var(--ink); background: var(-
     <button class="chip" data-v="must" aria-pressed="false">Must have</button>
     <button class="chip" data-v="should" aria-pressed="false">Should have</button>
     <button class="chip" data-v="nice" aria-pressed="false">Nice to have</button>
-    <button class="chip" data-v="later" aria-pressed="false">Postponed</button>
-    <button class="chip" data-v="dropped" aria-pressed="false">Not planned</button>
-    <button class="chip" data-v="unset" aria-pressed="false">Not decided</button>
   </div>
   <div class="spacer"></div>
   <div class="group">
     <button class="chip" id="hideDone" aria-pressed="false">Hide done</button>
-    <button class="ghost" id="expand">Expand all</button>
     <button class="ghost" id="copy">Copy status</button>
   </div>
 </div>
 
-<div id="phases"></div>
+<div id="view"></div>
 
-<h2 id="decisions">Open questions</h2>
-<p class="sub">Things to settle before or while building. Write the answer in. Remove a question that isn't one, and add your own.</p>
-<div id="decs"></div>
-<div class="addq"><input id="newQ" type="text" placeholder="Add a question" aria-label="Add a question"><button class="ghost" id="addQ">Add</button></div>
+<div class="sec">
+  <h2>Decisions and open questions</h2>
+  <p class="sub">What has been decided, and room for what comes up. Edit an answer, remove a question, or add one.</p>
+  <div id="decs"></div>
+  <div class="addq"><input id="newQ" type="text" placeholder="Add a question" aria-label="Add a question"><button class="ghost" id="addQ">Add</button></div>
+</div>
 
-<h2>Not in 0.2.0</h2>
-<p class="sub">Items you mark Postponed or Not planned are listed here too.</p>
-<table>
-  <tbody>
-  <tr><th>What</th><th>Note</th></tr>
-  <tr><td>Official support for more than two monitors</td><td>Hard to test. Two monitors are supported; three or more may work but are not promised. The release notes say so.</td></tr>
-  <tr><td>Browsing the stashes from the keyboard</td><td>Comes further down the line.</td></tr>
-  </tbody>
-  <tbody id="laterList"></tbody>
-</table>
+<div class="sec">
+  <h2>Not in 0.2.0</h2>
+  <table>
+    <tbody>
+    <tr><th>What</th><th>Status</th></tr>
+    <tr><td>Official support for more than two monitors</td><td>Postponed. Hard to test. Two monitors are supported; three or more may work but are not promised.</td></tr>
+    <tr><td>Browsing the stashes from the keyboard</td><td>Postponed. Comes further down the line.</td></tr>
+    </tbody>
+    <tbody id="outList"></tbody>
+  </table>
+</div>
 
 </div>
+<dialog id="dlg" aria-labelledby="dTitle"></dialog>
 <div class="toast" id="toast">Copied</div>
 
 <script>
-const SIZE = { S: "S: under a day", M: "M: one to two days", L: "L: three days or more" };
-const ITEMS = [
-{ id: "1", area: "stage", size: "S", win: "todo", mac: "none",
-  title: "Dropping a stash on the stage is instant",
-  one: "Remove the 450 ms hold. Letting go over the stage is the commit.",
-  today: ["Windows: a stash dragged over the stage only leaves the stash when the pointer rests still (12 px) for 450 ms after 80 px of travel. <code>windows/src/Hooks.cpp:51</code> (<code>HOLD_MS</code>, <code>HOLD_SLOP</code>, <code>DISARM</code>, <code>TRAVEL</code>), judged at line 628.",
-          "macOS already has no hold: a stash let go over the stage after 80 px of drag takes it (docs/MACOS.md, the drag row)."],
-  plan: ["Windows follows the Mac's rule: the release decides, not a pause. Past 80 px of travel with the pointer over the stage, the ghost shows the stage at once and letting go commits.",
-         "Keep the 80 px travel and the click slop, so a click or a nudge on a peeking stash doesn't throw it onto the stage.",
-         "Rearranging inside a pile still works: the pointer in the gutter on release means a new rest spot, as now.",
-         "Update the drag and ghost rows in docs/WINDOWS.md, and section 6.2 of docs/SPEC.md if both apps now agree hold to commit is gone."],
-  accept: ["Drag a stash to the middle and let go without stopping: it fills the stage.", "Drag a stash 30 px and let go: it goes back.", "Drag a stash up and down within its gutter: it never lands on the stage."],
-  note: "The hold existed because a pause while rearranging used to drop the window on the stage. With the release deciding, a pause means nothing, so the old bug can't return that way." },
+const OWNER = { win: "Oliwer", mac: "Lucas" };           // docs/PARITY.md
+const PNAME = { win: "Windows", mac: "macOS" };
+const STAT = [["todo", "To do"], ["doing", "In progress"], ["done", "Done"]];
+const STAT_NAME = Object.fromEntries(STAT);
+const PRIO = [["must", "Must have"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Postponed"], ["dropped", "Not planned"]];
+const PRIO_NAME = Object.fromEntries(PRIO);
+const SIZE = { S: "under a day", M: "one to two days", L: "three days or more" };
+const MS = [
+  ["m1", "1. Groundwork", "What other tickets build on: every later ticket adds strings (#9), and the update check needs a version to compare (#5)."],
+  ["m2", "2. Fixes and features", "Independent of each other. They can be worked in any order and in parallel."],
+  ["m3", "3. Translation", "Starts when the strings stop changing."],
+  ["m4", "4. Beta and release", "A beta outside the team first, then the release."]
+];
 
-{ id: "2", area: "stage", size: "M", win: "todo", mac: "check",
-  title: "A window brought to the stage always ends up in front",
-  one: "Reported: Discord from the left stash landed behind Notepad. Not reproduced yet.",
-  today: ["Whatever takes the stage should send the old main window to the stash and be on top. Nothing in the code path is known to be wrong; it has not been seen on the owner's machine.",
-          "Unverified guesses, to check in this order: Windows refusing the foreground change so the window moves but stays behind; the old main window not being stashed because it was not counted as lying on the stage; an Electron app re-placing itself right after the move."],
-  plan: ["Reproduce first, with Discord and Notepad, coming out by drag, by Win+Alt+Return, by Win+Alt+J and by a rail click. Use the <code>tuck-win</code> CLI and the log, no injected input.",
-         "After every stage take, read the real z-order back and log a line when the new main window is not above the old one. That turns a rare bug into something a log shows.",
-         "Fix what the log shows. If nothing reproduces, ship the check plus a re-raise when it fails, and collect logs from the beta (item 12)."],
-  accept: ["50 swaps in a row between four apps, Discord among them, with no log line about a window left behind.", "The same after Discord has been closed to its tray icon and opened again."] },
-
-{ id: "3", area: "stage", size: "M", win: "todo", mac: "check",
-  title: "Stash sizes make sense on the first day",
-  one: "Sizes felt random and out of proportion, and some stashes shrank and left empty space.",
-  today: ["A stash with no remembered size gets a fixed 30 by 40 % of the usable area, whatever shape the window had (docs/WINDOWS.md, the size rows). A tall chat window and a wide editor come out the same shape.",
-          "A hand resize is remembered per app and per screen size, but nothing in the app says so.",
-          "The shrinking with empty space is not understood yet. Candidates: the pile squeezing strips when a side holds many windows, or an app's own minimum size."],
-  plan: ["Reproduce the shrinking case from the recording of it. It is a bug until shown otherwise.",
-         "The first-time size stays as it is today (decided, Q2).",
-         "Say it once in the app: a line under the size sliders on the Stashes page, such as \"Resize a stash and tuck remembers that size for the app\".",
-         "Check that a size remembered on one monitor does not leak onto another with a different resolution."],
-  accept: ["Stash six different apps on a clean profile: none is wider than half the screen, none looks squashed.", "The shrinking case no longer happens, or is explained and documented."] },
-
-{ id: "9", area: "i18n", size: "L", win: "todo", mac: "todo",
+const T = [
+{ id: 9, ms: "m1", prio: "must", size: "L", deps: [],
   title: "The app can be translated",
-  one: "No string in either app goes through a translation layer today. This has to exist before any Portuguese does.",
+  one: "All user-facing UI goes through a translation layer, on both platforms.",
   today: ["Windows: every string is written straight into the QML, in English. There is not one <code>qsTr</code> call. The settings pages alone hold roughly 300 quoted strings; the rail, the panels, the tray menu and Pocket come on top.",
-          "macOS: the whole interface is hard-coded in Swedish (<code>SettingsWindow.swift</code>, <code>WelcomeWindow.swift</code>). Anyone outside Sweden gets a Swedish app."],
-  plan: ["Windows: wrap user-facing strings in <code>qsTr</code>, add the Qt translation build step to <code>windows/CMakeLists.txt</code>, load the language at start, and add a Language setting on General (System, English, Português do Brasil).",
-         "Watch for sentences built from pieces, such as the monitor counts on the Gutters page. They need to become whole sentences with placeholders, or they cannot be translated.",
-         "Key names stay as they are (Win, Alt, Enter).",
-         "macOS: move every user-facing string to a String Catalog with English as the base language and Swedish as a translation. Both apps get full language support (decided, Q4)."],
-  accept: ["Switching the language changes every visible string on every settings page, the rail and the tray menu.", "A string missing from a translation shows in English, not as a blank or a key."],
-  note: "Every other item adds strings, so doing this late means touching those files twice." },
+          "macOS: the whole interface is hard-coded in Swedish (<code>SettingsWindow.swift</code>, <code>WelcomeWindow.swift</code>)."],
+  win: ["Wrap every user-facing string in <code>qsTr</code>: settings, rail, panels, tray menu, Pocket.",
+        "Add the Qt translation build step to <code>windows/CMakeLists.txt</code> and load the language at start.",
+        "A Language setting on General: System, English, and each language that ships.",
+        "Turn sentences built from pieces (such as the monitor counts on the Gutters page) into whole sentences with placeholders.",
+        "Key names stay as they are (Win, Alt, Enter)."],
+  mac: ["Move every user-facing string to a String Catalog, with English as the base language.",
+        "Swedish becomes a translation of it.",
+        "The settings window, the welcome window and the menu follow the system language."],
+  accept: ["Switching the language changes every visible string, on both apps.", "A string missing from a translation shows in English, not as a blank or a key."],
+  note: "Every other ticket adds strings, so doing this late means touching those files twice." },
 
-{ id: "5", area: "settings", size: "S", win: "todo", mac: "todo",
+{ id: 5, ms: "m1", prio: "must", size: "S", deps: [],
   title: "The version shows in the settings",
   one: "Nothing in the app says which version is running.",
   today: ["Windows has three versions that don't know about each other: <code>project(tuck-win VERSION 0.1)</code> in CMakeLists.txt, the default <code>0.1.0</code> in <code>package.cmd</code>, and whatever is typed when packaging. The running app knows none of them.",
           "macOS gets its version from the argument to <code>scripts/build-app.sh</code>, into the bundle's Info.plist. It is not shown in the settings window."],
-  plan: ["Windows: one version, in CMakeLists.txt. Compile it into the exe (and its file properties), and have <code>package.cmd</code> read it instead of taking a default.",
-         "An About card at the bottom of General on both platforms: name, version, a link to the releases page, the licence.",
-         "Also in <code>tuck-win status</code>, so a bug report carries it."],
-  accept: ["The settings window, the exe's properties, the installer's file name and <code>status</code> all say the same version."] },
+  win: ["One version, in CMakeLists.txt, compiled into the exe and its file properties.",
+        "<code>package.cmd</code> reads it instead of taking a default.",
+        "An About card at the bottom of General: name, version, link to the releases page, licence.",
+        "The version in <code>tuck-win status</code>."],
+  mac: ["An About section in the settings window: name, version from the bundle, link to the releases page, licence."],
+  accept: ["On Windows, the settings window, the exe's properties, the installer's file name and <code>status</code> all say the same version.", "On the Mac, the settings window shows the bundle's version."] },
 
-{ id: "6", area: "settings", size: "M", win: "todo", mac: "todo",
+{ id: 11, ms: "m1", prio: "should", size: "S", deps: [],
+  title: "Bug reports that can be acted on",
+  one: "A GitHub issue that carries version, monitors and log by default.",
+  today: ["Marked done on 2026-12-16."],
+  win: ["An issue template asking for the version, the output of <code>tuck-win status</code>, and the log file."],
+  mac: null,
+  accept: ["A report is enough to know the version, the monitor arrangement and the settings in use."] },
+
+{ id: 1, ms: "m2", prio: "must", size: "S", deps: [],
+  title: "Dropping a stash on the stage is instant",
+  one: "Remove the 450 ms hold. Letting go over the stage is the commit.",
+  today: ["Windows: a stash dragged over the stage only leaves the stash when the pointer rests still (12 px) for 450 ms after 80 px of travel. <code>windows/src/Hooks.cpp:51</code> (<code>HOLD_MS</code>, <code>HOLD_SLOP</code>, <code>DISARM</code>, <code>TRAVEL</code>), judged at line 628.",
+          "macOS already has no hold: a stash let go over the stage after 80 px of drag takes it (docs/MACOS.md, the drag row)."],
+  win: ["The release decides, not a pause: past 80 px of travel with the pointer over the stage, the ghost shows the stage at once and letting go commits.",
+        "Keep the 80 px travel and the click slop, so a click or a nudge on a peeking stash doesn't throw it onto the stage.",
+        "Check that rearranging inside a pile still gives a new rest spot.",
+        "Update the drag and ghost rows in docs/WINDOWS.md, and section 6.2 of docs/SPEC.md if hold to commit is gone from both apps."],
+  mac: null,
+  accept: ["Drag a stash to the middle and let go without stopping: it fills the stage.", "Drag a stash 30 px and let go: it goes back.", "Drag a stash up and down within its gutter: it never lands on the stage."],
+  note: "The hold existed because a pause while rearranging used to drop the window on the stage. With the release deciding, a pause means nothing." },
+
+{ id: 2, ms: "m2", prio: "should", size: "M", deps: [],
+  title: "A window brought to the stage always ends up in front",
+  one: "Reported: Discord from the left stash landed behind Notepad. Not reproduced yet.",
+  today: ["Whatever takes the stage should send the old main window to the stash and be on top. Nothing in the code path is known to be wrong; it has not been seen on our own machines.",
+          "Unverified guesses, to check in this order: Windows refusing the foreground change so the window moves but stays behind; the old main window not being stashed because it was not counted as lying on the stage; an Electron app re-placing itself right after the move."],
+  win: ["Reproduce with Discord and Notepad: out by drag, by Win+Alt+Return, by Win+Alt+J and by a rail click. Use the <code>tuck-win</code> CLI and the log, no injected input.",
+        "After every stage take, read the real z-order back and log a line when the new main window is not above the old one.",
+        "Fix what the log shows. If nothing reproduces, ship the check plus a re-raise when it fails, and collect logs from the beta (#12)."],
+  mac: ["Check whether a window can end up behind the main window after a swap or a drag out."],
+  accept: ["50 swaps in a row between four apps, Discord among them, with no log line about a window left behind.", "The same after Discord has been closed to its tray icon and opened again."] },
+
+{ id: 3, ms: "m2", prio: "nice", size: "M", deps: [],
+  title: "Stash sizes make sense on the first day",
+  one: "The first-time size stays as it is. What is left: one shrinking bug, and telling the user that sizes are remembered.",
+  today: ["A stash with no remembered size gets a fixed 30 by 40 % of the usable area. Decided: that stays.",
+          "A hand resize is remembered per app and per screen size, but nothing in the app says so.",
+          "Reported: side windows sometimes shrink a lot and leave empty space. Not understood yet. Candidates: the pile squeezing strips when a side holds many windows, or an app's own minimum size."],
+  win: ["Reproduce the shrinking case from the recording of it. It is a bug until shown otherwise.",
+        "A line under the size sliders on the Stashes page, such as \"Resize a stash and tuck remembers that size for the app\".",
+        "Check that a size remembered on one monitor does not leak onto another with a different resolution."],
+  mac: ["The same line about remembered sizes in the settings window."],
+  accept: ["The shrinking case no longer happens, or is explained and documented.", "The settings say that a resized stash is remembered."] },
+
+{ id: 6, ms: "m2", prio: "must", size: "M", deps: [5],
   title: "Check for updates",
-  one: "A button next to the version that says whether a newer release exists.",
+  one: "A button next to the version. tuck never checks by itself.",
   today: ["Neither app looks for updates.", "Releases share one tag stream, but not every tag has both platforms: 0.1.5 was macOS only. \"Latest release\" is the wrong question."],
-  plan: ["Ask GitHub for the releases and take the newest one that carries a file for this platform (the Setup exe, or the dmg).",
-         "Three answers: up to date, a newer version with a button that opens its release page, or could not check.",
-         "tuck checks only when the button is pressed, never by itself (decided, Q3).",
-         "Depends on item 5 for a version to compare against."],
+  win: ["Ask GitHub for the releases and take the newest one that carries a Setup exe.",
+        "The button in the About card, with three answers: up to date, a newer version with a button that opens its release page, or could not check.",
+        "Only on a press. Nothing is sent otherwise."],
+  mac: ["The same against the newest release that carries a dmg.",
+        "The button in the About section, with the same three answers."],
   accept: ["A build marked 0.1.9 offers 0.2.0. A 0.2.0 build says it is up to date.", "Offline, the button says it could not check and nothing else happens."] },
 
-{ id: "7", area: "settings", size: "M", win: "todo", mac: "todo",
+{ id: 7, ms: "m2", prio: "must", size: "M", deps: [],
   title: "Shortcuts can be changed",
   one: "Today every key is fixed in the code.",
   today: ["Windows: the keys are a table in <code>windows/src/Hooks.cpp:29</code> (<code>kHotkeys</code>, <code>kTileHotkeys</code>), all registered as Win+Alt plus a key. The Keyboard page draws them as key caps from a second, hand-written list.",
           "A key another program already holds only produces a log line. The user sees nothing.",
           "macOS: fixed in <code>Hotkeys.swift</code>."],
-  plan: ["A <code>hotkeys</code> setting: action to key combination, with today's keys as the defaults.",
-         "On the Keyboard page each shortcut becomes a recorder: click, press the new keys, Apply. A reset per row and one for all.",
-         "Show a warning on the row when Windows refuses the key (another app has it), and refuse known system keys such as Win+Alt+K, which mutes the microphone on Windows 11.",
-         "The key caps are drawn from the setting, so the page can't drift from the code again.",
-         "The touchpad note that names Win+Alt+H / L / Return follows the setting."],
+  win: ["A <code>hotkeys</code> setting: action to key combination, with today's keys as the defaults.",
+        "Each shortcut on the Keyboard page becomes a recorder: click, press the new keys, Apply. A reset per row and one for all.",
+        "A warning on the row when Windows refuses the key, and known system keys refused (Win+Alt+K mutes the microphone on Windows 11).",
+        "The key caps are drawn from the setting.",
+        "The touchpad note that names Win+Alt+H / L / Return follows the setting."],
+  mac: ["The same setting and recorder on the Keys tab, registered through <code>Hotkeys.swift</code>.",
+        "A warning when macOS or another app holds the combination."],
   accept: ["Rebind stash left to another key: the new one works, the old one does nothing, and both survive a restart.", "Record a key that is taken: the row says so and keeps the old key."] },
 
-{ id: "8", area: "settings", size: "S", win: "todo", mac: "check",
+{ id: 8, ms: "m2", prio: "must", size: "S", deps: [],
   title: "The gutter preview explains itself",
   one: "Nothing says what the drawing is for, and it does not look like the user's own desk.",
   today: ["<code>windows/qml/StashPreview.qml</code> draws one screen (the primary monitor, or a common size) with five made-up stashes, to show what the sliders do before Apply. It has no caption and nothing says it is an example.",
           "With several monitors it reads as a broken picture of the real setup."],
-  plan: ["A caption above it: what it is, and that resting the pointer on a window shows it peeking.",
-         "Label the parts once, faintly: Stage, Gutter.",
-         "Default the screen to the monitor the settings window is on, and name it.",
-         "With more than one monitor, a link to the Monitors page, which already draws the real arrangement."],
+  win: ["A caption above it: what it is, and that resting the pointer on a window shows it peeking.",
+        "Label the parts once, faintly: Stage, Gutter.",
+        "Default the screen to the monitor the settings window is on, and name it.",
+        "With more than one monitor, a link to the Monitors page, which draws the real arrangement."],
+  mac: ["Check whether the Mac's preview needs the same caption and labels."],
   accept: ["Someone who has never seen the page can say what the drawing shows without being told."] },
 
-{ id: "4", area: "stage", size: "S", win: "todo", mac: "todo",
-  title: "Closing the main window brings the next one out",
-  one: "Today the stage stays empty when its window is closed.",
-  today: ["By design a stage whose main window is closed or stashed is left empty. The close arrives in <code>onWindowGone</code> in <code>windows/qml/StashService.qml</code> (around line 2923)."],
-  plan: ["A setting on General: when the main window closes, the stash used last on that monitor takes the stage.",
-         "Only for a close. Stashing or minimizing the main window by hand still leaves the stage empty, since that was a choice.",
-         "Not while another normal window already lies on the stage, and never with tiling, where the tiles close the gap already.",
-         "On or off by default is question Q1.",
-         "New behaviour for both apps: a row in docs/WINDOWS.md and docs/MACOS.md, or one paragraph in the spec if both do the same."],
-  accept: ["Close the main window with three stashes: the one used last fills the stage.", "Close the last window on a monitor: nothing happens.", "Setting off: as today."] },
-
-{ id: "10", area: "i18n", size: "M", win: "todo", mac: "todo",
+{ id: 10, ms: "m3", prio: "must", size: "M", deps: [9],
   title: "Brazilian Portuguese, first pass and review",
   one: "An AI translation, corrected by a native speaker in a pull request.",
-  today: ["Needs item 9. Needs a string freeze, or the review is of text that then changes."],
-  plan: ["Freeze strings once the features that add them are in.",
-         "Generate the pt-BR file with a short glossary decided up front: stash, stage, gutter, pile, spine, rail, tuck, peek. These either stay in English or get one fixed Portuguese word each. The native speaker picks.",
-         "Add a short <code>windows/i18n/README.md</code>: which file, how to open it (Qt Linguist is free, a text editor works too), how to try it in the app.",
-         "Open the PR ourselves and invite the translator to push to it or comment. Corrections by mail are fine too.",
-         "Credit the translator in the release notes and the About card if they want that."],
-  accept: ["Every page in Portuguese with no clipped text: Portuguese runs about a quarter longer than English, so check cards, key caps and the navigation pane.", "A native speaker has approved the file."] },
+  today: ["Needs #9. Needs a string freeze, or the review is of text that then changes."],
+  win: ["Freeze strings once the features that add them are in.",
+        "Decide the glossary up front: stash, stage, gutter, pile, spine, rail, tuck, peek. Each stays in English or gets one fixed Portuguese word. The native speaker picks.",
+        "Generate the pt-BR file.",
+        "A short <code>windows/i18n/README.md</code>: which file, how to open it (Qt Linguist is free, a text editor works too), how to try it in the app.",
+        "Open the PR and invite the translator to push to it or comment. Corrections by mail are fine too.",
+        "Check for clipped text: Portuguese runs about a quarter longer than English (cards, key caps, navigation pane)."],
+  mac: ["Generate pt-BR in the String Catalog, with the same glossary.",
+        "The same review, in the same PR or one beside it.",
+        "Check for clipped text in the settings and welcome windows."],
+  accept: ["Every page of both apps in Portuguese, with no clipped text.", "A native speaker has approved the translation.", "The translator is credited in the release notes and the About card, if they want that."] },
 
-{ id: "11", area: "release", size: "S", win: "todo", mac: "none",
-  title: "Bug reports that can be acted on",
-  one: "Make a GitHub issue useful by default.",
-  today: ["No issue template. A report like \"Discord stayed behind Notepad\" has no version, no monitor layout and no log."],
-  plan: ["An issue template asking for the version (item 5), the output of <code>tuck-win status</code>, and the log file.",
-         "A \"Copy details for a bug report\" button in the About card that puts version, monitors and settings on the clipboard.",
-         "Make sure neither contains window titles: they can hold names and mail addresses."],
-  accept: ["A report made with the button is enough to know the version, the monitor arrangement and the settings in use."] },
-
-{ id: "12", area: "release", size: "S", win: "todo", mac: "none",
+{ id: 12, ms: "m4", prio: "must", size: "S", deps: [1, 5, 6, 7, 8, 10],
   title: "Beta build for outside testing",
-  one: "0.2.0-beta, before the release, with the translation file.",
+  one: "0.2.0-beta, before the release, with the translation.",
   today: ["The fixes and the translation both need outside eyes. Finding a problem after the release is the outcome to avoid."],
-  plan: ["Package a prerelease on GitHub, marked as such, so the update check (item 6) does not offer it to everyone.",
-         "A short note with the build: what changed; what to try (drag to the middle, both gutters on two monitors, closing the main window); the link to the translation PR.",
-         "Ask for <code>status</code> output whether or not anything looks wrong.",
-         "Leave room for one round of fixes before the release."],
+  win: ["Package a prerelease on GitHub, marked as such, so the update check (#6) does not offer it to everyone.",
+        "A short note with the build: what changed; what to try (drag to the middle, both gutters on two monitors); the link to the translation PR.",
+        "Ask for <code>status</code> output whether or not anything looks wrong.",
+        "One round of fixes before the release."],
+  mac: null,
   accept: ["The beta has been run outside the team and the results are in."] },
 
-{ id: "13", area: "release", size: "S", win: "todo", mac: "todo",
+{ id: 13, ms: "m4", prio: "must", size: "S", deps: [12],
   title: "Release 0.2.0, Windows and Mac together",
   one: "One version, both installers, docs in step.",
   today: ["0.1.4 went out for both platforms; 0.1.5 was macOS only."],
-  plan: ["Every behaviour change above has its row in docs/WINDOWS.md or docs/MACOS.md, or its paragraph in docs/SPEC.md. Not both, not neither.",
-         "README and landing page: the new keys, the language setting, and a line recommending AltSnap for resizing.",
-         "The release notes say that more than two monitors is not officially supported.",
-         "Release notes written for someone new to tuck: what tuck is in two sentences, then what is new.",
-         "Tag, build both installers, publish."],
-  accept: ["A clean Windows 11 machine installs 0.2.0, shows 0.2.0 in the settings and says it is up to date."] }
+  win: ["Every behaviour change has its row in docs/WINDOWS.md, or its paragraph in docs/SPEC.md. Not both, not neither.",
+        "README and landing page: the new keys, the language setting.",
+        "Release notes for someone new to tuck: what it is in two sentences, then what is new. They say that more than two monitors is not officially supported.",
+        "Tag, build the installer, publish."],
+  mac: ["Every behaviour change has its row in docs/MACOS.md.",
+        "Build the dmg for the same tag."],
+  accept: ["A clean Windows 11 machine installs 0.2.0, shows 0.2.0 in the settings and says it is up to date.", "The same on a Mac."] },
+
+{ id: 4, ms: "m2", prio: "dropped", size: "S", deps: [],
+  title: "Closing the main window brings the next one out",
+  one: "A suggestion, not planned for 0.2.0.",
+  today: ["By design a stage whose main window is closed or stashed is left empty."],
+  win: ["A setting on General: when the main window closes, the stash used last on that monitor takes the stage."],
+  mac: ["The same setting."],
+  accept: ["Close the main window with three stashes: the one used last fills the stage."] }
 ];
 
 const QUESTIONS = [
-  { id: "Q1", q: "Closing the main window brings the next one out: on or off by default?", ctx: "Item 4." },
-  { id: "Q2", q: "What size does a stash get the first time?", ctx: "Item 3. Today: always 30 by 40 % of the screen, whatever shape the window had." },
-  { id: "Q3", q: "Does tuck look for updates by itself, or only when the button is pressed?", ctx: "Item 6. A check is one request to GitHub." },
-  { id: "Q4", q: "How far does translation go in 0.2.0?", ctx: "Items 9 and 10. Which parts of the Windows app (settings, rail, panels, tray, Pocket), and what happens to the Mac app, which is in Swedish only." }
+  { id: "Q1", q: "Closing the main window brings the next one out: on or off by default?", ctx: "Ticket #4." },
+  { id: "Q2", q: "What size does a stash get the first time?", ctx: "Ticket #3." },
+  { id: "Q3", q: "Does tuck look for updates by itself, or only when the button is pressed?", ctx: "Ticket #6." },
+  { id: "Q4", q: "How far does translation go in 0.2.0?", ctx: "Tickets #9 and #10." }
 ];
 
-const AREAS = [["stage", "Stage and stashes"], ["settings", "Settings"], ["i18n", "Translation"], ["release", "Release"]];
-const PRIO = [["", "Not decided"], ["must", "Must have"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Postponed"], ["dropped", "Not planned"]];
-const OUT = ["later", "dropped"];
-const PRIO_NAME = Object.fromEntries(PRIO);
-
 /* ---------- state ---------- */
-const KEY = "owlhtuck-roadmap-0.2.0-v2";
-let S = { rev: "", done: {}, prio: {}, notes: {}, ans: {}, customQ: [], removedQ: [] };
-try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
-// The status agreed so far, kept in the file. A browser that last saw an
-// older revision takes these over; notes and added questions are kept.
+// BASE is the status kept in the file. A browser that last saw an older
+// revision takes it over; notes and added questions are kept.
+// Keys: st "ticket.platform", tk "ticket.platform.task", ac "ticket.check".
 const BASE = {
-  rev: "2026-12-16",
-  done: { "11": true },
-  prio: { "1": "must", "2": "should", "3": "nice", "4": "dropped", "5": "must", "6": "must", "7": "must", "8": "must",
-          "9": "must", "10": "must", "11": "should", "12": "must", "13": "must" },
+  rev: "2026-12-16b",
+  st: { "11.win": "done" }, tk: { "11.win.0": true }, ac: { "11.0": true }, prio: {}, ms: {},
   ans: { Q1: "Not planned for the 0.2.0 release.",
          Q2: "The current behaviour is fine.",
          Q3: "Only when the button is pressed.",
          Q4: "Full language support on both Mac and Windows. All user-facing UI should have localization options." }
 };
+const KEY = "owlhtuck-plan-0.2.0";
+let S = { rev: "", st: {}, tk: {}, ac: {}, prio: {}, ms: {}, notes: {}, ans: {}, customQ: [], removedQ: [] };
+try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
 if (S.rev !== BASE.rev) {
-  S.done = Object.assign({}, BASE.done);
-  S.prio = Object.assign({}, BASE.prio);
+  for (const k of ["st", "tk", "ac", "prio", "ms"]) S[k] = Object.assign({}, BASE[k]);
   S.ans = Object.assign({}, S.ans, BASE.ans);
   S.rev = BASE.rev;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
-let F = { plat: "all", prio: "all", group: "area", hideDone: false };
-const open = new Set();
+let F = { view: "road", plat: "all", prio: "all", hideDone: false };
+let current = null;
 
-const PLAT = { todo: "work", verify: "verify", check: "check", decide: "open question", none: "nothing" };
+const $ = (id) => document.getElementById(id);
 const el = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
-const list = (a) => "<ul>" + a.map(x => "<li>" + x + "</li>").join("") + "</ul>";
-const hasWork = (v) => v !== "none";
-const prioOf = (it) => S.prio[it.id] || "";
-const isOut = (it) => OUT.includes(prioOf(it));
-const questions = () => QUESTIONS.filter(q => !S.removedQ.includes(q.id)).concat(S.customQ);
+const byId = (id) => T.find(t => t.id === id);
+const prioOf = (t) => S.prio[t.id] || t.prio;
+const msOf = (t) => S.ms[t.id] || t.ms;
+const inScope = (t) => !["later", "dropped"].includes(prioOf(t));
+const plats = (t) => ["win", "mac"].filter(p => t[p]);
+const pst = (t, p) => S.st[t.id + "." + p] || "todo";
+function status(t) {
+  const s = plats(t).map(p => pst(t, p));
+  if (s.every(x => x === "done")) return "done";
+  return s.some(x => x !== "todo") ? "doing" : "todo";
+}
+const waits = (t) => t.deps.filter(d => inScope(byId(d)) && status(byId(d)) !== "done");
+const scope = () => T.filter(inScope);
 
-function visible(it) {
-  if (F.prio !== "all" && prioOf(it) !== (F.prio === "unset" ? "" : F.prio)) return false;
-  if (F.plat !== "all" && !hasWork(it[F.plat])) return false;
-  if (F.hideDone && S.done[it.id]) return false;
+function visible(t) {
+  if (F.plat !== "all" && !t[F.plat]) return false;
+  if (F.prio !== "all" && prioOf(t) !== F.prio) return false;
+  if (F.hideDone && status(t) === "done") return false;
   return true;
 }
 
-function render() {
-  const root = document.getElementById("phases");
-  root.textContent = "";
-  const groups = F.group === "area"
-    ? AREAS.map(([k, name]) => [name, ITEMS.filter(i => i.area === k)])
-    : PRIO.map(([k, name]) => [name, ITEMS.filter(i => prioOf(i) === k)]).filter(g => g[1].length);
-  groups.forEach(([name, all]) => {
-    const shown = all.filter(visible);
-    const scope = all.filter(i => !isOut(i));
-    const done = scope.filter(i => S.done[i.id]).length;
-    root.appendChild(el(`<div class="phase-head"><h2>${name}</h2><span class="count">${done} of ${scope.length} done</span></div>`));
-    if (!shown.length) { root.appendChild(el(`<p class="empty">Nothing here with these filters.</p>`)); return; }
-    shown.forEach(it => root.appendChild(card(it)));
-  });
-  stats(); later(); syncExpand();
+/* ---------- ticket row ---------- */
+function row(t) {
+  const st = status(t), w = st === "done" ? [] : waits(t);
+  const b = el(`<button class="tk ${st}">
+    <span class="num">#${t.id}</span>
+    <span><span class="tt">${t.title}</span><br><span class="one">${t.one}</span></span>
+    <span class="meta">
+      ${w.length ? `<span class="tag wait">waits for ${w.map(d => "#" + d).join(", ")}</span>` : ""}
+      <span class="tag ${prioOf(t)}">${PRIO_NAME[prioOf(t)]}</span>
+      ${plats(t).filter(p => F.plat === "all" || F.plat === p).map(p => `<span class="pill ${pst(t, p)}" title="${PNAME[p]}: ${STAT_NAME[pst(t, p)]}">${PNAME[p]}</span>`).join("")}
+    </span></button>`);
+  b.addEventListener("click", () => openTicket(t.id));
+  return b;
 }
 
-function card(it) {
-  const p = prioOf(it);
-  const c = el(`<div class="card${S.done[it.id] ? " done" : ""}${isOut(it) ? " out" : ""}${open.has(it.id) ? " open" : ""}">
-    <div class="row">
-      <input type="checkbox" aria-label="Done: ${it.title}" ${S.done[it.id] ? "checked" : ""}>
-      <button class="head" aria-expanded="${open.has(it.id)}">
-        <div class="title"><span class="id">${it.id}</span>${it.title}<span class="chev">&#9654;</span></div>
-        <div class="one">${it.one}</div>
-      </button>
-      <div class="tags">
-        <select class="prio ${p || "unset"}" aria-label="Priority of ${it.title}">
-          ${PRIO.map(([k, n]) => `<option value="${k}" ${k === p ? "selected" : ""}>${n}</option>`).join("")}
-        </select>
-        <span class="tag" title="Rough size. ${SIZE[it.size]}">${it.size}</span>
-        ${hasWork(it.win) ? `<span class="tag">Windows: ${PLAT[it.win]}</span>` : ""}
-        ${hasWork(it.mac) ? `<span class="tag">macOS: ${PLAT[it.mac]}</span>` : ""}
-      </div>
-    </div>
-    <div class="body">
-      <div class="cols">
-        <div><h3>Today</h3>${list(it.today)}</div>
-        <div><h3>Suggested approach</h3>${list(it.plan)}</div>
-      </div>
-      <h3>Done when</h3>${list(it.accept)}
-      ${it.note ? `<div class="note"><b>Note.</b> ${it.note}</div>` : ""}
-      <h3>Your notes</h3><textarea rows="2" placeholder="Changes to the approach, who takes it, anything else"></textarea>
-    </div>
-  </div>`);
-  c.querySelector("input").addEventListener("change", e => {
-    if (e.target.checked) S.done[it.id] = true; else delete S.done[it.id];
-    save(); render();
-  });
-  c.querySelector("select").addEventListener("change", e => {
-    if (e.target.value) S.prio[it.id] = e.target.value; else delete S.prio[it.id];
-    save(); render();
-  });
-  const ta = c.querySelector("textarea");
-  ta.value = S.notes[it.id] || "";
-  ta.addEventListener("input", () => { if (ta.value.trim()) S.notes[it.id] = ta.value; else delete S.notes[it.id]; save(); });
-  c.querySelector(".head").addEventListener("click", () => {
-    open.has(it.id) ? open.delete(it.id) : open.add(it.id);
-    c.classList.toggle("open");
-    c.querySelector(".head").setAttribute("aria-expanded", open.has(it.id));
-    syncExpand();
-  });
-  return c;
+/* ---------- views ---------- */
+function render() {
+  const root = $("view");
+  root.textContent = "";
+  if (F.view === "road") {
+    MS.forEach(([k, name, sub]) => {
+      const all = scope().filter(t => msOf(t) === k);
+      const done = all.filter(t => status(t) === "done").length;
+      const box = el(`<div class="ms"><div class="ms-head"><h2>${name}</h2><span class="count">${done} of ${all.length} done</span>
+        <div class="bar"><i style="width:${all.length ? 100 * done / all.length : 0}%"></i></div></div><p class="sub">${sub}</p></div>`);
+      const shown = all.filter(visible);
+      if (!shown.length) box.appendChild(el(`<p class="empty">${all.length ? "Nothing here with these filters." : "No tickets."}</p>`));
+      shown.forEach(t => box.appendChild(row(t)));
+      root.appendChild(box);
+    });
+  } else {
+    const board = el(`<div class="board"></div>`);
+    STAT.forEach(([k, name]) => {
+      const list = scope().filter(t => status(t) === k && visible(t));
+      const col = el(`<div class="col"><header><span>${name}</span><span>${list.length}</span></header></div>`);
+      list.forEach(t => col.appendChild(row(t)));
+      board.appendChild(col);
+    });
+    root.appendChild(board);
+  }
+  stats(); outList();
 }
 
 function stats() {
-  const inScope = ITEMS.filter(i => !isOut(i));
-  const done = inScope.filter(i => S.done[i.id]).length;
-  const bl = ITEMS.filter(i => prioOf(i) === "must");
-  const bd = bl.filter(i => S.done[i.id]).length;
-  const qs = questions();
-  document.getElementById("sDone").textContent = done + " / " + inScope.length;
-  document.getElementById("sBlock").textContent = bd + " / " + bl.length;
-  document.getElementById("barAll").style.width = (inScope.length ? 100 * done / inScope.length : 0) + "%";
-  document.getElementById("barBlock").style.width = (bl.length ? 100 * bd / bl.length : 0) + "%";
-  document.getElementById("sUnset").textContent = ITEMS.filter(i => !prioOf(i)).length;
-  document.getElementById("sQ").textContent = qs.filter(q => (S.ans[q.id] || "").trim()).length + " / " + qs.length;
+  const sc = scope();
+  const put = (id, bar, done, total) => { $(id).textContent = done + " / " + total; $(bar).style.width = (total ? 100 * done / total : 0) + "%"; };
+  put("sAll", "bAll", sc.filter(t => status(t) === "done").length, sc.length);
+  const must = sc.filter(t => prioOf(t) === "must");
+  put("sMust", "bMust", must.filter(t => status(t) === "done").length, must.length);
+  for (const [p, id, bar] of [["win", "sWin", "bWin"], ["mac", "sMac", "bMac"]]) {
+    const l = sc.filter(t => t[p]);
+    put(id, bar, l.filter(t => pst(t, p) === "done").length, l.length);
+  }
 }
 
-function later() {
-  const root = document.getElementById("laterList");
+function outList() {
+  const root = $("outList");
   root.textContent = "";
-  ITEMS.filter(isOut).forEach(i => {
+  T.filter(t => !inScope(t)).forEach(t => {
     const tr = document.createElement("tr");
-    const a = document.createElement("td"); a.textContent = i.id + ". " + i.title;
-    const b = document.createElement("td"); b.textContent = PRIO_NAME[prioOf(i)] + (S.notes[i.id] ? ". " + S.notes[i.id] : "");
-    tr.append(a, b); root.appendChild(tr);
+    const a = document.createElement("td"); a.textContent = "#" + t.id + " " + t.title;
+    const b = document.createElement("td"); b.textContent = PRIO_NAME[prioOf(t)] + ".";
+    const btn = el(`<button class="ghost">Open</button>`);
+    btn.addEventListener("click", () => openTicket(t.id));
+    b.appendChild(btn); tr.append(a, b); root.appendChild(tr);
   });
 }
 
+/* ---------- ticket dialog ---------- */
+function openTicket(id) { current = id; drawTicket(); if (!$("dlg").open) $("dlg").showModal(); }
+function drawTicket() {
+  const t = byId(current), d = $("dlg"), w = waits(t);
+  const checks = (items, bag, prefix) => items.map((x, i) =>
+    `<label class="check"><input type="checkbox" data-bag="${bag}" data-k="${prefix}.${i}" ${S[bag][prefix + "." + i] ? "checked" : ""}><span>${x}</span></label>`).join("");
+  d.innerHTML = `
+    <div class="dhead"><h2 id="dTitle"><span class="num">#${t.id}</span> ${t.title}</h2><button class="ghost" id="dClose">Close</button></div>
+    <div class="dbody">
+      <div class="fields">
+        <label>Priority <select id="dPrio">${PRIO.map(([k, n]) => `<option value="${k}" ${k === prioOf(t) ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <label>Step <select id="dMs">${MS.map(([k, n]) => `<option value="${k}" ${k === msOf(t) ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+        <span>Size ${t.size}: ${SIZE[t.size]}</span>
+        ${t.deps.length ? `<span>Needs ${t.deps.map(x => "#" + x).join(", ")}${w.length ? " (waiting for " + w.map(x => "#" + x).join(", ") + ")" : " (all done)"}</span>` : ""}
+      </div>
+      <h3>Today</h3><ul>${t.today.map(x => "<li>" + x + "</li>").join("")}</ul>
+      <h3>Work</h3>
+      ${plats(t).map(p => `<div class="track"><header><b>${PNAME[p]}<small>${OWNER[p]}</small></b>
+        <span class="seg" data-p="${p}">${STAT.map(([k, n]) => `<button data-v="${k}" aria-pressed="${pst(t, p) === k}">${n}</button>`).join("")}</span></header>
+        ${checks(t[p], "tk", t.id + "." + p)}</div>`).join("")}
+      <h3>Done when</h3>${checks(t.accept, "ac", String(t.id))}
+      ${t.note ? `<div class="note">${t.note}</div>` : ""}
+      <h3>Notes</h3><textarea id="dNotes" rows="3" placeholder="Changes to the approach, findings, links"></textarea>
+    </div>`;
+  $("dClose").addEventListener("click", () => d.close());
+  $("dPrio").addEventListener("change", e => { S.prio[t.id] = e.target.value; save(); render(); drawTicket(); });
+  $("dMs").addEventListener("change", e => { S.ms[t.id] = e.target.value; save(); render(); });
+  d.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+    S.st[t.id + "." + b.parentNode.dataset.p] = b.dataset.v; save(); render(); drawTicket();
+  }));
+  d.querySelectorAll(".check input").forEach(c => c.addEventListener("change", () => {
+    const bag = c.dataset.bag, k = c.dataset.k;
+    if (c.checked) S[bag][k] = true; else delete S[bag][k];
+    save();
+    if (bag === "tk" && c.checked) {               // a ticked task starts that platform's part
+      const sk = k.split(".").slice(0, 2).join(".");
+      if ((S.st[sk] || "todo") === "todo") { S.st[sk] = "doing"; save(); render(); drawTicket(); }
+    }
+  }));
+  const n = $("dNotes"); n.value = S.notes[t.id] || "";
+  n.addEventListener("input", () => { if (n.value.trim()) S.notes[t.id] = n.value; else delete S.notes[t.id]; save(); });
+}
+$("dlg").addEventListener("click", e => { if (e.target === $("dlg")) $("dlg").close(); });
+
+/* ---------- decisions ---------- */
+const questions = () => QUESTIONS.filter(q => !S.removedQ.includes(q.id)).concat(S.customQ);
 function renderQs() {
-  const root = document.getElementById("decs");
+  const root = $("decs");
   root.textContent = "";
   questions().forEach(q => {
-    const box = el(`<div class="dec"><div class="qrow"><div class="q"></div><button class="ghost" title="Remove this question">Remove</button></div><div class="why"></div><textarea rows="2" placeholder="Your answer"></textarea></div>`);
+    const box = el(`<div class="dec"><div class="qrow"><div class="q"></div><button class="ghost">Remove</button></div><div class="why"></div><textarea rows="2" placeholder="Open. Write the answer here"></textarea></div>`);
     box.querySelector(".q").textContent = q.q;
     box.querySelector(".why").textContent = q.ctx || "";
     const ta = box.querySelector("textarea");
     ta.value = S.ans[q.id] || "";
-    ta.addEventListener("input", () => { if (ta.value.trim()) S.ans[q.id] = ta.value; else delete S.ans[q.id]; save(); stats(); });
+    ta.addEventListener("input", () => { if (ta.value.trim()) S.ans[q.id] = ta.value; else delete S.ans[q.id]; save(); });
     box.querySelector("button").addEventListener("click", () => {
       if (!confirm("Remove this question?")) return;
       if (q.custom) S.customQ = S.customQ.filter(x => x.id !== q.id); else S.removedQ.push(q.id);
-      delete S.ans[q.id]; save(); renderQs(); stats();
+      delete S.ans[q.id]; save(); renderQs();
     });
     root.appendChild(box);
   });
 }
 function addQ() {
-  const inp = document.getElementById("newQ");
-  const text = inp.value.trim(); if (!text) return;
+  const text = $("newQ").value.trim(); if (!text) return;
   S.customQ.push({ id: "C" + Date.now(), q: text, ctx: "", custom: true });
-  inp.value = ""; save(); renderQs(); stats();
+  $("newQ").value = ""; save(); renderQs();
 }
-document.getElementById("addQ").addEventListener("click", addQ);
-document.getElementById("newQ").addEventListener("keydown", e => { if (e.key === "Enter") addQ(); });
+$("addQ").addEventListener("click", addQ);
+$("newQ").addEventListener("keydown", e => { if (e.key === "Enter") addQ(); });
 
+/* ---------- toolbar ---------- */
 function chips(id, key) {
-  const g = document.getElementById(id);
-  g.addEventListener("click", e => {
+  $(id).addEventListener("click", e => {
     const b = e.target.closest(".chip"); if (!b) return;
-    g.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", x === b));
+    $(id).querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", x === b));
     F[key] = b.dataset.v; render();
   });
 }
-chips("fPlat", "plat"); chips("fPrio", "prio"); chips("fGroup", "group");
+chips("fView", "view"); chips("fPlat", "plat"); chips("fPrio", "prio");
+$("hideDone").addEventListener("click", e => { F.hideDone = !F.hideDone; e.currentTarget.setAttribute("aria-pressed", F.hideDone); render(); });
 
-document.getElementById("hideDone").addEventListener("click", e => {
-  F.hideDone = !F.hideDone; e.currentTarget.setAttribute("aria-pressed", F.hideDone); render();
-});
-function syncExpand() {
-  const vis = ITEMS.filter(visible);
-  document.getElementById("expand").textContent = vis.length && vis.every(i => open.has(i.id)) ? "Collapse all" : "Expand all";
-}
-document.getElementById("expand").addEventListener("click", () => {
-  const vis = ITEMS.filter(visible);
-  const all = vis.every(i => open.has(i.id));
-  vis.forEach(i => all ? open.delete(i.id) : open.add(i.id));
-  render();
-});
-document.getElementById("copy").addEventListener("click", () => {
-  const lines = ["OwlhTuck 0.2.0 roadmap status", ""];
-  AREAS.forEach(([k, name]) => {
-    lines.push(name);
-    ITEMS.filter(i => i.area === k).forEach(i => {
-      lines.push("  [" + (S.done[i.id] ? "x" : " ") + "] " + i.id + ". " + i.title + " (" + PRIO_NAME[prioOf(i)] + ")");
-      if (S.notes[i.id]) lines.push("      " + S.notes[i.id].replace(/\n/g, "\n      "));
+$("copy").addEventListener("click", () => {
+  const L = ["OwlhTuck 0.2.0 plan status", ""];
+  const nums = (n, key) => Array.from({ length: n }, (x, i) => key(i) ? i + 1 : 0).filter(Boolean);
+  const one = (t) => {
+    L.push("  #" + t.id + " " + t.title + " [" + PRIO_NAME[prioOf(t)] + "]");
+    plats(t).forEach(p => {
+      const done = nums(t[p].length, i => S.tk[t.id + "." + p + "." + i]);
+      L.push("      " + PNAME[p] + ": " + STAT_NAME[pst(t, p)] + ", tasks " + done.length + "/" + t[p].length + (done.length ? " (" + done.join(",") + ")" : ""));
     });
-  });
-  lines.push("", "Open questions");
-  questions().forEach(q => lines.push("  " + q.q, "      " + ((S.ans[q.id] || "").trim().replace(/\n/g, "\n      ") || "(open)")));
-  const text = lines.join("\n");
-  const ok = () => { const t = document.getElementById("toast"); t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 1400); };
+    const ac = nums(t.accept.length, i => S.ac[t.id + "." + i]);
+    if (ac.length) L.push("      Done-when checks: " + ac.join(","));
+    if (S.notes[t.id]) L.push("      Notes: " + S.notes[t.id].replace(/\n/g, "\n             "));
+  };
+  MS.forEach(([k, name]) => { L.push(name); scope().filter(t => msOf(t) === k).forEach(one); });
+  L.push("", "Not in 0.2.0"); T.filter(t => !inScope(t)).forEach(one);
+  L.push("", "Decisions and open questions");
+  questions().forEach(q => L.push("  " + q.q, "      " + ((S.ans[q.id] || "").trim().replace(/\n/g, "\n      ") || "(open)")));
+  const text = L.join("\n");
+  const ok = () => { $("toast").classList.add("on"); setTimeout(() => $("toast").classList.remove("on"), 1400); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, () => prompt("Copy:", text));
   else { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
     try { document.execCommand("copy"); ok(); } catch (e) { prompt("Copy:", text); } ta.remove(); }
