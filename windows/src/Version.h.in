@@ -1,0 +1,11 @@
+#pragma once
+
+// The one version of tuck-win: TUCK_VERSION in CMakeLists.txt,
+// written here by CMake. The exe's file properties (tuck-win.rc), the About
+// corner of the settings, `tuck-win status` and package.cmd all take it from there.
+// The full version, with a suffix such as -beta; the numbers below are
+// without it (the file properties take numbers only).
+#define TUCK_VERSION "@TUCK_VERSION@"
+#define TUCK_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define TUCK_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define TUCK_VERSION_PATCH @PROJECT_VERSION_PATCH@

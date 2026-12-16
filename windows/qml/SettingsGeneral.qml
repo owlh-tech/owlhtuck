@@ -14,6 +14,71 @@ Column {
     function px(v) { return Math.round(v * Theme.appScale) }
     spacing: px(3)
 
+    // ── About ──────────────────────────────────────────────────
+    // The version (Version.h, from CMakeLists.txt) and the update check
+    // (Updates.h): it asks GitHub only when the button is pressed.
+    readonly property string releasesUrl: "https://github.com/owlh-tech/owlhtuck/releases"
+    readonly property var updates: pane.page.backend ? pane.page.backend.updates : null
+    readonly property string updateState: updates ? updates.state : "idle"
+
+    SettingsHeader { width: parent.width; text: "About" }
+
+    SettingsCard {
+        objectName: "aboutCard"
+        width: parent.width
+        glyph: "\ue946"
+        title: pane.page.backend ? "OwlhTuck " + pane.page.backend.version : "OwlhTuck"
+        description: {
+            switch (pane.updateState) {
+            case "checking": return "Checking for updates..."
+            case "current":  return "Up to date"
+            case "newer":    return "OwlhTuck " + pane.updates.latest + " is available"
+            case "failed":   return "Could not check for updates. " + pane.updates.error
+            default:         return "Checks for updates only when you ask"
+            }
+        }
+        FluentButton {
+            objectName: "updateOpenButton"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: pane.updateState === "newer"
+            accent: true
+            text: "Open release page"
+            onClicked: Qt.openUrlExternally(pane.updates.url)
+        }
+        FluentButton {
+            objectName: "updateCheckButton"
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: pane.updates !== null && pane.updateState !== "checking"
+            text: "Check for updates"
+            onClicked: pane.updates.check()
+        }
+    }
+    SettingsCard {
+        width: parent.width
+        glyph: "\ue8a7"
+        title: "Releases"
+        description: "Every version, with what changed in it"
+        FluentButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Open releases"
+            onClicked: Qt.openUrlExternally(pane.releasesUrl)
+        }
+    }
+    SettingsCard {
+        width: parent.width
+        glyph: "\ue8a5"
+        title: "Licence"
+        description: "MIT. Copyright (c) 2026 Lucas Halvarsson and Oliwer Weber"
+        FluentButton {
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Open licence"
+            onClicked: Qt.openUrlExternally("https://github.com/owlh-tech/owlhtuck/blob/main/LICENSE")
+        }
+    }
+
+    // ── Mode ───────────────────────────────────────────────────
+    SettingsHeader { width: parent.width; text: "Mode" }
+
     SettingsCard {
         width: parent.width
         glyph: ""
@@ -202,4 +267,5 @@ Column {
             onClicked: pane.page.putDefaults()
         }
     }
+
 }

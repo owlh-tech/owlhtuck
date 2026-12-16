@@ -25,7 +25,12 @@ rail's Start button. It is not signed, so SmartScreen warns the first time:
 **More info**, then **Run anyway**. Uninstall from Settings > Apps; settings
 (`%LOCALAPPDATA%\tuck-win`, `%APPDATA%\pocket`) are kept.
 
-To make the installer: `package.cmd [version]` (default 0.1.0). It runs
+To make the installer: `package.cmd`. The version is the one in
+`CMakeLists.txt` (`set(TUCK_VERSION "...")`), the only place it is
+written: the exe, its file properties, About in the settings window, `status`
+and the installer's name all take it from there. Work towards a release
+carries a suffix (`0.2.0-beta`), which the update check counts as older than
+the release; drop it when tagging. It runs
 `build.cmd Release test` in `dist\build` (so a tuck-win running from `build`
 doesn't stop it), stages a self-contained copy in `dist\stage` and
 compiles `installer\owlhtuck.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php)
@@ -248,7 +253,7 @@ focused), and **Stash left / right** stash it.
 focused window), `restoreAll`, `rescue` (restore everything in the saved
 records, even with the mode off), `toggle`, `enable 0|1`,
 `set <key> <value>`, `forgetSizes`, `settings` (opens the settings window),
-`status` (writes `status.json`), `quit` (as the tray's Quit).
+`status` (writes `status.json`, with the running `version`), `quit` (as the tray's Quit).
 
 ### State
 

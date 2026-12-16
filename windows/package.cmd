@@ -3,15 +3,19 @@ rem The installer for someone else's machine: dist\OwlhTuck-Setup-<version>.exe,
 rem and the same file as dist\OwlhTuck-Setup.exe, the name a GitHub release
 rem carries it under (as the Mac's OwlhTuck-mac.dmg), so
 rem releases/latest/download/OwlhTuck-Setup.exe always finds the newest.
-rem Usage: package.cmd [version]   (default 0.1.0)
+rem Usage: package.cmd
+rem The version is the one in CMakeLists.txt (set(TUCK_VERSION "...")),
+rem the same the exe, its file properties and About in the settings carry.
 rem Builds Release and runs the tests (build.cmd) in dist\build, apart from
 rem windows\build so a tuck-win running from there doesn't stop it, stages a
 rem self-contained copy in dist\stage (tuck-win.exe, Qt and its QML for
 rem tuck-win and Pocket, the C++ runtime next to it, so nothing needs
 rem installing as admin), then compiles installer\owlhtuck.iss with Inno Setup 6.
 setlocal
-set VERSION=%~1
-if "%VERSION%"=="" set VERSION=0.1.0
+if not "%~1"=="" (echo The version comes from CMakeLists.txt; package.cmd takes no arguments. & exit /b 1)
+set VERSION=
+for /f "tokens=3 delims=() " %%v in ('findstr /b /c:"set(TUCK_VERSION " "%~dp0CMakeLists.txt"') do set VERSION=%%~v
+if "%VERSION%"=="" (echo No version found in CMakeLists.txt & exit /b 1)
 if "%QT_DIR%"=="" set QT_DIR=C:\Qt\6.10.3\msvc2022_64
 set VSDIR=C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools
 set ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe

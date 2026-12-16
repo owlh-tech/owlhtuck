@@ -13,6 +13,8 @@
 #include "Touchpad.h"
 #include <QWinEventNotifier>
 #include "Tray.h"
+#include "Updates.h"
+#include "Version.h"
 #include "Windows.h"
 
 #include <QAbstractNativeEventFilter>
@@ -49,6 +51,10 @@ class Backend : public QObject, public QAbstractNativeEventFilter
     // refreshTouchpad.
     Q_PROPERTY(bool touchpad READ touchpad NOTIFY touchpadChanged)
     Q_PROPERTY(bool threeFingerFree READ threeFingerFree NOTIFY touchpadChanged)
+    // This build's version (Version.h, from CMakeLists.txt), and the check
+    // for a newer one (Updates.h), which asks only when told to.
+    Q_PROPERTY(QString version READ version CONSTANT)
+    Q_PROPERTY(QObject *updates READ updates CONSTANT)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -63,6 +69,8 @@ public:
     bool threeFingerFree() const { return m_threeFree; }
     Status *status() { return &m_status; }
     Tray *tray() { return &m_notifyArea; }
+    QString version() const { return QStringLiteral(TUCK_VERSION); }
+    QObject *updates() { return &m_updates; }
 
     // ── QML → C++ ─────────────────────────────────────────────────────
     // Every eligible-looking top-level window and the monitors (Windows.h).
@@ -306,6 +314,7 @@ private:
     std::optional<bool> m_snapWas;
     Status m_status;
     Tray m_notifyArea;
+    Updates m_updates{ QStringLiteral(TUCK_VERSION) };
     QPointer<QWindow> m_settingsWin;
     PocketHosting m_pocket{ {
         [this](HWND h) { emit stageWindow(Windows::hex(h)); },

@@ -1,11 +1,17 @@
 cmake_minimum_required(VERSION 3.21)
-project(tuck-win VERSION 0.1 LANGUAGES CXX)
+# The one version of tuck-win (#5): into Version.h for the exe, its file
+# properties and the About card; package.cmd reads it from this line. A
+# suffix (-beta) marks work towards that version: it counts as older than
+# the release itself, so the update check offers 0.2.0 to a 0.2.0-beta.
+set(TUCK_VERSION "0.2.0-beta")
+string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" TUCK_VERSION_NUMBER "${TUCK_VERSION}")
+project(tuck-win VERSION ${TUCK_VERSION_NUMBER} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Qml Quick)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Qml Quick)
 qt_standard_project_setup(REQUIRES 6.5)
 qt_policy(SET QTP0004 NEW)
 
@@ -41,14 +47,18 @@ qt_add_executable(tuck-win WIN32
     src/BrandColor.h src/BrandColor.cpp
     src/StashBorders.h src/StashBorders.cpp
     src/BadgeText.h src/TaskbarBadges.h src/TaskbarBadges.cpp
+    src/UpdateCheck.h src/Updates.h src/Updates.cpp
     src/tuck-win.manifest
     src/tuck-win.rc
 )
 
-# Ninja doesn't see the .rc's include of the icon, so a new owlhtuck.ico left
-# the old one in the exe (0.1.4 shipped with it). Name the dependency.
+configure_file(src/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/Version.h" @ONLY)
+target_include_directories(tuck-win PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+
+# Ninja doesn't see the .rc's includes, so a new owlhtuck.ico left the old
+# one in the exe (0.1.4 shipped with it). Name the dependencies.
 set_source_files_properties(src/tuck-win.rc PROPERTIES
-    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/owlhtuck.ico")
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/owlhtuck.ico;${CMAKE_CURRENT_BINARY_DIR}/Version.h")
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_qml_module(tuck-win
@@ -105,7 +115,7 @@ qt_add_resources(tuck-win "assets"
 
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(tuck-win PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Qml Qt6::Quick pocket
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Qml Qt6::Quick pocket
     user32 shell32 dwmapi advapi32 shcore version uuid ole32 oleaut32 wlanapi wbemuuid powrprof windowsapp hid uiautomationcore)
 
 # The input rules: SwipeRecognizer (tests/tst_swipe.cpp) and ShakeDetector
@@ -125,6 +135,9 @@ target_link_libraries(side-tests PRIVATE Qt6::Core Qt6::Test user32 ole32)
 # How the taskbar's buttons are read for unread badges (tests/tst_badges.cpp).
 qt_add_executable(badges-tests tests/tst_badges.cpp src/BadgeText.h)
 target_link_libraries(badges-tests PRIVATE Qt6::Core Qt6::Test)
+# Which release the update check offers (tests/tst_updates.cpp).
+qt_add_executable(updates-tests tests/tst_updates.cpp src/UpdateCheck.h)
+target_link_libraries(updates-tests PRIVATE Qt6::Core Qt6::Test)
 
 # Border spike: the colour each open app's stash border would get, from its
 # icon. Read only; see tools/border-color-spike/main.cpp.

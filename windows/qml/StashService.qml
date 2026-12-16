@@ -694,6 +694,7 @@ QtObject {
 
     function status() {
         return {
+            version: Backend.version || "",
             enabled: enabled, count: count, sides: sides, leftOn: leftOn, rightOn: rightOn,
             narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
             compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMons,

@@ -65,12 +65,18 @@ TestCase {
                 ["General", "Gutters", "Stashes", "Monitors", "Apps", "Rail", "Keyboard"])
         compare(page.currentPane.title, "General", "it opens on General")
         compare(_titles(),
-                ["Stash mode", "Start at sign-in",
+                ["OwlhTuck", "Releases", "Licence",
+                 "Stash mode", "Start at sign-in",
                  "Keep a stash out after a click", "Shake a window to stash the others",
                  "New windows fill the stage", "Tiling",
                  "Window title on spines", "Unread badges on spines", "App colour", "Animation time"])
-        compare(_cards()[0].description, "3 windows stashed")
+        compare(_cards()[3].description, "3 windows stashed")
         verify(_button("Reset to defaults"))
+        // Without the app behind it, nothing to check with: the button is
+        // there but off, and nothing is sent.
+        verify(_button("Check for updates"))
+        verify(!_button("Check for updates").enabled)
+        verify(!_button("Open release page"))
         _show("Gutters")
         compare(_titles(), ["Sides", "Left gutter", "Right gutter",
                             "Width", "Large screen", "At most (large screen)", "Small screen", "Line around the stage"])
