@@ -246,12 +246,12 @@ const T = [
   today: ["Windows: every string is written straight into the QML, in English. There is not one <code>qsTr</code> call. The settings pages alone hold roughly 300 quoted strings; the rail, the panels, the tray menu and Pocket come on top.",
           "macOS: the whole interface is hard-coded in Swedish (<code>SettingsWindow.swift</code>, <code>WelcomeWindow.swift</code>)."],
   win: ["Wrap every user-facing string in <code>qsTr</code>: settings, rail, panels, tray menu, Pocket.",
-        "Add the Qt translation build step to <code>windows/CMakeLists.txt</code> and load the language at start.",
+        "Load the language at start from the shared translation files in <code>i18n/</code> (one JSON file per language, keyed by the English text), compiled into the exe by <code>windows/CMakeLists.txt</code>. Not Qt's own <code>.ts</code> files: those would be a second set, for Windows only.",
         "A Language setting on General: System, English, and each language that ships.",
         "Turn sentences built from pieces (such as the monitor counts on the Gutters page) into whole sentences with placeholders.",
         "Key names stay as they are (Win, Alt, Enter)."],
-  mac: ["Move every user-facing string to a String Catalog, with English as the base language.",
-        "Swedish becomes a translation of it.",
+  mac: ["Move every user-facing string to English in the code, marked for translation, and read the translations from the same <code>i18n/</code> files as Windows (<code>i18n/README.md</code> has the plan). Not a String Catalog: that would be a second set, for the Mac only.",
+        "Swedish becomes a translation: <code>i18n/sv.json</code>, which already holds the Mac app's own Swedish words.",
         "The settings window, the welcome window and the menu follow the system language."],
   accept: ["Switching the language changes every visible string, on both apps.", "A string missing from a translation shows in English, not as a blank or a key."],
   note: "Every other ticket adds strings, so doing this late means touching those files twice." },
@@ -348,10 +348,10 @@ const T = [
   win: ["Freeze strings once the features that add them are in.",
         "Decide the glossary up front: stash, stage, gutter, pile, spine, rail, tuck, peek. Each stays in English or gets one fixed Portuguese word. The native speaker picks.",
         "Generate the pt-BR file.",
-        "A short <code>windows/i18n/README.md</code>: which file, how to open it (Qt Linguist is free, a text editor works too), how to try it in the app.",
+        "A short <code>i18n/README.md</code>: which file, how to open it (Qt Linguist is free, a text editor works too), how to try it in the app.",
         "Open the PR and invite the translator to push to it or comment. Corrections by mail are fine too.",
         "Check for clipped text: Portuguese runs about a quarter longer than English (cards, key caps, navigation pane)."],
-  mac: ["Generate pt-BR in the String Catalog, with the same glossary.",
+  mac: ["Add the Mac app's own texts to <code>i18n/pt-BR.json</code>, with the same glossary (<code>i18n/pt-BR.glossary.md</code>).",
         "The same review, in the same PR or one beside it.",
         "Check for clipped text in the settings and welcome windows."],
   accept: ["Every page of both apps in Portuguese, with no clipped text.", "A native speaker has approved the translation.", "The translator is credited in the release notes and the About card, if they want that."] },
@@ -393,12 +393,14 @@ const T = [
 // revision takes it over; notes, the order and added tickets are kept.
 // Keys: st "ticket.platform", tk "ticket.platform.task", ac "ticket.check".
 const BASE = {
-  rev: "2026-12-16h",
-  st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done", "7.win": "done", "8.win": "done" },
+  rev: "2026-12-16i",
+  st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done", "7.win": "done", "8.win": "done", "9.win": "done", "10.win": "done" },
   tk: { "11.win.0": true,
         "1.win.0": true, "1.win.1": true, "1.win.2": true, "1.win.3": true,
         "7.win.0": true, "7.win.1": true, "7.win.2": true, "7.win.3": true, "7.win.4": true,
-        "8.win.0": true, "8.win.1": true, "8.win.2": true, "8.win.3": true, "8.win.4": true, "8.win.5": true, "8.win.6": true },
+        "8.win.0": true, "8.win.1": true, "8.win.2": true, "8.win.3": true, "8.win.4": true, "8.win.5": true, "8.win.6": true,
+        "9.win.0": true, "9.win.1": true, "9.win.2": true, "9.win.3": true, "9.win.4": true,
+        "10.win.0": true, "10.win.1": true, "10.win.2": true, "10.win.3": true },
   ac: { "11.0": true, "1.0": true, "1.1": true, "1.2": true }, prio: {}, ms: {}
 };
 const KEY = "owlhtuck-plan-0.2.0";
