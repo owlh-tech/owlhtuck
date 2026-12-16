@@ -2771,8 +2771,8 @@ QtObject {
                           { maximized: !!d.maximized0,
                             rect: d.maximized0 && c ? c.normal : { x: d.ax, y: d.ay, w: d.w0, h: d.h0 } })
         } else if (where.side === "focus" && rec) {
-            // Only a drop held over the stage takes a stash out (HOLD TO
-            // COMMIT); anything else was rearranging.
+            // Let go over the stage after the drag's travel (armed, see
+            // Hooks::armTick) takes a stash out; anything shorter goes back.
             if (d.armed) _unstash(st, [d.addr], { x: d.x, y: d.y }, true)
             else _settle(st, d.addr)
         } else if (where.side === "focus" && !rec && c && !_tilingOn()) {
@@ -2816,8 +2816,8 @@ QtObject {
         var rec = records[dragAddr]
         var under = Geo.zoneAt(zones, x, y)
         crossingMonitor = under ? under.id : ""
-        // A stash dragged over the stage goes back unless it is held there,
-        // so for it the hairline pulses once on ARMING, and once armed the
+        // A stash dragged over the stage is armed once it has travelled far
+        // enough: the hairline pulses once on ARMING, and once armed the
         // ghost shows where on the stage it will land.
         if (rec && zone === "focus") {
             if (dragArmed && !wasArmed) {

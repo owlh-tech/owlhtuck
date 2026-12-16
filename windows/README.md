@@ -166,8 +166,9 @@ works only while Windows' Three-finger gestures > Swipes is set to "Nothing"
 -10` does the same without a touchpad (dx, dy in mm, y down).
 
 Drag a window by its title bar into a gutter to stash it. Dragging a stash
-over the stage takes it out only if you pause there (hold to commit); the
-hairline flashes when it arms, and an outline fades in where it will land.
+over the stage and letting go takes it out, once it has been dragged 80 px;
+the hairline flashes when it arms, and an outline fades in where it will land.
+A shorter drag puts it back.
 A window taken out of the stash fills the
 stage and is its main window; restore all and switching the mode off put
 windows back where they were.
@@ -309,7 +310,7 @@ records, even with the mode off), `toggle`, `enable 0|1`,
 
 `src/` is the Win32 half and decides nothing: `Hooks` reports (low-level
 mouse hook, WinEvents and hotkeys on their own thread: pointer dwell, click
-watch, drag tracker with hold to commit), `Windows` enumerates and moves,
+watch, drag tracker with release to commit), `Windows` enumerates and moves,
 `AppBar` reserves the gutters (on a `SideThread`: calls Explorer or the
 shell can take seconds to answer run beside the Qt thread, which waits for
 them only a moment), `Motion` animates, `Store` writes state files,

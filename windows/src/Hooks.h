@@ -28,8 +28,9 @@
 //
 // Ported from tuck's hypr/stash.lua: the pointer tracker (a state must hold
 // for 3 samples 50 ms apart before it is reported), the click watch, and the
-// drag tracker with hold to commit (HOLD_MS 450, HOLD_SLOP 12, DISARM 48,
-// TRAVEL 80; pixel constants scaled by the primary's DPI).
+// drag tracker. Unlike stash.lua there is no hold to commit: a stash over
+// the stage after TRAVEL 80 px is armed at once, and letting go there takes
+// it out (pixel constants scaled by the primary's DPI).
 class Hooks
 {
 public:
@@ -140,7 +141,7 @@ private:
     // ("focus"), or outside every zone. Unset only starts a drag.
     enum class Area { Unset, None, Left, Right, Focus };
     static const char *name(Area a);
-    bool holdTick(POINT p, Area a);
+    bool armTick(Area a);
 
     HWND stashAt(POINT p);
     HWND stashAt(HWND root);          // root, or the first of its owners that is a stash
@@ -200,8 +201,6 @@ private:
         int ticks = 0, lastWrite = -100, lastX = -1, lastY = -1;
         POINT p0{}, prev{};
         int cx0 = 0, cy0 = 0, ax = 0, ay = 0, w0 = 0, h0 = 0, maxd = 0;
-        POINT hold{};
-        ULONGLONG ht = 0;
         Area zone = Area::Unset;
         int on = -1;                  // the zone (monitor) the cursor was on at the last hover
     } D;

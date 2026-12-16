@@ -263,14 +263,17 @@ at its own height, ordered top to bottom. Floating dialogs and pickers stay.
 - **Drop in a gutter:** it stays exactly where it was dropped (centre kept
   between hairline and edge). Same side: just a new rest spot. Other side or
   from the stage: stashed at that point.
-- **Hold to commit:** an already-stashed window dragged over the stage only
-  leaves the stash if the pointer **rests still over the stage** (within
-  12 px for 450 ms, after at least 80 px of total travel). Drift more than
-  48 px and it disarms; you can re-arm. When armed, the ghost moves from the
-  stash spot to the stage and the hairline pulses once. Let go unarmed and
-  it goes back into the stash. (A deeper "exit line" was tried and rejected:
-  "it only shifts the problem deeper onto the screen". Intent comes from
-  **how** you drag, not **where**.)
+- **Release to commit:** an already-stashed window dragged over the stage
+  leaves the stash when it is **let go with the pointer over the stage**,
+  after at least 80 px of total travel. It is armed the moment both hold:
+  the ghost moves from the stash spot to the stage and the hairline pulses
+  once. Let go short of 80 px, or back in the gutter, and it goes back into
+  the stash; a click or a nudge on a peeking stash never throws it onto the
+  stage. (Earlier builds made the pointer rest still over the stage for
+  450 ms first. That hold only guarded against a pause while rearranging,
+  which judging a stash by the cursor already prevents; with the release
+  deciding, a pause means nothing. A deeper "exit line" was tried and
+  rejected too: "it only shifts the problem deeper onto the screen".)
 - **Click versus drag** is decided on release by the whole path: never
   moved more than 6 px = a click; out and back to the start = a cancelled
   move (the window goes back exactly where it was).
@@ -372,7 +375,7 @@ at its own height, ordered top to bottom. Floating dialogs and pickers stay.
 | Pointer sample / dwell | 50 ms / 3 samples |
 | Focus settle | 140 ms |
 | Click slop | 6 px |
-| Hold to commit | still within 12 px for 450 ms, after 80 px travel; disarm at 48 px |
+| Release to commit | let go over the stage after 80 px travel |
 | Shake | 4 reversals in 700 ms, legs ≥ 60 px, 1 s cooldown |
 | Collision nudge | within 48 px; steps of 72 px alternating |
 | Scatter | centre 25 to 75 % across the allowed range |

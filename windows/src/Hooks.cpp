@@ -48,7 +48,7 @@ const Hotkey kTileHotkeys[] = {
 constexpr int PT_MS = 50, PT_TICKS = 3;
 constexpr int DRAG_MS = 16;
 constexpr int TOP_MS = 30;
-constexpr int HOLD_MS = 450, HOLD_SLOP = 12, DISARM = 48, TRAVEL = 80;
+constexpr int TRAVEL = 80;   // how far a stash must have been dragged before the stage takes it
 
 bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
 
@@ -585,7 +585,7 @@ void Hooks::dragBegin(HWND h)
     D = {};
     D.active = true;
     D.h = h;
-    D.p0 = D.prev = D.hold = p;
+    D.p0 = D.prev = p;
     D.ax = r.left; D.ay = r.top;
     D.w0 = r.right - r.left; D.h0 = r.bottom - r.top;
     D.cx0 = r.left + D.w0 / 2; D.cy0 = r.top + D.h0 / 2;
@@ -603,7 +603,6 @@ void Hooks::dragBegin(HWND h)
         int band = px(6);
         D.sized = p.x < r.left + band || p.x >= r.right - band || p.y >= r.bottom - band || p.y < r.top + px(3);
     }
-    D.ht = GetTickCount64();
     m_shake.begin(p.x, p.y);
     if (!D.sized) unclip();
     debug(QStringLiteral("drag begin %1 stashed=%2 sized=%3 hit=%4").arg(Windows::hex(h)).arg(D.stashed).arg(D.sized).arg(LONG(hit)));
@@ -612,22 +611,16 @@ void Hooks::dragBegin(HWND h)
     if (m_ev.dragBegin) m_ev.dragBegin(h);
 }
 
-// HOLD TO COMMIT (see stash.lua): a stash dragged over the stage leaves the
-// stash only after a pause there, once the drag has travelled far enough.
-bool Hooks::holdTick(POINT p, Area z)
+// The release decides, not a pause: a stash with the pointer over the stage,
+// once the drag has travelled TRAVEL, is armed at once (the ghost shows the
+// stage) and letting go takes it out. Short of TRAVEL, a click or a nudge on
+// a peeking stash puts it back; within its gutter it is rearranging.
+// (stash.lua and earlier builds held it still for 450 ms first.)
+bool Hooks::armTick(Area z)
 {
     if (!D.stashed) return false;
     bool was = D.armed;
-    ULONGLONG now = GetTickCount64();
-    if (z != Area::Focus) {
-        D.armed = false; D.hold = p; D.ht = now;
-    } else if (D.armed) {
-        if (std::abs(p.x - D.hold.x) + std::abs(p.y - D.hold.y) > px(DISARM)) { D.armed = false; D.hold = p; D.ht = now; }
-    } else if (std::abs(p.x - D.hold.x) > px(HOLD_SLOP) || std::abs(p.y - D.hold.y) > px(HOLD_SLOP)) {
-        D.hold = p; D.ht = now;
-    } else if (now - D.ht >= HOLD_MS && D.maxd >= px(TRAVEL)) {
-        D.armed = true;
-    }
+    D.armed = !D.sized && z == Area::Focus && D.maxd >= px(TRAVEL);
     return D.armed != was;
 }
 
@@ -680,7 +673,7 @@ void Hooks::dragTick()
     Area z = zoneAt(p.x, p.y);
     auto side = [](Area a) { return a == Area::Left || a == Area::Right; };
     if (byCenter && !side(z)) z = zoneAt(cx, cy);
-    bool armChanged = holdTick(p, z);
+    bool armChanged = armTick(z);
     bool inGutter = side(z) || (D.stashed && z == Area::Focus);
     bool moved = std::abs(p.y - D.lastY) > px(6) || (byCenter && p.x != D.prev.x);
     // A tile over the stage streams as well: which tile it is over, and
@@ -773,8 +766,11 @@ void Hooks::dragEnd(HWND h)
     GetCursorPos(&p);
     int moved = std::abs(p.x - D.p0.x) + std::abs(p.y - D.p0.y);
     auto [cx, cy] = dragCentre(p);
-    if (D.stashed && D.armed) { cx = p.x; cy = p.y; }
     D.maxd = std::max(D.maxd, moved);
+    // Where it is let go is what counts, also when the hand got there
+    // between two ticks.
+    armTick(zoneAt(p.x, p.y));
+    if (D.stashed && D.armed) { cx = p.x; cy = p.y; }
     if (m_ev.dropped)
         m_ev.dropped({ h, p.x, p.y, moved, cx, cy, D.maxd, D.ax, D.ay, D.w0, D.h0, D.armed, D.sized, D.max0 });
     m_sent = {};
