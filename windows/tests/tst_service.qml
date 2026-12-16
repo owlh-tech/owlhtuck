@@ -61,6 +61,23 @@ TestCase {
         compare(rectOf("b"), { x: 500, y: 200, w: 800, h: 600 })      // where and as it was
     }
 
+    // The settings window's preview draws the stashes from this: each by
+    // its app's name and colour, where and as large as it rests.
+    function test_the_preview_gets_the_stashes_as_they_rest() {
+        start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600), win("c", 900, 300, 800, 600)], "b")
+        var list = svc.previewStashes()
+        compare(list.map(function(e) { return e.addr }).sort(), ["a", "c"])
+        for (var i = 0; i < list.length; i++) {
+            var e = list[i], rec = svc.records[e.addr]
+            compare([e.monitor, e.side], [rec.monitor, rec.side])
+            compare([e.y, e.w, e.h], [rec.rest.y, rec.rest.w, rec.rest.h])
+            compare(e.color, "#808080")
+            verify(e.name.length > 0)
+        }
+        svc.setEnabled(false)
+        compare(svc.previewStashes(), [])
+    }
+
     function test_start_without_focus_keeps_the_frontmost() {
         start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "")
         compare(mains(), { A: "a" })

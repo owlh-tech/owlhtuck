@@ -41,6 +41,9 @@ QtObject {
     property int rememberedCount: 7
     property real s: 1
     property var calls: []
+    // What previewStashes answers (the settings window's preview).
+    property var stashList: []
+    function previewStashes() { return stashList }
     property var candidates: [{ exe: "code.exe", name: "Visual Studio Code", addr: "" },
                               { exe: "notepad.exe", name: "Notepad", addr: "" }]
 

@@ -100,12 +100,16 @@ app colours; Add app lists the apps with a window open), **Rail** (the rail,
 its position, the Start button, where Pocket opens, hiding the taskbar) and
 **Keyboard** (Win+Alt+H / L taking the app's windows, and every shortcut
 tuck listens to: click one, press the new keys, Apply).
-A preview at the top of Gutters and Stashes (ported from the Mac version) draws the
-gutters, the rail, the taskbar and five stashes with the shell's own
-geometry, on this screen or a common size (an ultrawide, a 4K at 150 %, a
-laptop). Its stashes run the shell's own pose machine: rest the pointer on
-one and it peeks, move to the middle and they tuck, click one and it stays
-out (until a click elsewhere with "Keep a stash out after a click"). Settings are changed in the window first: the preview follows at
+A preview at the top of Gutters and Stashes draws your own monitors, in
+their real arrangement and proportions and with their names, each laid out
+by the shell's own geometry with the settings in the window: the stage, its
+gutters, the line around it, the rail and the taskbar where they are. A
+monitor tuck is off on is drawn plain and says so. The windows stashed now
+are drawn in their piles by app name and colour (example windows, said to
+be examples, when nothing is stashed). Its stashes run the shell's own pose
+machine: rest the pointer on one and it peeks, move to the stage and they
+tuck, click one and it stays out (until a click elsewhere with "Keep a
+stash out after a click"). Settings are changed in the window first: the preview follows at
 once, and the shell only when you click Apply (or press Ctrl+S) in the bar
 that comes up across the window; a page holding changes has a dot in the
 navigation pane, and Discard drops the changes. Stash mode, Restore all,

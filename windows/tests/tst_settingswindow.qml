@@ -365,55 +365,195 @@ TestCase {
         compare(_called("setValues").length, 1)
     }
 
+    function _pvKids(pv, name) { return _all(pv, function(c) { return c.objectName === name }) }
+    // The middle of a monitor's stage, in the preview's own px.
+    function _stagePoint(pv, scr) {
+        var b = pv.layout.bounds, k = pv.scale
+        return { x: (scr.hair.x + scr.hair.w / 2 - b.x) * k, y: (scr.hair.y + 40 - b.y) * k }
+    }
+
     function test_preview() {
         _show("Gutters")
         var pv = findChild(page, "preview")
         verify(pv)
         // Stashes has one too, following the same draft.
         verify(findChild(page, "stashesPreview"))
+        // It says what it is.
+        compare(findChild(pv, "previewCaption").text,
+                "A preview of your screens with these settings. Nothing changes until you click Apply.")
+        verify(!findChild(page, "previewScreen"), "no picker of made-up screens")
+        // Nothing stashed: example windows, and the note says so.
         compare(pv.layout.recs.length, 5)
-        // Each screen lays out; the ultrawide is wide, the laptop compact.
-        pv.screenIndex = 0
-        verify(!pv.layout.r.compact)
-        var wide = pv.layout.hair.x
-        pv.screenIndex = 2
-        verify(pv.layout.r.compact)
-        pv.screenIndex = 0
-        // It follows the draft: a wider gutter moves the hairline in.
+        verify(pv.layout.recs.every(function(r) { return r.example }))
+        verify(findChild(pv, "previewNote").text.indexOf("example windows") >= 0)
+
+        // Your monitors, one to one: both, where they sit, with their names.
+        page.monitors = twoMonitors
+        waitForRendering(page)
+        var mons = _pvKids(pv, "previewMonitor")
+        compare(mons.length, 2)
+        verify(mons[1].x >= mons[0].x + mons[0].width - 1)
+        verify(mons[1].y > mons[0].y)
+        verify(mons[1].height < mons[0].height)
+        fuzzyCompare(mons[0].width / mons[0].height, 3440 / 1440, 0.02)
+        fuzzyCompare(mons[1].width / mons[0].width, 1920 / 3440, 0.02)
+        compare(_pvKids(pv, "previewNameText").map(function(t) { return t.text }), ["DELL U3419W", "Display 2"])
+        // Each by its own width: the ultrawide wide, the other compact.
+        var a = pv.layout.screens[0], b = pv.layout.screens[1]
+        verify(!a.z.compact && b.z.compact)
+        compare(pv.layout.main.id, a.id)
+        // The main monitor has the five examples, the other three.
+        compare([a.recs.length, b.recs.length], [5, 3])
+        // The rail across each stage, at the top.
+        verify(a.rail && b.rail)
+        verify(a.rail.y < a.hair.y)
+
+        // It follows the draft at once, on every monitor, and nothing is
+        // sent: a narrower gutter moves the wide one's hairline out, the
+        // small screen's margin the other's.
+        var wide = a.hair.x, small = b.hair.x
         page.put("ratio", 0.10)
-        verify(pv.layout.hair.x < wide)
-        // One side only: every stash goes to the other.
-        page.put("sides", "right")
-        verify(pv.layout.recs.every(function(r) { return r.side === "right" }))
-        // A stash under the pointer peeks: all of it on the screen.
-        var r = pv.layout.recs[3]
+        verify(pv.layout.screens[0].hair.x < wide)
+        compare(pv.layout.screens[1].hair.x, small)
+        page.put("stageMargin", 150)
+        verify(pv.layout.screens[1].hair.x > small)
+        page.put("railPosition", "bottom")
+        verify(pv.layout.screens[0].rail.y > pv.layout.screens[0].hair.y)
+        compare(_called("setValue").length + _called("setValues").length, 0)
+        page.discard()
+
+        // The taskbar where it is, taking its room, unless it is hidden.
+        compare(pv.layout.screens[0].taskbar, null)
+        var tall = pv.layout.screens[0].hair.h
+        page.taskbars = [{ monitor: twoMonitors[0].id, edge: "bottom", size: 48, reserves: true }]
+        var t = pv.layout.screens[0].taskbar
+        compare([t.y, t.h], [1440 - 48, 48])
+        compare(pv.layout.screens[0].hair.h, tall - 48)
+        compare(pv.layout.screens[1].taskbar, null)
+        page.put("hideTaskbar", true)
+        compare(pv.layout.screens[0].taskbar, null)
+        compare(pv.layout.screens[0].hair.h, tall)
+        page.discard()
+        page.taskbars = []
+
+        // A gutter of one monitor off: its stashes go to the other side.
+        verify(page.putMonitorSide("k1", "left", false))
+        verify(pv.layout.screens[0].recs.every(function(r) { return r.side === "right" }))
+        verify(pv.layout.screens[1].recs.some(function(r) { return r.side === "left" }))
+        compare(pv.layout.screens[0].hair.x, 6, "the stage runs to that edge")
+        page.discard()
+        // A stash at rest in the gutter on the shared edge shows its strip
+        // there, never on the other monitor: drawn hanging off the edge.
+        var inner = pv.layout.screens[0].recs.filter(function(r) { return r.side === "right" })[0]
+        var ir = pv.rectOf(inner)
+        verify(ir.x < 3440 && ir.x + ir.w > 3440)
+
+        // Tuck off on a monitor: drawn plain, and it says so.
+        verify(page.putMonitor("k2", false))
+        waitForRendering(page)
+        compare(pv.layout.screens[1].z, null)
+        compare(pv.layout.screens[1].recs.length, 0)
+        compare(pv.layout.screens[1].rail, null)
+        var offs = _pvKids(pv, "previewOff").filter(function(t) { return t.visible })
+        compare(offs.length, 1)
+        compare(offs[0].text, "tuck is off here")
+        page.discard()
+
+        // The windows stashed now, by name and colour, at their own sizes.
+        page.stashes = [
+            { addr: "a1", name: "Discord", color: "#5865f2", monitor: twoMonitors[0].id, side: "left",
+              y: 300, w: 900, h: 700, seq: 1, scaled: false, resizable: true },
+            { addr: "a2", name: "Notepad", color: "#c08b00", monitor: twoMonitors[1].id, side: "right",
+              y: 500, w: 700, h: 500, seq: 2, scaled: false, resizable: true }
+        ]
+        waitForRendering(page)
+        verify(pv.layout.real)
+        compare(pv.layout.recs.map(function(r) { return r.name }), ["Discord", "Notepad"])
+        verify(pv.layout.recs.every(function(r) { return !r.example }))
+        compare([pv.layout.recs[0].rest.w, pv.layout.recs[0].rest.h], [900, 700])
+        verify(findChild(pv, "previewNote").text.indexOf("stashed now") >= 0)
+        var wins = _pvKids(pv, "previewStash")
+        compare(wins.map(function(w) { return w.title }), ["Discord", "Notepad"])
+        verify(Qt.colorEqual(wins[0].tint, "#5865f2"))
+        // The default size is for new stashes: these keep theirs.
+        page.put("defaultWidth", 0.15)
+        compare(pv.layout.recs[0].rest.w, 900)
+        // One whose monitor loses tuck is put back: no stash in the preview.
+        verify(page.putMonitor("k2", false))
+        compare(pv.layout.recs.map(function(r) { return r.name }), ["Discord"])
+        page.discard()
+        page.stashes = []
+        waitForRendering(page)
+
+        // It behaves like the real thing. A stash under the pointer peeks:
+        // all of it on its monitor.
+        var scr = pv.layout.screens[0], r = scr.recs[3]
         pv.event({ type: "enter", target: r.addr })
         compare(pv.poseOf(r), "peek")
         var p = pv.rectOf(r)
-        verify(p.x + p.w <= pv.layout.z.mw && p.x >= 0)
+        verify(p.x + p.w <= scr.z.mx + scr.z.mw && p.x >= scr.z.mx)
         // To the stage: it tucks.
-        var k = pv.scale, sx = (pv.layout.hair.x + pv.layout.hair.w / 2) * k, sy = (pv.layout.hair.y + 40) * k
-        pv.pointAt(sx, sy, false)
+        var s = _stagePoint(pv, scr)
+        pv.pointAt(s.x, s.y, false)
         compare(pv.poseOf(r), "tucked")
+        // The pointer on it brings it out again.
+        var q = pv.rectOf(r), bb = pv.layout.bounds
+        pv.pointAt((q.x + 10 - bb.x) * pv.scale, (q.y + q.h / 2 - bb.y) * pv.scale, false)
+        compare(pv.poseOf(r), "peek")
+        pv.pointAt(s.x, s.y, false)
         // A click holds it out while the button is down, without click-hold.
         pv.event({ type: "press", target: r.addr })
         compare(pv.poseOf(r), "held")
-        pv.pointAt(sx, sy, true)
+        pv.pointAt(s.x, s.y, true)
         compare(pv.poseOf(r), "held", "held over the stage")
-        pv.releaseAt(sx, sy)
+        pv.releaseAt(s.x, s.y)
         compare(pv.poseOf(r), "tucked", "the button up, the pointer on the stage")
         // With click-hold it stays out after the button comes up, until a
         // click somewhere else.
         page.put("clickHold", true)
         pv.event({ type: "press", target: r.addr })
-        pv.releaseAt(sx, sy)
+        pv.releaseAt(s.x, s.y)
         compare(pv.poseOf(r), "held")
-        pv.pressAt(sx, sy)
+        pv.pressAt(s.x, s.y)
         compare(pv.poseOf(r), "tucked")
         // Click-hold switched off lets a held stash go.
         pv.event({ type: "press", target: r.addr })
         page.put("clickHold", false)
         verify(pv.poseOf(r) !== "held")
+    }
+
+    // The preview reads the stashes and the taskbars when its page comes
+    // up, from the service and the app.
+    function test_preview_reads_the_desktop() {
+        var b = createTemporaryObject(deskC, tc)
+        page.backend = b
+        svc.stashList = [{ addr: "a1", name: "Discord", color: "#5865f2", monitor: twoMonitors[0].id, side: "left",
+                           y: 300, w: 900, h: 700, seq: 1, scaled: false, resizable: true }]
+        compare(page.stashes.length, 0, "not read on a page without a preview")
+        _show("Stashes")
+        compare(page.stashes.length, 1)
+        compare(page.taskbars.length, 1)
+        var pv = findChild(page, "stashesPreview")
+        compare(pv.layout.recs.map(function(r) { return r.name }), ["Discord"])
+        compare(pv.layout.screens.length, 2)
+        verify(pv.layout.screens[0].taskbar)
+    }
+    Component {
+        id: deskC
+        QtObject {
+            property var monitors: tc.twoMonitors
+            property bool touchpad: false
+            property bool threeFingerFree: true
+            property string version: "0.0.0"
+            property var updates: null
+            property bool autostart: false
+            property var hotkeysTaken: []
+            signal keyRecorded(int mods, int vk)
+            signal recordingEnded()
+            function recordKeys(on) {}
+            function refreshTouchpad() {}
+            function taskbars() { return [{ monitor: tc.twoMonitors[0].id, edge: "bottom", size: 48, reserves: true }] }
+        }
     }
 
     function test_start_button_combo() {

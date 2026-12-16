@@ -3,96 +3,212 @@ import QtQuick
 import "StashGeometry.js" as Geo
 import "Poses.js" as Poses
 
-// The settings window's preview, ported from the Mac settings window's
-// StashPreview: a small screen with the gutters, the hairline, the rail, the
-// taskbar and five stashes, laid out by the shell's own geometry
-// (StashGeometry) from the settings as they stand in the window, applied or
-// not. The stashes run the shell's own pose machine (Poses.js): rest the
-// pointer on one and it peeks out, go to the stage and they tuck, click one
-// and it stays out (until the button comes up, or with "Keep a stash out
-// after a click" until a click somewhere else), on the real curve and
-// animation time. The screen can be the primary monitor or a common size,
-// so a setting can be seen on a laptop and an ultrawide before it is
-// applied.
+// The settings window's preview: your own monitors, one to one, each laid
+// out as tuck would lay it out with the settings as they stand in the
+// window, applied or not. Every connected monitor is drawn where it sits,
+// at its relative size (as the Monitors page draws them), with its name;
+// on each one the stage, the gutters it has, the line around the stage,
+// the rail and the taskbar where they are. A monitor tuck is off on is
+// drawn plain and says so. The windows stashed now are drawn in their
+// piles, by app name and colour, where Apply would leave them; with
+// nothing stashed, example windows stand in and the line under the preview
+// says so. Nothing on the desktop moves until Apply.
 //
-// Logical px throughout (the shell's numbers at 100 %), scaled to fit.
+// The stashes run the shell's own pose machine (Poses.js): rest the pointer
+// on one and it peeks out, go to the stage and they tuck, click one and it
+// stays out (until the button comes up, or with "Keep a stash out after a
+// click" until a click somewhere else), on the real curve and animation
+// time.
+//
+// Everything is laid out by the shell's own geometry (StashGeometry) in
+// Windows' physical virtual-screen px, as StashService does it, and scaled
+// to fit.
 Item {
     id: pv
     // Every setting by its key (Settings.SPEC), as the page shows them.
     required property var values
-    // Backend.monitors, for "This screen"; empty in the tests.
+    // Backend.monitors: { id, key, label, x, y, w, h, work, base, dpi,
+    // primary }. Empty in a test: one plain screen then, so there is
+    // something to lay out.
     property var monitors: []
+    // The monitors without tuck and the gutters of single monitors, as the
+    // window has them (they are kept apart from Settings.SPEC).
+    property var disabled: []
+    property var monitorSides: ({})
+    // The windows stashed now (StashService.previewStashes).
+    property var stashes: []
+    // Explorer's taskbars (Backend.taskbars).
+    property var taskbars: []
+    // What the shell runs with now, to tell what of each monitor's work
+    // area is the rail's and the taskbar's: { enabled, rail, railPosition,
+    // hideTaskbar, zones: [monitor id] }.
+    property var applied: ({})
 
     function px(v) { return Math.round(v * Theme.appScale) }
 
-    // Two of them have a size you gave their app, as on the Mac.
-    readonly property var apps: [
-        { name: "Outlook",  side: "left",  y: 0.22, color: "#0f6cbd", size: null },
-        { name: "Calendar", side: "left",  y: 0.58, color: "#c4314b", size: { fw: 0.22, fh: 0.30 } },
-        { name: "Spotify",  side: "left",  y: 0.86, color: "#1db954", size: null },
-        { name: "Teams",    side: "right", y: 0.30, color: "#5b5fc7", size: { fw: 0.24, fh: 0.36 } },
-        { name: "Notepad",  side: "right", y: 0.74, color: "#c08b00", size: null }
+    // Stand-ins when nothing is stashed. Two of them have a size you gave
+    // their app, as on the Mac. The main monitor gets all five, any other
+    // the three marked `few`.
+    readonly property var examples: [
+        { name: "Outlook",  side: "left",  y: 0.22, color: "#0f6cbd", size: null, few: true },
+        { name: "Calendar", side: "left",  y: 0.58, color: "#c4314b", size: { fw: 0.22, fh: 0.30 }, few: false },
+        { name: "Spotify",  side: "left",  y: 0.86, color: "#1db954", size: null, few: true },
+        { name: "Teams",    side: "right", y: 0.30, color: "#5b5fc7", size: { fw: 0.24, fh: 0.36 }, few: true },
+        { name: "Notepad",  side: "right", y: 0.74, color: "#c08b00", size: null, few: false }
     ]
+    readonly property var _fallback: [{ id: "screen", key: "screen", label: "This screen", primary: true,
+                                        x: 0, y: 0, w: 2560, h: 1440, dpi: 96 }]
 
-    readonly property var screens: {
-        var out = []
-        for (var i = 0; i < monitors.length; i++) {
-            var m = monitors[i]
-            if (!m.primary) continue
-            var k = 96 / (m.dpi || 96)
-            var w = Math.round(m.w * k), h = Math.round(m.h * k)
-            out.push({ text: "This screen (" + w + " × " + h + ")", w: w, h: h })
-        }
-        return out.concat([{ text: "Ultrawide (3440 × 1440)", w: 3440, h: 1440 },
-                           { text: "4K at 150 % (2560 × 1440)", w: 2560, h: 1440 },
-                           { text: "Laptop (1920 × 1200)", w: 1920, h: 1200 }])
-    }
-    property int screenIndex: 0
-    readonly property var screen: screens[Math.min(screenIndex, screens.length - 1)]
-
-    // The zones and every stash's rest spot for these settings on this
-    // screen, as StashService works them out.
+    // Every monitor as these settings lay it out, and every stash's rest
+    // spot, as StashService works them out:
+    // { r (zonesFor's answer), screens: [{ m, id, key, label, scale, z (its
+    // zone, null without tuck), stage, hair, fill, rail, taskbar (rects, or
+    // null), recs }], main (the main zone's screen), recs: [{ addr, name,
+    // color, example, monitor, side, rest, z, scaled }], real, bounds }.
     readonly property var layout: {
-        var v = values, sw = screen.w, sh = screen.h
-        var bar = v.rail ? Theme.railGap + Theme.railHeight + 2 : 0
-        var top = v.rail && v.railPosition !== "bottom" ? bar : 0
-        var bottom = (v.hideTaskbar ? 0 : 48) + (v.rail && v.railPosition === "bottom" ? bar : 0)
-        var mon = { id: "p", name: "p", primary: true, x: 0, y: 0, w: sw, h: sh,
-                    work: { x: 0, y: top, w: sw, h: sh - top - bottom } }
-        var r = Geo.zonesFor([mon], {
-            compactMaxWidth: 2560, stageMargin: v.stageMargin, ratio: v.ratio, gutterMin: 160,
-            gutterMax: v.gutterMax, sides: v.sides, minFocusWidth: 900, inset: 6,
-            spinePad: 8, spineW: 16, castGap: 3, gaps: { t: 8, r: 8, b: 8, l: 8 }
-        })
-        var z = r.zones.p, memory = {}, recs = []
-        for (var i = 0; i < apps.length; i++) {
-            var a = apps[i], side = a.side
-            if (side === "left" && !r.leftOn) side = "right"
-            if (side === "right" && !r.rightOn) side = "left"
-            if (a.size) memory[a.name] = a.size
-            var size = Geo.arrivalSize(z, r.compact, a.name, memory,
-                                       { defaultWidth: v.defaultWidth, defaultHeight: v.defaultHeight, minHeight: v.minHeight })
-            var cy = z.y0 + a.y * (z.y1 - z.y0)
-            recs.push({ addr: a.name, side: side, z: i,
-                        rest: { x: Geo.pileX(z, side, a.name, size[0], v.jitter || 0),
-                                y: Geo.restY(z, size[1], cy - size[1] / 2), w: size[0], h: size[1] } })
+        var v = values, ms = monitors && monitors.length ? monitors : _fallback
+        var a = applied || {}, nowZones = a.zones || [], jit = v.jitter || 0
+        var off = disabled || []
+        var on = Geo.enabledMonitors(ms, off).map(function(m) { return m.id })
+        var primary = null, i
+        for (i = 0; i < ms.length && !primary; i++) if (ms[i].primary) primary = ms[i]
+        primary = primary || ms[0]
+        var dpi = primary.dpi || 96, s = dpi / 96
+        function q(x) { return Math.round(x * s) }
+        var bars = {}
+        for (i = 0; i < (taskbars || []).length; i++) bars[taskbars[i].monitor] = taskbars[i]
+
+        // Each monitor's work area with these settings: what is there now,
+        // less the rail's strip and the taskbar as they are now, plus both
+        // as the window has them. What is left over is another program's
+        // bar, which stays.
+        var laid = [], info = {}
+        for (i = 0; i < ms.length; i++) {
+            var m = ms[i], sc = (m.dpi || dpi) / 96
+            var b0 = m.base || m.work || { x: m.x, y: m.y, w: m.w, h: m.h }
+            var ins = { top: b0.y - m.y, bottom: m.y + m.h - b0.y - b0.h, left: b0.x - m.x, right: m.x + m.w - b0.x - b0.w }
+            var strip = Math.round(Theme.railGap * sc) + Math.round(Theme.railHeight * sc) + Math.round(2 * sc)
+            if (a.enabled && a.rail && nowZones.indexOf(m.id) >= 0) ins[a.railPosition === "bottom" ? "bottom" : "top"] -= strip
+            var tb = bars[m.id] || null, room = !!tb && !!tb.reserves && tb.size > 0
+            if (room && !(a.enabled && a.hideTaskbar)) ins[tb.edge] -= tb.size
+            for (var e in ins) ins[e] = Math.max(0, ins[e])
+            var bar = null
+            if (room && !v.hideTaskbar) {
+                bar = tb.edge === "top" ? { x: m.x, y: m.y, w: m.w, h: tb.size }
+                    : tb.edge === "left" ? { x: m.x, y: m.y, w: tb.size, h: m.h }
+                    : tb.edge === "right" ? { x: m.x + m.w - tb.size, y: m.y, w: tb.size, h: m.h }
+                    : { x: m.x, y: m.y + m.h - tb.size, w: m.w, h: tb.size }
+                ins[tb.edge] += tb.size
+            }
+            var railAt = null
+            if (v.rail && on.indexOf(m.id) >= 0) {
+                var low = v.railPosition === "bottom", gap = Math.round(Theme.railGap * sc), rh = Math.round(Theme.railHeight * sc)
+                railAt = low ? m.y + m.h - ins.bottom - gap - rh : m.y + ins.top + gap
+                ins[low ? "bottom" : "top"] += strip
+            }
+            var area = { x: m.x + ins.left, y: m.y + ins.top,
+                         w: Math.max(1, m.w - ins.left - ins.right), h: Math.max(1, m.h - ins.top - ins.bottom) }
+            laid.push(Object.assign({}, m, { work: area, base: area }))
+            info[m.id] = { scale: sc, taskbar: bar, railY: railAt, railH: Math.round(Theme.railHeight * sc) }
         }
-        // Each side a pile, as StashService._pile lays them out: the order
-        // of their heights, the one lowest down in front.
-        var by = {}
-        for (var j = 0; j < recs.length; j++) by[recs[j].addr] = recs[j]
-        ;["left", "right"].forEach(function(sd) {
-            var laid = Geo.pile(z, recs.filter(function(q) { return q.side === sd })
-                                      .map(function(q) { return { addr: q.addr, y: q.rest.y, h: q.rest.h, seq: q.z } }), 150)
-            for (var d = 0; d < laid.length; d++) { by[laid[d].addr].rest.y = laid[d].y; by[laid[d].addr].z = d }
+
+        // The shell's own numbers (StashService's constants, at the
+        // primary's scale), as the Monitors page's drawing uses them.
+        var r = Geo.zonesFor(laid, {
+            compactMaxWidth: q(2560), stageMargin: q(v.stageMargin), ratio: v.ratio, gutterMin: q(160),
+            gutterMax: q(v.gutterMax), sides: v.sides, monitorSides: monitorSides || {},
+            minFocusWidth: q(900), inset: q(6), spinePad: q(8), spineW: q(16), castGap: q(3),
+            gaps: { t: q(8), r: q(8), b: q(8), l: q(8) }, disabled: off, dpi: dpi
         })
-        // The stage (StashService._stage), its hairline and a window filling it.
-        var st = { x: z.fl - 6, y: z.uy, w: z.fr - z.fl + 12, h: z.y1 + 8 - z.uy }
-        var hair = { x: st.x + 6, y: st.y + 6, w: st.w - 12, h: st.h - 12 }
-        return { r: r, z: z, recs: recs, hair: hair, fill: { x: hair.x + 3, y: hair.y + 3, w: hair.w - 6, h: hair.h - 6 },
-                 rail: v.rail ? { x: hair.x, y: v.railPosition === "bottom" ? sh - bottom + 2 : Theme.railGap,
-                                  w: hair.w, h: Theme.railHeight } : null,
-                 taskbar: v.hideTaskbar ? null : { x: 0, y: sh - 48, w: sw, h: 48 } }
+        var zones = r ? r.zones : {}
+
+        // The stashes: the real ones where Apply would leave them (each
+        // keeps its size and height, kept inside its zone; one whose side
+        // is off goes to the other; one whose monitor loses tuck is put
+        // back, so it is no stash here), else the examples.
+        var recs = [], real = (stashes || []).length > 0, k, z
+        function fits(z, w, h, resizable) {
+            return resizable === false ? [w, h]
+                 : [Math.min(z.compact ? z.right.x1 - z.left.x0 : z.mw, w), Math.min(z.y1 - z.y0, h)]
+        }
+        if (real) {
+            for (i = 0; i < stashes.length; i++) {
+                var st = stashes[i]
+                z = zones[st.monitor]
+                if (!z || !(z.leftOn || z.rightOn)) continue
+                var sd = st.side === "right" ? "right" : "left"
+                if (!(sd === "left" ? z.leftOn : z.rightOn)) sd = z.leftOn ? "left" : "right"
+                var wh = fits(z, st.w, st.h, st.resizable), keep = st.scaled ? Geo.keepIn({ scaled: true }, z) : 0
+                recs.push({ addr: st.addr, name: st.name || "Window", color: st.color || "#808080", example: false,
+                            monitor: z.id, side: sd, z: i, seq: st.seq || i, scaled: !!st.scaled,
+                            rest: { x: Geo.pileX(z, sd, st.addr, wh[0], jit, keep), y: Geo.restY(z, wh[1], st.y), w: wh[0], h: wh[1] } })
+            }
+        } else {
+            for (k in zones) {
+                z = zones[k]
+                if (!(z.leftOn || z.rightOn)) continue
+                var memory = {}, zsc = z.scale || 1
+                for (i = 0; i < examples.length; i++) {
+                    var ex = examples[i], side = ex.side
+                    if (z.id !== r.mainId && !ex.few) continue
+                    if (side === "left" && !z.leftOn) side = "right"
+                    if (side === "right" && !z.rightOn) side = "left"
+                    if (ex.size) memory[ex.name] = ex.size
+                    var size = Geo.arrivalSize(z, z.compact, ex.name, memory,
+                                               { defaultWidth: v.defaultWidth, defaultHeight: v.defaultHeight,
+                                                 minHeight: Math.round(v.minHeight * zsc) })
+                    var cy = z.y0 + ex.y * (z.y1 - z.y0), addr = z.id + ":" + ex.name
+                    recs.push({ addr: addr, name: ex.name, color: ex.color, example: true, monitor: z.id, side: side,
+                                z: i, seq: i, scaled: false,
+                                rest: { x: Geo.pileX(z, side, addr, size[0], jit), y: Geo.restY(z, size[1], cy - size[1] / 2),
+                                        w: size[0], h: size[1] } })
+                }
+            }
+        }
+        // Each side of each monitor a pile, as StashService._pile lays
+        // them out: the order of their heights, the one lowest down in
+        // front.
+        var by = {}, groups = {}
+        for (i = 0; i < recs.length; i++) {
+            by[recs[i].addr] = recs[i]
+            var g = recs[i].monitor + "|" + recs[i].side
+            if (!groups[g]) groups[g] = []
+            groups[g].push({ addr: recs[i].addr, y: recs[i].rest.y, h: recs[i].rest.h, seq: recs[i].seq })
+        }
+        for (var gk in groups) {
+            var gz = zones[by[groups[gk][0].addr].monitor]
+            var piled = Geo.pile(gz, groups[gk], Math.round(150 * (gz.scale || 1)))
+            for (var d = 0; d < piled.length; d++) { by[piled[d].addr].rest.y = piled[d].y; by[piled[d].addr].z = d }
+        }
+
+        var screens = [], main = null
+        var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+        for (i = 0; i < laid.length; i++) {
+            var lm = laid[i], inf = info[lm.id]
+            z = zones[lm.id] || null
+            var scr = { m: lm, id: lm.id, key: lm.key || lm.id, label: lm.label || lm.name || lm.id, scale: inf.scale,
+                        z: z, stage: null, hair: null, fill: null, rail: null, taskbar: inf.taskbar, recs: [] }
+            if (z) {
+                // The stage (StashService._stage), its hairline and a
+                // window filling it.
+                var f = Math.round(3 * inf.scale)
+                scr.stage = { x: z.fl - z.inset, y: z.uy, w: z.fr - z.fl + 2 * z.inset, h: z.y1 + z.gap - z.uy }
+                scr.hair = { x: z.fl, y: z.uy + z.inset, w: z.fr - z.fl, h: scr.stage.h - 2 * z.inset }
+                scr.fill = { x: scr.hair.x + f, y: scr.hair.y + f, w: scr.hair.w - 2 * f, h: scr.hair.h - 2 * f }
+                if (inf.railY !== null) scr.rail = { x: z.fl, y: inf.railY, w: z.fr - z.fl, h: inf.railH }
+                scr.recs = recs.filter(function(c) { return c.monitor === z.id })
+                if (z.id === r.mainId) main = scr
+            }
+            screens.push(scr)
+            x0 = Math.min(x0, lm.x); y0 = Math.min(y0, lm.y)
+            x1 = Math.max(x1, lm.x + lm.w); y1 = Math.max(y1, lm.y + lm.h)
+        }
+        return { r: r, screens: screens, main: main, recs: recs, real: real,
+                 bounds: { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) } }
+    }
+    function screenOf(id) {
+        for (var i = 0; i < layout.screens.length; i++) if (layout.screens[i].id === id) return layout.screens[i]
+        return null
     }
 
     // ── Poses ──────────────────────────────────────────────────────
@@ -107,7 +223,8 @@ Item {
     // setting caused is quick, so a slider stays responsive.
     property bool _byPointer: false
 
-    readonly property real scale: screenBox.k     // preview px per logical px
+    // Preview px per physical px: as wide as the card, at most 300 high.
+    readonly property real scale: Math.max(0.0001, Math.min((col.width - 2) / layout.bounds.w, px(300) / layout.bounds.h))
     // Untouched, the pointer is on your work: the stashes are tucked.
     function poseOf(rec) { return poses[rec.addr] || "tucked" }
     function _isOut(pose) { return pose === "peek" || pose === "held" }
@@ -127,13 +244,33 @@ Item {
     readonly property bool _hold: !!values.clickHold
     on_HoldChanged: if (!_hold) event({ type: "release" })
 
+    // Where a stash is drawn for its pose (physical px). In a gutter on an
+    // edge shared with another monitor the shell shows a stash at rest as
+    // its strip only (Geo.restClip): the window's far end, up against that
+    // edge. Drawn here as the window hanging off the edge, which the
+    // monitor's own picture cuts off: the same strip.
     function rectOf(rec) {
-        return Geo.place({ addr: rec.addr, side: rec.side, rest: rec.rest, pose: poseOf(rec) }, layout.z, values.jitter || 0)
+        var scr = screenOf(rec.monitor)
+        if (!scr || !scr.z) return { x: 0, y: 0, w: 0, h: 0 }
+        var p = Geo.place({ addr: rec.addr, side: rec.side, rest: rec.rest, pose: poseOf(rec), scaled: rec.scaled },
+                          scr.z, values.jitter || 0)
+        if (!p.clip) return p
+        return { x: rec.side === "left" ? p.x + p.clip.r - p.w : p.x + p.clip.l, y: p.y, w: p.w, h: p.h }
     }
     function zOf(rec) { return _isOut(poseOf(rec)) ? (rec.addr === front ? 101 : 100) : rec.z }
+    // A point of the drawing (preview px) on the desktop (physical px).
+    function _at(x, y) { return { x: layout.bounds.x + x / scale, y: layout.bounds.y + y / scale } }
+    function _screenAt(p) {
+        for (var i = 0; i < layout.screens.length; i++) {
+            var m = layout.screens[i].m
+            if (p.x >= m.x && p.x < m.x + m.w && p.y >= m.y && p.y < m.y + m.h) return layout.screens[i]
+        }
+        return null
+    }
     function hitAt(x, y) {
-        var k = screenBox.k, p = { x: x / k, y: y / k }
-        var order = layout.recs.slice().sort(function(a, b) { return pv.zOf(b) - pv.zOf(a) })
+        var p = _at(x, y), scr = _screenAt(p)
+        if (!scr) return ""
+        var order = scr.recs.slice().sort(function(a, b) { return pv.zOf(b) - pv.zOf(a) })
         for (var i = 0; i < order.length; i++) {
             var q = rectOf(order[i])
             if (p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h) return order[i].addr
@@ -141,13 +278,13 @@ Item {
         return ""
     }
     function pointAt(x, y, again) {
-        var hit = hitAt(x, y), k = screenBox.k
+        var hit = hitAt(x, y), p = _at(x, y), scr = _screenAt(p)
         var region = hit ? "s:" + hit
-                   : x / k >= layout.hair.x && x / k < layout.hair.x + layout.hair.w ? "stage" : "edge"
+                   : scr && scr.hair && p.x >= scr.hair.x && p.x < scr.hair.x + scr.hair.w ? "stage:" + scr.id : "edge"
         if (region === _region && !again) return
         _region = region
         if (hit) { if (!_isOut(poses[hit])) front = hit; event({ type: "enter", target: hit }) }
-        else event({ type: region === "stage" ? "leaveStage" : "leaveEdge" })
+        else event({ type: region === "edge" ? "leaveEdge" : "leaveStage" })
     }
     function pressAt(x, y) {
         var hit = hitAt(x, y)
@@ -179,175 +316,224 @@ Item {
         width: pv.width - 2 * pv.px(16)
         spacing: pv.px(12)
 
-        Item {
+        // What it is, in one line.
+        Text {
+            objectName: "previewCaption"
             width: parent.width
-            height: pick.height
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: "Preview"
-                font.family: Theme.fontSans
-                font.pixelSize: pv.px(14)
-                color: Theme.app.winText
-            }
-            FluentComboBox {
-                id: pick
-                objectName: "previewScreen"
-                anchors.right: parent.right
-                model: pv.screens.map(function(s, i) { return { text: s.text, value: i } })
-                currentValue: Math.min(pv.screenIndex, pv.screens.length - 1)
-                onActivated: (v) => pv.screenIndex = v
-            }
+            text: "A preview of your screens with these settings. Nothing changes until you click Apply."
+            wrapMode: Text.Wrap
+            font.family: Theme.fontSans
+            font.pixelSize: pv.px(14)
+            color: Theme.app.winText
         }
 
-        // The screen, as large as fits the card and a sensible height, in a
-        // thin bezel with a soft shadow under it.
+        // The monitors, where they sit, centred in the card.
         Item {
-            id: screenBox
-            readonly property real bezel: pv.px(5)
-            readonly property real drop: pv.px(8)
-            readonly property real corner: pv.px(6)
-            readonly property real k: Math.min((col.width - 2 * bezel - 2 * drop) / pv.screen.w,
-                                               pv.px(280) / pv.screen.h)
+            id: desk
+            objectName: "previewDesk"
             width: col.width
-            height: Math.round(pv.screen.h * k) + 2 * bezel + drop
-
-            // Shadow: a wide faint layer and a tight darker one, both lower.
-            Rectangle {
-                x: frame.x - pv.px(4); y: frame.y + pv.px(3)
-                width: frame.width + pv.px(8); height: frame.height + pv.px(4)
-                radius: frame.radius + pv.px(4)
-                color: Qt.rgba(0, 0, 0, Theme.app.light ? 0.06 : 0.18)
-            }
-            Rectangle {
-                x: frame.x - 1; y: frame.y + pv.px(2)
-                width: frame.width + 2; height: frame.height
-                radius: frame.radius + 1
-                color: Qt.rgba(0, 0, 0, Theme.app.light ? 0.10 : 0.28)
-            }
-            Rectangle {
-                id: frame
-                x: shot.x - screenBox.bezel; y: 0
-                width: shot.width + 2 * screenBox.bezel; height: shot.height + 2 * screenBox.bezel
-                radius: screenBox.corner + screenBox.bezel
-                color: Theme.app.light ? "#e8e8e8" : "#1b1b1b"
-                border.width: 1
-                border.color: Theme.app.cardStroke
-            }
+            height: Math.round(pv.layout.bounds.h * pv.scale)
+            Accessible.role: Accessible.Graphic
+            Accessible.name: "Preview of your screens"
 
             Item {
-                id: shot
-                width: Math.round(pv.screen.w * screenBox.k)
-                height: Math.round(pv.screen.h * screenBox.k)
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: screenBox.bezel
-                clip: true
-
-                Wallpaper { anchors.fill: parent }
-
-                // The hairline, and a window filling the stage inside it.
-                Rectangle {
-                    visible: pv.values.hairline !== false
-                    readonly property var r: pv.layout.hair
-                    x: r.x * screenBox.k; y: r.y * screenBox.k
-                    width: r.w * screenBox.k; height: r.h * screenBox.k
-                    radius: Theme.radiusHairline * screenBox.k
-                    color: "transparent"
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, Theme.app.light ? 0.75 : 0.35)
-                    Behavior on x { enabled: Theme.appMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                    Behavior on width { enabled: Theme.appMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                }
-                PreviewWindow {
-                    readonly property var r: pv.layout.fill
-                    x: r.x * screenBox.k; y: r.y * screenBox.k
-                    width: r.w * screenBox.k; height: r.h * screenBox.k
-                    tint: Theme.app.accent
-                    title: "Your work"
-                    stage: true
-                    Behavior on x { enabled: Theme.appMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                    Behavior on width { enabled: Theme.appMotion; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                }
+                id: arr
+                width: Math.round(pv.layout.bounds.w * pv.scale)
+                height: parent.height
+                x: Math.round((desk.width - width) / 2)
 
                 Repeater {
-                    model: pv.layout.recs
-                    PreviewWindow {
-                        id: win
+                    model: pv.layout.screens
+                    Item {
+                        id: mon
+                        objectName: "previewMonitor"
                         required property var modelData
-                        required property int index
-                        readonly property var app: pv.apps[index]
-                        readonly property var r: pv.rectOf(modelData)
-                        readonly property int dur: !Theme.appMotion ? 0 : pv._byPointer ? pv.values.motionMs : 200
-                        z: pv.zOf(modelData)
-                        x: r.x * screenBox.k; y: r.y * screenBox.k
-                        width: r.w * screenBox.k; height: r.h * screenBox.k
-                        tint: app.color
-                        title: app.name
-                        titleRight: modelData.side === "left"
-                        out: pv._isOut(pv.poseOf(modelData))
-                        held: pv.poseOf(modelData) === "held"
-                        Behavior on x { NumberAnimation { duration: win.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.stashCurve } }
-                        Behavior on y { NumberAnimation { duration: win.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.stashCurve } }
-                        Behavior on width { NumberAnimation { duration: win.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.stashCurve } }
-                        Behavior on height { NumberAnimation { duration: win.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.stashCurve } }
-                    }
-                }
+                        readonly property var scr: modelData
+                        readonly property real k: pv.scale
+                        readonly property bool on: scr.z !== null
+                        // How large the windows' parts are drawn here.
+                        readonly property real u: Math.max(0.6, Math.min(1, k * scr.scale / (0.16 * Theme.appScale)))
+                        function lx(v) { return (v - scr.m.x) * k }
+                        function ly(v) { return (v - scr.m.y) * k }
+                        x: Math.round((scr.m.x - pv.layout.bounds.x) * k)
+                        y: Math.round((scr.m.y - pv.layout.bounds.y) * k)
+                        width: Math.round(scr.m.w * k)
+                        height: Math.round(scr.m.h * k)
+                        clip: true
 
-                // The rail across the stage: Start, a few windows, the clock.
-                Rectangle {
-                    id: rail
-                    visible: pv.layout.rail !== null
-                    readonly property var r: pv.layout.rail || { x: 0, y: 0, w: 0, h: 0 }
-                    z: 200
-                    x: r.x * screenBox.k; y: r.y * screenBox.k
-                    width: r.w * screenBox.k; height: Math.max(4, r.h * screenBox.k)
-                    radius: height / 2
-                    color: Theme.app.light ? Qt.rgba(0.98, 0.98, 0.99, 0.82) : Qt.rgba(0.13, 0.13, 0.15, 0.82)
-                    border.width: 1
-                    border.color: Theme.app.light ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(1, 1, 1, 0.08)
-                    Row {
-                        x: rail.height * 0.4
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: rail.height * 0.25
+                        Wallpaper { anchors.fill: parent; opacity: mon.on ? 1 : 0.35 }
+
+                        // The hairline, and a window filling the stage inside it.
+                        Rectangle {
+                            visible: mon.on && pv.values.hairline !== false
+                            readonly property var r: mon.scr.hair || { x: 0, y: 0, w: 0, h: 0 }
+                            x: mon.lx(r.x); y: mon.ly(r.y)
+                            width: r.w * mon.k; height: r.h * mon.k
+                            radius: Theme.radiusHairline * mon.scr.scale * mon.k
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Qt.rgba(1, 1, 1, Theme.app.light ? 0.75 : 0.35)
+                        }
+                        PreviewWindow {
+                            visible: mon.on
+                            readonly property var r: mon.scr.fill || { x: 0, y: 0, w: 0, h: 0 }
+                            x: mon.lx(r.x); y: mon.ly(r.y)
+                            width: r.w * mon.k; height: r.h * mon.k
+                            u: mon.u
+                            tint: Theme.app.accent
+                            title: "Your work"
+                            stage: true
+                        }
+
                         Repeater {
-                            model: ["#0f6cbd", "#c4314b", "#5b5fc7", "#1db954"]
-                            Rectangle {
-                                required property string modelData
-                                width: rail.height * 0.42; height: width
-                                radius: width * 0.3
-                                color: modelData
+                            model: mon.scr.recs
+                            PreviewWindow {
+                                id: win
+                                objectName: "previewStash"
+                                required property var modelData
+                                readonly property var r: pv.rectOf(modelData)
+                                readonly property int dur: !Theme.appMotion ? 0 : pv._byPointer ? pv.values.motionMs : 200
+                                z: 10 + pv.zOf(modelData)
+                                x: mon.lx(r.x); y: mon.ly(r.y)
+                                width: r.w * mon.k; height: r.h * mon.k
+                                u: mon.u
+                                tint: modelData.color
+                                title: modelData.name
+                                titleRight: modelData.side === "left"
+                                out: pv._isOut(pv.poseOf(modelData))
+                                held: pv.poseOf(modelData) === "held"
+                                Behavior on x { NumberAnimation { duration: win.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.stashCurve } }
+                                Behavior on y { NumberAnimation { duration: win.dur; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.stashCurve } }
                             }
                         }
-                    }
-                    Rectangle {
-                        anchors.right: parent.right
-                        anchors.rightMargin: rail.height * 0.45
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: rail.height * 1.2; height: Math.max(1, rail.height * 0.16)
-                        radius: height / 2
-                        color: Theme.app.winTextSecond
-                    }
-                }
-                // The taskbar, unless hidden: centred icons, as Windows 11's.
-                Rectangle {
-                    id: taskbar
-                    visible: pv.layout.taskbar !== null
-                    readonly property var r: pv.layout.taskbar || { x: 0, y: 0, w: 0, h: 0 }
-                    z: 200
-                    x: 0; y: r.y * screenBox.k
-                    width: parent.width; height: Math.max(4, r.h * screenBox.k)
-                    color: Theme.app.light ? Qt.rgba(0.95, 0.95, 0.96, 0.88) : Qt.rgba(0.11, 0.11, 0.12, 0.88)
-                    Rectangle { width: parent.width; height: 1; color: Theme.app.light ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(1, 1, 1, 0.06) }
-                    Row {
-                        anchors.centerIn: parent
-                        spacing: taskbar.height * 0.3
-                        Repeater {
-                            model: ["#0078d4", "#f2c811", "#0f6cbd", "#5b5fc7", "#1db954"]
-                            Rectangle {
-                                required property string modelData
-                                width: taskbar.height * 0.5; height: width
-                                radius: width * 0.25
-                                color: modelData
+
+                        // The monitor's name: on the stage, or with a line
+                        // saying tuck is off here.
+                        Rectangle {
+                            id: tag
+                            objectName: "previewName"
+                            z: 5
+                            readonly property var st: mon.scr.fill
+                            readonly property real room: (mon.on && st ? st.w * mon.k : mon.width) - pv.px(12)
+                            visible: room > pv.px(24)
+                            x: Math.round((mon.on && st ? mon.lx(st.x) + st.w * mon.k / 2 : mon.width / 2) - width / 2)
+                            y: Math.round((mon.on && st ? mon.ly(st.y) + st.h * mon.k / 2 : mon.height / 2) - height / 2)
+                            width: Math.min(room, Math.max(nameText.implicitWidth, offText.visible ? offText.implicitWidth : 0) + pv.px(16))
+                            height: tagCol.implicitHeight + pv.px(8)
+                            radius: pv.px(Theme.radiusControl)
+                            color: Theme.app.light ? Qt.rgba(1, 1, 1, 0.86) : Qt.rgba(0, 0, 0, 0.62)
+                            Column {
+                                id: tagCol
+                                anchors.centerIn: parent
+                                width: tag.width - pv.px(16)
+                                Text {
+                                    id: nameText
+                                    objectName: "previewNameText"
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: mon.scr.label
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: pv.px(12)
+                                    font.weight: Font.DemiBold
+                                    color: Theme.app.winText
+                                }
+                                Text {
+                                    id: offText
+                                    objectName: "previewOff"
+                                    visible: !mon.on
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: "tuck is off here"
+                                    font.family: Theme.fontSans
+                                    font.pixelSize: pv.px(11)
+                                    color: Theme.app.winTextSecond
+                                }
                             }
+                        }
+
+                        // The rail across the stage: Start, a few windows, the clock.
+                        Rectangle {
+                            id: rail
+                            objectName: "previewRail"
+                            visible: mon.scr.rail !== null
+                            readonly property var r: mon.scr.rail || { x: 0, y: 0, w: 0, h: 0 }
+                            z: 200
+                            x: mon.lx(r.x); y: mon.ly(r.y)
+                            width: r.w * mon.k; height: Math.max(4, r.h * mon.k)
+                            radius: height / 2
+                            color: Theme.app.light ? Qt.rgba(0.98, 0.98, 0.99, 0.82) : Qt.rgba(0.13, 0.13, 0.15, 0.82)
+                            border.width: 1
+                            border.color: Theme.app.light ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(1, 1, 1, 0.08)
+                            Row {
+                                x: rail.height * 0.4
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: rail.height * 0.25
+                                Repeater {
+                                    model: ["#0f6cbd", "#c4314b", "#5b5fc7", "#1db954"]
+                                    Rectangle {
+                                        required property string modelData
+                                        width: rail.height * 0.42; height: width
+                                        radius: width * 0.3
+                                        color: modelData
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.rightMargin: rail.height * 0.45
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: rail.height * 1.2; height: Math.max(1, rail.height * 0.16)
+                                radius: height / 2
+                                color: Theme.app.winTextSecond
+                            }
+                        }
+                        // The taskbar where it is, unless hidden: centred
+                        // icons, as Windows 11's.
+                        Rectangle {
+                            id: taskbar
+                            objectName: "previewTaskbar"
+                            visible: mon.scr.taskbar !== null
+                            readonly property var r: mon.scr.taskbar || { x: 0, y: 0, w: 0, h: 0 }
+                            readonly property bool across: r.w >= r.h
+                            readonly property real thick: across ? height : width
+                            z: 200
+                            x: mon.lx(r.x); y: mon.ly(r.y)
+                            width: across ? r.w * mon.k : Math.max(4, r.w * mon.k)
+                            height: across ? Math.max(4, r.h * mon.k) : r.h * mon.k
+                            color: Theme.app.light ? Qt.rgba(0.95, 0.95, 0.96, 0.88) : Qt.rgba(0.11, 0.11, 0.12, 0.88)
+                            Grid {
+                                anchors.centerIn: parent
+                                columns: taskbar.across ? 5 : 1
+                                spacing: taskbar.thick * 0.3
+                                Repeater {
+                                    model: ["#0078d4", "#f2c811", "#0f6cbd", "#5b5fc7", "#1db954"]
+                                    Rectangle {
+                                        required property string modelData
+                                        width: taskbar.thick * 0.5; height: width
+                                        radius: width * 0.25
+                                        color: modelData
+                                    }
+                                }
+                            }
+                        }
+
+                        // The monitor's own edge: a thin bezel, so two that
+                        // touch read as two.
+                        Rectangle {
+                            anchors.fill: parent
+                            z: 400
+                            color: "transparent"
+                            border.width: pv.px(2)
+                            border.color: Theme.app.light ? "#e8e8e8" : "#1b1b1b"
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            z: 400
+                            color: "transparent"
+                            border.width: 1
+                            border.color: Qt.rgba(0, 0, 0, Theme.app.light ? 0.18 : 0.5)
                         }
                     }
                 }
@@ -363,29 +549,14 @@ Item {
                     onExited: { pv._region = ""; pv.event({ type: "leaveStage" }) }
                 }
             }
-            // The bezel again, over the picture: its border's rounded inner
-            // edge rounds the screen's corners.
-            Rectangle {
-                anchors.fill: shot
-                anchors.margins: -screenBox.bezel
-                radius: frame.radius
-                color: "transparent"
-                border.width: screenBox.bezel
-                border.color: frame.color
-            }
-            // The screen's own edge.
-            Rectangle {
-                anchors.fill: shot
-                radius: screenBox.corner
-                color: "transparent"
-                border.width: 1
-                border.color: Qt.rgba(0, 0, 0, Theme.app.light ? 0.18 : 0.5)
-            }
         }
 
         Text {
+            objectName: "previewNote"
             width: parent.width
-            text: "Rest the pointer on a stash and it peeks out. Move to the middle and they tuck away. "
+            text: (pv.layout.real ? "These are the windows stashed now, at the sizes they have. "
+                                  : "Nothing is stashed now, so these are example windows. ")
+                + "Rest the pointer on a stash and it peeks out. Move to the stage and they tuck away. "
                 + (pv.values.clickHold ? "Click one and it stays out until you click somewhere else."
                                        : "Click one and it stays out while you hold the button.")
             wrapMode: Text.Wrap
@@ -440,9 +611,13 @@ Item {
         // A left-side stash shows its right part: its name goes there, by
         // the caption buttons.
         property bool titleRight: false
+        // How large its parts are drawn, of their full size: smaller on a
+        // monitor drawn small (several of them, side by side).
+        property real u: 1
+        function d(v) { return Math.max(1, Math.round(pv.px(v) * pw.u)) }
         readonly property bool light: Theme.app.light
-        readonly property real r: pv.px(5)
-        readonly property real bar: pv.px(13)
+        readonly property real r: pw.d(5)
+        readonly property real bar: pw.d(13)
         readonly property color surface: light ? "#f9f9f9" : "#272727"
         readonly property color ink: light ? Qt.rgba(0, 0, 0, 0.82) : Qt.rgba(1, 1, 1, 0.86)
         function wash(a) { return Qt.rgba(pw.tint.r, pw.tint.g, pw.tint.b, a) }
@@ -450,13 +625,13 @@ Item {
 
         // Shadow: a wide faint layer and a tight darker one, lower when out.
         Rectangle {
-            x: -pv.px(3); y: (pw.out ? pv.px(4) : pv.px(1)) - pv.px(2)
-            width: pw.width + pv.px(6); height: pw.height + pv.px(6)
-            radius: pw.r + pv.px(3)
+            x: -pw.d(3); y: (pw.out ? pw.d(4) : pw.d(1)) - pw.d(2)
+            width: pw.width + pw.d(6); height: pw.height + pw.d(6)
+            radius: pw.r + pw.d(3)
             color: Qt.rgba(0, 0, 0, pw.out ? 0.16 : 0.08)
         }
         Rectangle {
-            x: -1; y: pw.out ? pv.px(2) : 1
+            x: -1; y: pw.out ? pw.d(2) : 1
             width: pw.width + 2; height: pw.height + 1
             radius: pw.r + 1
             color: Qt.rgba(0, 0, 0, pw.out ? 0.22 : 0.14)
@@ -477,16 +652,16 @@ Item {
                 height: pw.bar
                 Row {
                     id: name
-                    readonly property real room: pw.titleRight ? caps.x - pv.px(10) : caps.x - pv.px(9)
-                    x: pw.titleRight ? caps.x - pv.px(6) - width : pv.px(5)
+                    readonly property real room: pw.titleRight ? caps.x - pw.d(10) : caps.x - pw.d(9)
+                    x: pw.titleRight ? caps.x - pw.d(6) - width : pw.d(5)
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: pv.px(4)
+                    spacing: pw.d(4)
                     Rectangle {
                         id: icon
                         visible: !pw.stage
                         anchors.verticalCenter: parent.verticalCenter
-                        width: pv.px(7); height: width
-                        radius: pv.px(2)
+                        width: pw.d(7); height: width
+                        radius: pw.d(2)
                         gradient: Gradient {
                             GradientStop { position: 0; color: Qt.lighter(pw.tint, 1.25) }
                             GradientStop { position: 1; color: pw.tint }
@@ -498,23 +673,23 @@ Item {
                         elide: Text.ElideRight
                         text: pw.title
                         font.family: Theme.fontSans
-                        font.pixelSize: pv.px(8)
+                        font.pixelSize: Math.max(pv.px(6), pw.d(8))
                         color: pw.ink
                     }
                 }
                 Row {
                     id: caps
                     anchors.right: parent.right
-                    anchors.rightMargin: pv.px(5)
+                    anchors.rightMargin: pw.d(5)
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: pv.px(6)
+                    spacing: pw.d(6)
                     Repeater {
                         model: ["", "", ""]
                         Text {
                             required property string modelData
                             text: modelData
                             font.family: Theme.fontIcons
-                            font.pixelSize: pv.px(5)
+                            font.pixelSize: pw.d(5)
                             color: pw.line(0.6)
                         }
                     }
@@ -525,21 +700,21 @@ Item {
             // colour and lines of text.
             Rectangle {
                 id: side
-                visible: pw.width > pv.px(90)
+                visible: pw.width > pw.d(90)
                 x: 1; y: pw.bar
                 width: visible ? Math.round(pw.width * 0.26) : 0
                 height: pw.height - pw.bar - 1
                 color: pw.wash(pw.light ? 0.07 : 0.12)
                 Column {
-                    x: pv.px(5); y: pv.px(5)
-                    spacing: pv.px(4)
+                    x: pw.d(5); y: pw.d(5)
+                    spacing: pw.d(4)
                     Repeater {
                         model: [0.75, 0.55, 0.65, 0.45, 0.6]
                         Rectangle {
                             required property real modelData
                             required property int index
-                            width: (side.width - pv.px(10)) * modelData
-                            height: pv.px(3)
+                            width: (side.width - pw.d(10)) * modelData
+                            height: pw.d(3)
                             radius: height / 2
                             color: index === 0 ? pw.wash(0.7) : pw.line(0.14)
                         }
@@ -548,14 +723,14 @@ Item {
             }
             Column {
                 id: body
-                x: side.x + side.width + pv.px(6)
-                y: pw.bar + pv.px(5)
-                width: pw.width - x - pv.px(6)
-                spacing: pv.px(4)
+                x: side.x + side.width + pw.d(6)
+                y: pw.bar + pw.d(5)
+                width: pw.width - x - pw.d(6)
+                spacing: pw.d(4)
                 Rectangle {
                     width: body.width
-                    height: Math.min(pv.px(16), Math.max(pv.px(6), pw.height * 0.14))
-                    radius: pv.px(3)
+                    height: Math.min(pw.d(16), Math.max(pw.d(6), pw.height * 0.14))
+                    radius: pw.d(3)
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: pw.wash(pw.stage ? 0.30 : 0.55) }
@@ -567,7 +742,7 @@ Item {
                     Rectangle {
                         required property real modelData
                         width: body.width * modelData
-                        height: pv.px(3)
+                        height: pw.d(3)
                         radius: height / 2
                         color: pw.line(0.11)
                     }

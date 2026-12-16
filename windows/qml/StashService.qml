@@ -477,6 +477,28 @@ QtObject {
         return out
     }
 
+    // The stashes as the settings window's preview draws them: each with
+    // its app's name (as on its spine) and colour (its icon's, or the
+    // user's own), the monitor and side it is on, its top edge and its
+    // size, in the pile's order. [{ addr, name, color, monitor, side, y, w,
+    // h, seq, scaled, resizable, screen, keys }]. One whose window is gone
+    // or cloaked (on another virtual desktop) is left out, as in the pile.
+    function previewStashes() {
+        var out = []
+        if (!enabled || !count) return out
+        var cl = Backend.snapshot().clients, by = {}
+        for (var i = 0; i < cl.length; i++) by[cl[i].addr] = cl[i]
+        for (var a in records) {
+            var r = records[a], c = by[a]
+            if (!c || c.cloaked || !r.rest) continue
+            out.push({ addr: a, name: _spineName(c), color: Backend.stashColor(a) || "", monitor: r.monitor,
+                       side: r.side, y: r.rest.y, w: r.rest.w, h: r.rest.h, seq: r.z || 0, scaled: !!r.scaled,
+                       resizable: !!c.resizable, screen: r.screen || "", keys: _sizeKeys(c) })
+        }
+        out.sort(function(p, q) { return p.seq - q.seq || (p.addr < q.addr ? -1 : 1) })
+        return out
+    }
+
     // Out in front because the pointer (or a click) is on it.
     function isPeeking(addr) { var p = _model.poseOf(addr); return p === "peek" || p === "held" }
     function zoneById(id) { return zones[id] || null }

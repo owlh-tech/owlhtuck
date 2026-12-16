@@ -17,6 +17,11 @@ Column {
         width: parent.width
         values: pane.page.values
         monitors: pane.page.monitors
+        disabled: pane.page.val("disabledMonitors") || []
+        monitorSides: pane.page.val("monitorSides") || ({})
+        stashes: pane.page.stashes
+        taskbars: pane.page.taskbars
+        applied: pane.page.applied
     }
 
     SettingsExpander {

@@ -626,6 +626,39 @@ void Backend::suppressTaskbar(bool on)
     }
 }
 
+QVariantList Backend::taskbars()
+{
+    // Hidden by tuck, a taskbar is on auto-hide whatever the user chose:
+    // what they chose is in taskbar.json. Shown, one that reserves its room
+    // lies wholly on its monitor; an auto-hidden one hangs off the edge.
+    const QVariantMap saved = m_store.read(QStringLiteral("taskbar.json")).toMap();
+    const bool known = m_taskbarHidden && saved.contains("state");
+    const bool autoHide = known && (saved.value("state").toInt() & ABS_AUTOHIDE);
+    struct Ctx { QVariantList out; bool known, autoHide; } ctx{ {}, known, autoHide };
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto *c = reinterpret_cast<Ctx *>(lp);
+        wchar_t cls[32];
+        if (Windows::ownProcess(h) || !GetClassNameW(h, cls, 32)
+            || (wcscmp(cls, L"Shell_TrayWnd") && wcscmp(cls, L"Shell_SecondaryTrayWnd"))) return TRUE;
+        RECT r{};
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        if (!GetWindowRect(h, &r) || !GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi)) return TRUE;
+        const RECT &m = mi.rcMonitor;
+        const int w = r.right - r.left, ht = r.bottom - r.top;
+        if (w <= 0 || ht <= 0) return TRUE;
+        const bool across = w >= ht;
+        const QString edge = across ? (r.top + ht / 2 < (m.top + m.bottom) / 2 ? QStringLiteral("top") : QStringLiteral("bottom"))
+                                    : (r.left + w / 2 < (m.left + m.right) / 2 ? QStringLiteral("left") : QStringLiteral("right"));
+        const bool inside = r.left >= m.left - 2 && r.top >= m.top - 2 && r.right <= m.right + 2 && r.bottom <= m.bottom + 2;
+        c->out.append(QVariantMap{ { "monitor", QString::fromWCharArray(mi.szDevice) }, { "edge", edge },
+                                   { "size", across ? ht : w },
+                                   { "reserves", c->known ? !c->autoHide : inside } });
+        return TRUE;
+    }, LPARAM(&ctx));
+    return ctx.out;
+}
+
 void Backend::setTopBars(const QVariantList &list, bool bottom)
 {
     QMap<QString, int> heights;

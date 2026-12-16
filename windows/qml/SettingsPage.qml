@@ -146,6 +146,36 @@ Item {
         }
         return out
     }
+    // ── The preview (Gutters, Stashes) ────────────────────────────
+    // What it draws that isn't a setting: the windows stashed now
+    // (StashService.previewStashes), Explorer's taskbars (Backend.taskbars)
+    // and what the shell runs with (to tell the rail's and the taskbar's
+    // part of a work area). Read when a page with a preview comes up, and
+    // again a moment after the stashes change while one shows.
+    property var stashes: []
+    property var taskbars: []
+    readonly property var applied: ({
+        enabled: !!service.enabled, rail: !!service.rail, railPosition: service.railPosition || "top",
+        hideTaskbar: !!service.hideTaskbar, zones: Object.keys(service.zones || {})
+    })
+    readonly property bool previewShown: (currentPane === guttersPane || currentPane === stashesPane)
+                                         && !!Window.window && Window.window.visible
+    function refreshPreview() {
+        var st = service.previewStashes ? service.previewStashes() : []
+        if (JSON.stringify(st) !== JSON.stringify(stashes)) stashes = st
+        var tb = backend && backend.taskbars ? backend.taskbars() : []
+        if (JSON.stringify(tb) !== JSON.stringify(taskbars)) taskbars = tb
+    }
+    onPreviewShownChanged: if (previewShown) refreshPreview()
+    onMonitorsChanged: if (previewShown) previewT.restart()
+    onAppliedChanged: if (previewShown) previewT.restart()
+    Timer { id: previewT; interval: 250; onTriggered: if (shell.previewShown) shell.refreshPreview() }
+    Connections {
+        target: shell.service
+        ignoreUnknownSignals: true
+        function onRevisionChanged() { if (shell.previewShown) previewT.restart() }
+    }
+
     // How many connected monitors have gutters of their own.
     readonly property int ownSides: {
         var own = val("monitorSides") || {}, n = 0

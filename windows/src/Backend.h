@@ -156,6 +156,12 @@ public:
     // hidden again whenever Explorer shows it, so it never slides up. The
     // user's auto-hide state is kept in taskbar.json until it is put back.
     Q_INVOKABLE void suppressTaskbar(bool on);
+    // Explorer's taskbars, for the settings window's preview: one entry per
+    // monitor that has one, { monitor (its id), edge (top | bottom | left |
+    // right), size (its thickness, physical px), reserves (it takes its
+    // room from the work area when it shows: false when the user's own
+    // setting is auto-hide) }. Also while tuck hides it.
+    Q_INVOKABLE QVariantList taskbars();
     // The rail's strip along the top (or the bottom) of each listed monitor:
     // [{ id, height }] (physical px, 0 for none); a monitor not listed gets
     // none. And where the shell put a monitor's strip: { x, y, w, h }, all 0
