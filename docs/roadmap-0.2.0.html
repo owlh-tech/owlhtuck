@@ -198,7 +198,7 @@ const OWNER = { win: "Oliwer", mac: "Lucas" };           // docs/PARITY.md
 const PNAME = { win: "Windows", mac: "macOS" };
 const STAT = [["todo", "To do"], ["doing", "In progress"], ["done", "Done"]];
 const STAT_NAME = Object.fromEntries(STAT);
-const PRIO = [["new", "Not decided"], ["must", "Must have"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Postponed"], ["dropped", "Not planned"]];
+const PRIO = [["new", "Not decided"], ["must", "Must have"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Postponed"], ["known", "Known bug"], ["dropped", "Not planned"]];
 const PRIO_NAME = Object.fromEntries(PRIO);
 const SIZE = { S: "under a day", M: "one to two days", L: "three days or more" };
 const MS = [
@@ -328,7 +328,9 @@ const T = [
   mac: ["The same line about remembered sizes in the settings window."],
   accept: ["The shrinking case no longer happens, or is explained and documented.", "The settings say that a resized stash is remembered."] },
 
-{ id: 2, ms: "m2", prio: "should", size: "M", deps: [],
+{ id: 2, ms: "m2", prio: "known", size: "M", deps: [],
+  decided: "A known bug, outside 0.2.0. It is being looked into, but it cannot be promised for 0.2.0: it has been reported once and never reproduced, so there is not yet enough to go on to find the cause.",
+  out: "Being looked into, but not promised for 0.2.0: reported once and not reproduced, so there is not yet enough evidence to track the cause down.",
   title: "A window brought to the stage always ends up in front",
   one: "Reported: Discord from the left stash landed behind Notepad. Not reproduced yet.",
   today: ["Whatever takes the stage should send the old main window to the stash and be on top. Nothing in the code path is known to be wrong; it has not been seen on our own machines.",
@@ -391,7 +393,7 @@ const T = [
 // revision takes it over; notes, the order and added tickets are kept.
 // Keys: st "ticket.platform", tk "ticket.platform.task", ac "ticket.check".
 const BASE = {
-  rev: "2026-12-16e",
+  rev: "2026-12-16f",
   st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done", "7.win": "done" },
   tk: { "11.win.0": true,
         "1.win.0": true, "1.win.1": true, "1.win.2": true, "1.win.3": true,
@@ -429,7 +431,7 @@ function move(id, beforeId, ms) {
 let dragId = null;
 const prioOf = (t) => S.prio[t.id] || t.prio;
 const msOf = (t) => S.ms[t.id] || t.ms;
-const inScope = (t) => !["later", "dropped"].includes(prioOf(t));
+const inScope = (t) => !["later", "known", "dropped"].includes(prioOf(t));
 const plats = (t) => ["win", "mac"].filter(p => t[p]);
 const pst = (t, p) => S.st[t.id + "." + p] || "todo";
 function status(t) {
@@ -519,7 +521,7 @@ function outList() {
   ordered().filter(t => !inScope(t)).forEach(t => {
     const tr = document.createElement("tr");
     const a = document.createElement("td"); a.textContent = "#" + t.id + " " + t.title;
-    const b = document.createElement("td"); b.textContent = PRIO_NAME[prioOf(t)] + ".";
+    const b = document.createElement("td"); b.textContent = PRIO_NAME[prioOf(t)] + "." + (t.out && prioOf(t) === t.prio ? " " + t.out : "");
     const btn = el(`<button class="ghost">Open</button>`);
     btn.addEventListener("click", () => openTicket(t.id));
     b.appendChild(btn); tr.append(a, b); root.appendChild(tr);
