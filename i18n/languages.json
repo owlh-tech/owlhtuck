@@ -1,0 +1,5 @@
+[
+  { "code": "en", "name": "English", "verified": true },
+  { "code": "sv", "name": "Svenska", "verified": true },
+  { "code": "pt-BR", "name": "Português (Brasil)", "verified": false }
+]

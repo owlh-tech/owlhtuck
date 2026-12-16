@@ -236,7 +236,6 @@ private:
     ItemModel *m_apps;
     QList<Item> m_windows;          // read at every open
     QList<Item> m_settingsPages;
-    QList<Item> m_systemCommands;
     QQuickWindow *m_window = nullptr;
     Instance::CommandWindow *m_commands = nullptr;   // hosted only: where pocket.exe forwards to
     DwmThumb *m_thumb = nullptr;

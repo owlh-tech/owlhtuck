@@ -14,8 +14,9 @@ import QtQuick
 // through its focusBack(byMouse) if it has one.
 Item {
     id: menu
-    // [{ text, glyph, icon, enabled, selected }]: `icon` an image url,
-    // `glyph` a Segoe Fluent Icons character; either may be left out.
+    // [{ text, glyph, icon, tag, enabled, selected }]: `icon` an image url,
+    // `glyph` a Segoe Fluent Icons character, `tag` a remark shown as a pill
+    // after the text (Tag.qml); each may be left out.
     property var items: []
     property bool over: false
     property string emptyText: ""
@@ -99,12 +100,14 @@ Item {
         var m = 0, f = metrics.font
         for (var i = 0; i < items.length; i++) {
             var iconW = items[i].icon || items[i].glyph ? px(16) + px(12) : 0
-            m = Math.max(m, metrics.advanceWidth(items[i].text) + iconW + px(24))
+            var tagW = items[i].tag ? px(8) + sizer.widthOf(items[i].tag) : 0
+            m = Math.max(m, metrics.advanceWidth(items[i].text) + iconW + tagW + px(24))
         }
         if (!items.length) m = metrics.advanceWidth(emptyText) + px(24)
         return Math.ceil(m)
     }
     FontMetrics { id: metrics; font.family: Theme.fontSans; font.pixelSize: menu.px(14) }
+    Tag { id: sizer; visible: false }
 
     anchors.fill: parent
     visible: shown || fade.running
@@ -243,12 +246,18 @@ Item {
                                     // Elided if the flyout is held narrower
                                     // than its widest row (a small window).
                                     width: Math.max(0, Math.min(implicitWidth, row.width - menu.px(24)
-                                        - (row.modelData.icon || row.modelData.glyph ? menu.px(28) : 0)))
+                                        - (row.modelData.icon || row.modelData.glyph ? menu.px(28) : 0)
+                                        - (row.modelData.tag ? menu.px(12) + sizer.widthOf(row.modelData.tag) : 0)))
                                     elide: Text.ElideRight
                                     text: row.modelData.text
                                     font.family: Theme.fontSans
                                     font.pixelSize: menu.px(14)
                                     color: row.on ? Theme.app.winText : Theme.app.textDisabled
+                                }
+                                Tag {
+                                    visible: !!row.modelData.tag
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: row.modelData.tag || ""
                                 }
                             }
                         }

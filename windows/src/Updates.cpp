@@ -40,20 +40,20 @@ void Updates::finished(QNetworkReply *reply)
         qInfo().noquote() << "[updates] could not check:" << reply->errorString();
         const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         set(QStringLiteral("failed"), {}, {},
-            http ? QStringLiteral("GitHub answered %1").arg(http) : QStringLiteral("No connection to GitHub"));
+            http ? tr("GitHub answered %1").arg(http) : tr("No connection to GitHub"));
         return;
     }
     QJsonParseError pe{};
     const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll(), &pe);
     if (pe.error != QJsonParseError::NoError || !doc.isArray()) {
         qInfo() << "[updates] could not read GitHub's answer";
-        set(QStringLiteral("failed"), {}, {}, QStringLiteral("GitHub's answer could not be read"));
+        set(QStringLiteral("failed"), {}, {}, tr("GitHub's answer could not be read"));
         return;
     }
     const auto newest = UpdateCheck::newestWindows(doc.array());
     if (!newest) {
         qInfo() << "[updates] no release with a Windows installer";
-        set(QStringLiteral("failed"), {}, {}, QStringLiteral("No release with a Windows installer"));
+        set(QStringLiteral("failed"), {}, {}, tr("No release with a Windows installer"));
         return;
     }
     const bool newer = UpdateCheck::compare(newest->version, m_current) > 0;

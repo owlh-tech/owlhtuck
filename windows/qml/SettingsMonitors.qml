@@ -8,7 +8,7 @@ import QtQuick
 Column {
     id: pane
     required property var page
-    readonly property string title: "Monitors"
+    readonly property string title: qsTr("Monitors")
     readonly property string glyph: ""
     readonly property var keys: ["disabledMonitors", "monitorSides"]
     function px(v) { return Math.round(v * Theme.appScale) }
@@ -21,10 +21,9 @@ Column {
         monitors: pane.page.monitors
         enabledKeys: pane.page.monitorsOn
         gutters: pane.page.gutters
-        note: (pane.page.monitorsOn.length > 1
-               ? "Click a monitor to turn tuck on or off there."
-               : "Tuck stays on at least one monitor. Turn another one on first.")
-              + " The strips are its gutters: click one to turn it on or off."
+        note: pane.page.monitorsOn.length > 1
+              ? qsTr("Click a monitor to turn tuck on or off there. The strips are its gutters: click one to turn it on or off.")
+              : qsTr("Tuck stays on at least one monitor. Turn another one on first. The strips are its gutters: click one to turn it on or off.")
         onToggled: (key, on) => pane.page.putMonitor(key, on)
         onSideToggled: (key, side, on) => pane.page.putMonitorSide(key, side, on)
     }
@@ -33,12 +32,12 @@ Column {
         width: parent.width
         visible: !pane.page.multiMonitor
         glyph: ""
-        title: "One monitor"
-        description: "Connect another monitor to choose where tuck runs"
+        title: qsTr("One monitor")
+        description: qsTr("Connect another monitor to choose where tuck runs")
     }
     SettingsNote {
         width: parent.width
         visible: pane.page.multiMonitor
-        text: "The choice is kept per monitor, also while it's unplugged. Turning tuck off on a monitor puts its stashes back. A monitor keeps at least one gutter; Gutters sets them for every monitor at once."
+        text: qsTr("The choice is kept per monitor, also while it's unplugged. Turning tuck off on a monitor puts its stashes back. A monitor keeps at least one gutter; Gutters sets them for every monitor at once.")
     }
 }

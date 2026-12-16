@@ -33,6 +33,7 @@ QtObject {
     property string startButton: "pocket"
     property string startLogo: "accent"
     property string pocketScreen: "cursor"
+    property string language: "system"
     property var disabledMonitors: []
     property var monitorSides: ({})
     property var hotkeys: ({})

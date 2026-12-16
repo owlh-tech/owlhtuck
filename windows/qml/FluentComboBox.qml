@@ -7,7 +7,8 @@ import QtQuick
 // asks for a new one.
 Item {
     id: c
-    // [{ text, value }]
+    // [{ text, value, tag }]: `tag`, when given, is a remark shown as a pill
+    // after the text (Tag.qml), on the button and in the list.
     property var model: []
     property var currentValue
     signal activated(var value)
@@ -19,7 +20,7 @@ Item {
     }
     function focusBack(byMouse) { if (byMouse) ring.byMouse(); c.forceActiveFocus() }
     function _open(byMouse) {
-        menu.items = model.map(function(m, i) { return { text: m.text, selected: i === c.currentIndex } })
+        menu.items = model.map(function(m, i) { return { text: m.text, tag: m.tag || "", selected: i === c.currentIndex } })
         menu.open(c, byMouse)
     }
     function _step(d) {
@@ -31,16 +32,18 @@ Item {
     implicitHeight: px(32)
     activeFocusOnTab: enabled
     Accessible.role: Accessible.ComboBox
-    Accessible.name: label.text
+    Accessible.name: currentTag ? label.text + ", " + currentTag : label.text
 
     // Measured again when the font changes too (the scale: the settings
     // window takes its monitor's DPI after it is made). advanceWidth() is a
     // call, so reading `font` here is what ties the binding to it.
     readonly property real widest: {
         var m = 0, f = metrics.font
-        for (var i = 0; i < model.length; i++) m = Math.max(m, metrics.advanceWidth(model[i].text))
+        for (var i = 0; i < model.length; i++)
+            m = Math.max(m, metrics.advanceWidth(model[i].text) + (model[i].tag ? px(8) + tag.widthOf(model[i].tag) : 0))
         return Math.ceil(m)
     }
+    readonly property string currentTag: currentIndex >= 0 && model[currentIndex].tag ? model[currentIndex].tag : ""
     FontMetrics { id: metrics; font: label.font }
 
     Keys.onUpPressed: _step(-1)
@@ -73,13 +76,23 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: -c.px(1) / 2
         x: c.px(12)
-        // Never over the chevron: elided if the box is ever narrower.
-        width: Math.max(0, c.width - c.px(12) - c.px(38))
+        // Never over the chevron (or the tag): elided if the box is ever
+        // narrower.
+        width: Math.max(0, Math.min(implicitWidth, c.width - c.px(12) - c.px(38) - (tag.visible ? tag.width + c.px(8) : 0)))
         elide: Text.ElideRight
         text: c.currentIndex >= 0 ? c.model[c.currentIndex].text : ""
         font.family: Theme.fontSans
         font.pixelSize: c.px(14)
         color: c.enabled ? Theme.app.winText : Theme.app.textDisabled
+    }
+    Tag {
+        id: tag
+        objectName: "comboTag"
+        visible: c.currentTag !== ""
+        anchors.verticalCenter: parent.verticalCenter
+        x: label.x + label.width + c.px(8)
+        text: c.currentTag
+        opacity: c.enabled ? 1 : 0.5
     }
     Text {
         anchors.verticalCenter: parent.verticalCenter

@@ -6,7 +6,7 @@ import "Settings.js" as Settings
 Column {
     id: pane
     required property var page
-    readonly property string title: "Stashes"
+    readonly property string title: qsTr("Stashes")
     readonly property string glyph: ""
     readonly property var keys: ["defaultWidth", "defaultHeight", "minHeight", "jitter"]
     function px(v) { return Math.round(v * Theme.appScale) }
@@ -27,12 +27,12 @@ Column {
     SettingsExpander {
         width: parent.width
         glyph: ""
-        title: "Default size"
-        description: "For apps that don't have a remembered size yet"
+        title: qsTr("Default size")
+        description: qsTr("For apps that don't have a remembered size yet")
         SettingsCard {
             width: parent.width
             sub: true
-            title: "Width"
+            title: qsTr("Width")
             FluentSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 from: Settings.SPEC.defaultWidth[0]; to: Settings.SPEC.defaultWidth[1]; stepSize: 0.01
@@ -44,7 +44,7 @@ Column {
         SettingsCard {
             width: parent.width
             sub: true
-            title: "Height"
+            title: qsTr("Height")
             FluentSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 from: Settings.SPEC.defaultHeight[0]; to: Settings.SPEC.defaultHeight[1]; stepSize: 0.01
@@ -56,7 +56,7 @@ Column {
         SettingsCard {
             width: parent.width
             sub: true
-            title: "Minimum height"
+            title: qsTr("Minimum height")
             FluentSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 from: Settings.SPEC.minHeight[0]; to: Settings.SPEC.minHeight[1]; stepSize: 5
@@ -70,8 +70,8 @@ Column {
     SettingsCard {
         width: parent.width
         glyph: ""
-        title: "Stagger"
-        description: "How far each stash steps out from the line, by its own amount. 0 lines the pile up"
+        title: qsTr("Stagger")
+        description: qsTr("How far each stash steps out from the line, by its own amount. 0 lines the pile up")
         FluentSlider {
             objectName: "jitterSlider"
             anchors.verticalCenter: parent.verticalCenter
@@ -84,17 +84,18 @@ Column {
     SettingsCard {
         width: parent.width
         glyph: ""
-        title: "Remembered sizes"
-        description: pane.page.count(pane.page.service.rememberedCount, "app", "apps")
+        title: qsTr("Remembered sizes")
+        description: pane.page.service.rememberedCount === 1 ? qsTr("1 app")
+                     : qsTr("%1 apps").arg(pane.page.service.rememberedCount)
         FluentButton {
             anchors.verticalCenter: parent.verticalCenter
-            text: "Forget"
+            text: qsTr("Forget")
             enabled: pane.page.service.rememberedCount > 0
             onClicked: pane.page.service.forgetSizes()
         }
     }
     SettingsNote {
         width: parent.width
-        text: "Resize a stash and tuck remembers that size for its app, on screens of that size."
+        text: qsTr("Resize a stash and tuck remembers that size for its app, on screens of that size.")
     }
 }

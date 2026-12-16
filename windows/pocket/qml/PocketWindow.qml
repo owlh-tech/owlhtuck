@@ -177,11 +177,11 @@ Window {
         pocket.run(list, index, "")
     }
     readonly property var powerCommands: [
-        { name: "lock", label: "Lock", glyph: "E72E" },
-        { name: "sleep", label: "Sleep", glyph: "E708" },
-        { name: "restart", label: "Restart", glyph: "E777" },
-        { name: "shutdown", label: "Shut down", glyph: "E7E8" },
-        { name: "signout", label: "Sign out", glyph: "F3B1" },
+        { name: "lock", label: qsTr("Lock"), glyph: "E72E" },
+        { name: "sleep", label: qsTr("Sleep"), glyph: "E708" },
+        { name: "restart", label: qsTr("Restart"), glyph: "E777" },
+        { name: "shutdown", label: qsTr("Shut down"), glyph: "E7E8" },
+        { name: "signout", label: qsTr("Sign out"), glyph: "F3B1" },
     ]
     function runPower(i) {
         powerOpen = false
@@ -400,7 +400,7 @@ Window {
                 anchors.fill: parent
                 verticalAlignment: Text.AlignVCenter
                 visible: input.text.length === 0
-                text: "Search apps, files, windows, settings, or type a sum"
+                text: qsTr("Search apps, files, windows, settings, or type a sum")
                 font: input.font
                 color: Theme.textThird
                 elide: Text.ElideRight
@@ -510,7 +510,7 @@ Window {
                 Text {
                     textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: (win.pocket.confirming.title || "") + "?"
+                    text: qsTr("%1?").arg(win.pocket.confirming.title || "")
                     font.family: Theme.fontDisplay
                     font.pixelSize: win.px(20)
                     font.weight: Font.DemiBold
@@ -520,25 +520,26 @@ Window {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: win.px(8)
                     Rectangle {
-                        width: win.px(120); height: win.px(32)
+                        // As wide as its text needs (a translation runs longer).
+                        width: Math.max(win.px(120), yesText.implicitWidth + win.px(24)); height: win.px(32)
                         radius: win.px(Theme.radiusControl)
                         color: yesMouse.pressed ? Qt.darker(win.pocket.accent, 1.15) : win.pocket.accent
-                        Text { anchors.centerIn: parent; text: win.pocket.confirming.title || ""; font.family: Theme.fontText; font.pixelSize: win.px(13); color: Theme.onAccent }
+                        Text { id: yesText; anchors.centerIn: parent; text: win.pocket.confirming.title || ""; font.family: Theme.fontText; font.pixelSize: win.px(13); color: Theme.onAccent }
                         MouseArea { id: yesMouse; anchors.fill: parent; onClicked: win.pocket.confirm() }
                     }
                     Rectangle {
-                        width: win.px(120); height: win.px(32)
+                        width: Math.max(win.px(120), noText.implicitWidth + win.px(24)); height: win.px(32)
                         radius: win.px(Theme.radiusControl)
                         color: noMouse.pressed ? Theme.pressed : Theme.hover
                         border.width: Math.max(1, win.px(1)); border.color: Theme.divider
-                        Text { anchors.centerIn: parent; text: "Cancel"; font.family: Theme.fontText; font.pixelSize: win.px(13); color: Theme.text }
+                        Text { id: noText; anchors.centerIn: parent; text: qsTr("Cancel"); font.family: Theme.fontText; font.pixelSize: win.px(13); color: Theme.text }
                         MouseArea { id: noMouse; anchors.fill: parent; onClicked: win.pocket.cancelConfirm() }
                     }
                 }
                 Text {
                     textFormat: Text.PlainText
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Enter confirms, Esc cancels"
+                    text: qsTr("Enter confirms, Esc cancels")
                     font.family: Theme.fontText
                     font.pixelSize: win.px(11)
                     color: Theme.textThird
@@ -628,14 +629,14 @@ Window {
         Row {
             anchors { left: parent.left; leftMargin: win.px(16); verticalCenter: parent.verticalCenter }
             spacing: win.px(16)
-            Hint { visible: win.renaming; key: "Enter"; does: "save name" }
-            Hint { visible: win.renaming; key: "Esc"; does: "cancel" }
-            Hint { visible: win.renaming; key: "Empty"; does: "back to its own name" }
-            Hint { visible: !win.renaming; key: win.mode === "emoji" && !win.actionsOpen ? "←→↑↓" : "↑↓"; does: "move" }
-            Hint { visible: !win.renaming; key: "Enter"; does: win.actionsOpen ? "run" : win.mode !== "" ? "copy" : "open" }
-            Hint { visible: !win.renaming; key: "Tab"; does: win.actionsOpen ? "back" : win.onBrowsedFolder ? "into folder" : "actions" }
-            Hint { visible: win.onBrowsedFolder && !win.actionsOpen; key: "Shift+Tab"; does: "actions" }
-            Hint { visible: win.searching && win.mode === "" && !win.actionsOpen; key: "\\"; does: "after a folder browses it" }
+            Hint { visible: win.renaming; key: "Enter"; does: qsTr("save name") }
+            Hint { visible: win.renaming; key: "Esc"; does: qsTr("cancel") }
+            Hint { visible: win.renaming; key: qsTr("Empty"); does: qsTr("back to its own name") }
+            Hint { visible: !win.renaming; key: win.mode === "emoji" && !win.actionsOpen ? "←→↑↓" : "↑↓"; does: qsTr("move") }
+            Hint { visible: !win.renaming; key: "Enter"; does: win.actionsOpen ? qsTr("run") : win.mode !== "" ? qsTr("copy") : qsTr("open") }
+            Hint { visible: !win.renaming; key: "Tab"; does: win.actionsOpen ? qsTr("back") : win.onBrowsedFolder ? qsTr("into folder") : qsTr("actions") }
+            Hint { visible: win.onBrowsedFolder && !win.actionsOpen; key: "Shift+Tab"; does: qsTr("actions") }
+            Hint { visible: win.searching && win.mode === "" && !win.actionsOpen; key: "\\"; does: qsTr("after a folder browses it") }
         }
     }
 }

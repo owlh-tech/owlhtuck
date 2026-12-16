@@ -37,7 +37,12 @@ var SPEC = {
     startLogo:       ["accent", "colorful"],  // the Start button's four squares
     // Where Pocket opens: "cursor" (the pointer's monitor), "primary", or
     // one monitor by its stable key (the primary while it isn't connected).
-    pocketScreen:    "screen"
+    pocketScreen:    "screen",
+    // The language of everything tuck-win shows: "system" (Windows' display
+    // language, when tuck has it; else English) or a code from
+    // i18n/languages.json ("sv", "pt-BR"). A code tuck doesn't have (a file
+    // from a newer build) shows English.
+    language:        "language"
 }
 
 var DEFAULTS = {
@@ -45,7 +50,7 @@ var DEFAULTS = {
     defaultWidth: 0.30, defaultHeight: 0.40, minHeight: 120, jitter: 0, hairline: false, stashColor: "border", spineTitles: false, badges: true,
     clickHold: false, stashAppWindows: true, shake: true, fillNewWindows: true, tiling: false, tileGap: 4, motionMs: 500,
     hideTaskbar: false, rail: true, railPosition: "top", startButton: "pocket",
-    startLogo: "accent", pocketScreen: "cursor"
+    startLogo: "accent", pocketScreen: "cursor", language: "system"
 }
 
 // What "Reset to defaults" (on General) puts back: the gutters, stashes and
@@ -72,6 +77,8 @@ function valid(key, v) {
     if (spec === undefined || v === undefined || v === null) return undefined
     if (spec === "bool") return _bool(v)
     if (spec === "screen") return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined
+    if (spec === "language")
+        return typeof v === "string" && /^(system|[a-z]{2,3}(-[A-Za-z0-9]{2,8})*)$/.test(v.trim()) ? v.trim() : undefined
     if (typeof spec[0] === "string") return spec.indexOf(v) >= 0 ? v : undefined
     if (typeof v === "string" && v.trim() === "") return undefined
     v = Number(v)
@@ -367,13 +374,15 @@ var _KEY_ALIAS = { return: "Enter", del: "Delete", ins: "Insert", pgup: "PageUp"
 
 // Keys Windows 11 keeps for itself without saying so (RegisterHotKey hands
 // them out, and then both act): the shortcut is refused with the reason.
+// Marked only: hotkeyRefusal translates a reason when it gives it, so it
+// follows the language.
 var SYSTEM_KEYS = {
-    "Win+Alt+K": "Windows mutes the microphone with it",
-    "Win+Alt+R": "Xbox Game Bar records with it",
-    "Win+Alt+G": "Xbox Game Bar records the last moments with it",
-    "Win+Alt+T": "Xbox Game Bar shows its recording timer with it",
-    "Win+Alt+B": "Windows switches HDR with it",
-    "Win+Alt+D": "Windows shows the date and time with it"
+    "Win+Alt+K": QT_TR_NOOP("Windows mutes the microphone with it"),
+    "Win+Alt+R": QT_TR_NOOP("Xbox Game Bar records with it"),
+    "Win+Alt+G": QT_TR_NOOP("Xbox Game Bar records the last moments with it"),
+    "Win+Alt+T": QT_TR_NOOP("Xbox Game Bar shows its recording timer with it"),
+    "Win+Alt+B": QT_TR_NOOP("Windows switches HDR with it"),
+    "Win+Alt+D": QT_TR_NOOP("Windows shows the date and time with it")
 }
 
 // The virtual-key code of a key's name, or 0.
@@ -497,11 +506,11 @@ function withHotkey(map, id, c) {
 // window names it). "" when it can.
 function hotkeyRefusal(map, id, c, names) {
     if (!c) return ""
-    if (SYSTEM_KEYS.hasOwnProperty(c)) return c + ": " + SYSTEM_KEYS[c]
+    if (SYSTEM_KEYS.hasOwnProperty(c)) return qsTr("%1: %2").arg(c).arg(qsTr(SYSTEM_KEYS[c]))
     for (var i = 0; i < HOTKEYS.length; i++) {
         var o = HOTKEYS[i].id
         if (o !== id && hotkeyOf(map, o) === c)
-            return c + " is already used for " + (names && names[o] ? names[o] : o)
+            return qsTr("%1 is already used for %2").arg(c).arg(names && names[o] ? names[o] : o)
     }
     return ""
 }

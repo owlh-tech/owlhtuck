@@ -781,7 +781,21 @@ void Backend::setTrayState(bool enabled, int count)
     if (!m_tray) return;
     m_enableAct->setChecked(enabled);
     m_tray->setIcon(trayIcon(enabled, Surface::lightOn()));
-    m_tray->setToolTip(enabled ? QStringLiteral("OwlhTuck: %1 stashed").arg(count) : QStringLiteral("OwlhTuck: off"));
+    m_trayOn = enabled;
+    m_trayCount = count;
+    retitleTray();
+}
+
+// The tray's texts in the language in effect: now, and whenever it changes.
+void Backend::retitleTray()
+{
+    if (!m_tray) return;
+    const QString texts[] = { tr("Settings"), tr("Restore all"), tr("Open settings file"), tr("Quit") };
+    for (qsizetype i = 0; i < m_trayActs.size() && i < qsizetype(std::size(texts)); ++i)
+        m_trayActs[i]->setText(texts[i]);
+    m_enableAct->setText(tr("Stash mode"));
+    m_tray->setToolTip(m_trayCount < 0 ? QStringLiteral("OwlhTuck")
+                       : m_trayOn ? tr("OwlhTuck: %1 stashed").arg(m_trayCount) : tr("OwlhTuck: off"));
 }
 
 bool Backend::autostart() const { return Autostart::enabled(); }
@@ -803,22 +817,25 @@ void Backend::buildTray()
         if (r == QSystemTrayIcon::DoubleClick) emit showSettings();
     });
     auto *menu = new QMenu();
-    QAction *settings = menu->addAction(QStringLiteral("Settings"));
+    QAction *settings = menu->addAction(QString());
     connect(settings, &QAction::triggered, this, [this] { emit showSettings(); });
     menu->setDefaultAction(settings);   // bold: what a double click does
     menu->addSeparator();
-    m_enableAct = menu->addAction(QStringLiteral("Stash mode"));
+    m_enableAct = menu->addAction(QString());
     m_enableAct->setCheckable(true);
     connect(m_enableAct, &QAction::triggered, this, [this](bool on) {
         emit command(QStringLiteral("enable"), { on ? QStringLiteral("1") : QStringLiteral("0") });
     });
-    connect(menu->addAction(QStringLiteral("Restore all")), &QAction::triggered, this,
-            [this] { emit command(QStringLiteral("rescue"), {}); });
-    connect(menu->addAction(QStringLiteral("Open settings file")), &QAction::triggered, this,
-            [this] { openFile(QStringLiteral("settings.json")); });
+    QAction *restore = menu->addAction(QString());
+    connect(restore, &QAction::triggered, this, [this] { emit command(QStringLiteral("rescue"), {}); });
+    QAction *file = menu->addAction(QString());
+    connect(file, &QAction::triggered, this, [this] { openFile(QStringLiteral("settings.json")); });
     menu->addSeparator();
-    connect(menu->addAction(QStringLiteral("Quit")), &QAction::triggered, qApp, &QCoreApplication::quit);
+    QAction *quit = menu->addAction(QString());
+    connect(quit, &QAction::triggered, qApp, &QCoreApplication::quit);
+    m_trayActs = { settings, restore, file, quit };
     m_tray->setContextMenu(menu);
-    m_tray->setToolTip(QStringLiteral("OwlhTuck"));
+    retitleTray();
+    connect(&m_i18n, &Translations::changed, this, &Backend::retitleTray);
     m_tray->show();
 }

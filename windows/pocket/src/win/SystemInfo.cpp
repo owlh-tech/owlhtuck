@@ -1,5 +1,6 @@
 #include "SystemInfo.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -257,8 +258,8 @@ QString readNetwork()
     QString ssid;
     if (wifiConnected(&ssid)) return ssid.isEmpty() ? QStringLiteral("Wi-Fi") : QStringLiteral("Wi-Fi, ") + ssid;
     if (wifi) return QStringLiteral("Wi-Fi");
-    if (cellular) return QStringLiteral("Cellular");
-    return QStringLiteral("Offline");
+    if (cellular) return QCoreApplication::translate("Pocket", "Cellular");
+    return QCoreApplication::translate("Pocket", "Offline");
 }
 
 // Asking for the network costs about 20 ms (the WLAN service alone takes

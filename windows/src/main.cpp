@@ -111,7 +111,14 @@ int main(int argc, char **argv)
     if (log.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) s_log = &log;
     qInstallMessageHandler(logHandler);
 
+    // The system's language until the settings are read (StashService hands
+    // `language` to Backend.setLanguage).
+    backend.translations()->use(QStringLiteral("system"));
+
     QQmlApplicationEngine engine;
+    // The QML's texts are redone when the language changes: the engine does
+    // not do that by itself when a translator is swapped.
+    backend.translations()->follow(&engine);
     engine.rootContext()->setContextProperty(QStringLiteral("Backend"), &backend);
     engine.rootContext()->setContextProperty(QStringLiteral("Sys"), backend.status());
     engine.rootContext()->setContextProperty(QStringLiteral("Tray"), backend.tray());

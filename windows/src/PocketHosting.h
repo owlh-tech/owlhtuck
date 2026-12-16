@@ -35,6 +35,9 @@ public:
         // A monitor by its stable key (Windows::monitors' `key`); null when
         // none connected has it.
         std::function<HMONITOR(const QString &key)> monitorByKey;
+        // Pocket's engine, as it is made: its texts follow the language
+        // (Translations::follow).
+        std::function<void(QQmlEngine *)> engineMade;
     };
 
     explicit PocketHosting(Events ev);

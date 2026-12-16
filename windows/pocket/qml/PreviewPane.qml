@@ -44,7 +44,7 @@ Item {
         textFormat: Text.PlainText
         anchors.centerIn: parent
         visible: pane.kind === ""
-        text: "Nothing selected"
+        text: qsTr("Nothing selected")
         font.family: Theme.fontText
         font.pixelSize: pane.px(13)
         color: Theme.textThird
@@ -165,7 +165,7 @@ Item {
             Meta {
                 textFormat: Text.PlainText
                 horizontalAlignment: Text.AlignHCenter
-                text: pane.info.rateDate ? "ECB rate of " + Qt.formatDate(pane.info.rateDate, "d MMM yyyy") : ""
+                text: pane.info.rateDate ? qsTr("ECB rate of %1").arg(Qt.formatDate(pane.info.rateDate, "d MMM yyyy")) : ""
             }
         }
 
@@ -188,11 +188,11 @@ Item {
                 textFormat: Text.PlainText
                 text: pane.kind === "app" ? (pane.p.usage || "")
                     : pane.kind === "window" ? (pane.info.app || pane.p.subtitle || "")
-                    : pane.kind === "setting" ? "Opens " + (pane.p.subtitle || "Settings")
-                    : pane.kind === "system" ? (pane.info.confirm ? "Asks first" : "Runs at once")
-                    : pane.kind === "web" ? "Opens " + (pane.p.subtitle || "the search") + " in your default browser"
-                    : pane.kind === "url" ? "Opens in your default browser"
-                    : pane.kind === "emoji" ? (pane.p.subtitle || "") + "  ·  Enter copies it"
+                    : pane.kind === "setting" ? (pane.p.subtitle ? qsTr("Opens %1").arg(pane.p.subtitle) : qsTr("Opens Settings"))
+                    : pane.kind === "system" ? (pane.info.confirm ? qsTr("Asks first") : qsTr("Runs at once"))
+                    : pane.kind === "web" ? (pane.p.subtitle ? qsTr("Opens %1 in your default browser").arg(pane.p.subtitle) : qsTr("Opens the search in your default browser"))
+                    : pane.kind === "url" ? qsTr("Opens in your default browser")
+                    : pane.kind === "emoji" ? (pane.p.subtitle || "") + "  ·  " + qsTr("Enter copies it")
                     : pane.kind === "clip" ? [pane.p.when || "", pane.p.subtitle || ""].filter(function (x) { return x }).join("  ·  ")
                     : (pane.p.folder || "")
             }
@@ -202,7 +202,7 @@ Item {
                 text: {
                     var parts = []
                     if (pane.type === "image" && pane.p.imageWidth > 0) parts.push(pane.p.imageWidth + " x " + pane.p.imageHeight)
-                    if (pane.type === "folder") parts.push(pane.p.childCount + (pane.p.childCount === 1 ? " item" : " items"))
+                    if (pane.type === "folder") parts.push(pane.p.childCount === 1 ? qsTr("1 item") : qsTr("%1 items").arg(pane.p.childCount))
                     if (pane.p.size) parts.push(pane.p.size)
                     if (pane.p.modified && pane.type !== "image") parts.push(pane.p.modified)
                     return parts.join("  ·  ")
@@ -219,7 +219,7 @@ Item {
             Meta {
                 textFormat: Text.PlainText
                 visible: pane.type === "folder"
-                text: pane.pocket.browsing ? "Tab or \\ goes into it" : "\\ goes into it"
+                text: pane.pocket.browsing ? qsTr("Tab or \\ goes into it") : qsTr("\\ goes into it")
             }
         }
     }

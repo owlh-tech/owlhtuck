@@ -6,7 +6,7 @@ import "Settings.js" as Settings
 Column {
     id: pane
     required property var page
-    readonly property string title: "Gutters"
+    readonly property string title: qsTr("Gutters")
     readonly property string glyph: ""
     readonly property var keys: ["sides", "ratio", "gutterMax", "stageMargin", "hairline"]
     function px(v) { return Math.round(v * Theme.appScale) }
@@ -27,16 +27,17 @@ Column {
     SettingsExpander {
         width: parent.width
         glyph: ""
-        title: "Sides"
+        title: qsTr("Sides")
         description: pane.page.multiMonitor
             ? (pane.page.ownSides > 0
-               ? "On every monitor, but " + pane.page.count(pane.page.ownSides, "monitor has", "monitors have") + " its own (Monitors)"
-               : "On every monitor. One monitor's own are set under Monitors")
-            : "Where stashed windows are kept"
+               ? (pane.page.ownSides === 1 ? qsTr("On every monitor, but 1 monitor has its own (Monitors)")
+                  : qsTr("On every monitor, but %1 monitors have its own (Monitors)").arg(pane.page.ownSides))
+               : qsTr("On every monitor. One monitor's own are set under Monitors"))
+            : qsTr("Where stashed windows are kept")
         SettingsCard {
             width: parent.width
             sub: true
-            title: "Left gutter"
+            title: qsTr("Left gutter")
             FluentToggle {
                 id: leftToggle
                 objectName: "leftToggle"
@@ -49,7 +50,7 @@ Column {
         SettingsCard {
             width: parent.width
             sub: true
-            title: "Right gutter"
+            title: qsTr("Right gutter")
             FluentToggle {
                 id: rightToggle
                 objectName: "rightToggle"
@@ -63,12 +64,12 @@ Column {
     SettingsExpander {
         width: parent.width
         glyph: ""
-        title: "Width"
-        description: "A small screen is up to 2560 px wide, like a laptop"
+        title: qsTr("Width")
+        description: qsTr("A small screen is up to 2560 px wide, like a laptop")
         SettingsCard {
             width: parent.width
             sub: true
-            title: "Large screen"
+            title: qsTr("Large screen")
             FluentSlider {
                 objectName: "ratioSlider"
                 anchors.verticalCenter: parent.verticalCenter
@@ -81,7 +82,7 @@ Column {
         SettingsCard {
             width: parent.width
             sub: true
-            title: "At most (large screen)"
+            title: qsTr("At most (large screen)")
             FluentSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 from: Settings.SPEC.gutterMax[0]; to: Settings.SPEC.gutterMax[1]; stepSize: 10
@@ -93,7 +94,7 @@ Column {
         SettingsCard {
             width: parent.width
             sub: true
-            title: "Small screen"
+            title: qsTr("Small screen")
             FluentSlider {
                 anchors.verticalCenter: parent.verticalCenter
                 from: Settings.SPEC.stageMargin[0]; to: Settings.SPEC.stageMargin[1]; stepSize: 5
@@ -106,8 +107,8 @@ Column {
     SettingsCard {
         width: parent.width
         glyph: ""
-        title: "Line around the stage"
-        description: "Stashes tuck behind it, drawn or not"
+        title: qsTr("Line around the stage")
+        description: qsTr("Stashes tuck behind it, drawn or not")
         FluentToggle {
             objectName: "hairlineToggle"
             anchors.verticalCenter: parent.verticalCenter

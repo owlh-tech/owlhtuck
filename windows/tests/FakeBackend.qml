@@ -33,6 +33,13 @@ QtObject {
     property var flying: []
     // Whether the taskbar's buttons are being read (watchBadges).
     property bool badgeWatch: false
+    // The language asked for (setLanguage), and what Backend.i18n says.
+    property string languageSetting: "system"
+    property var i18n: ({ language: "en", systemLanguage: function() { return "en" },
+                          languages: [{ code: "en", name: "English", verified: true },
+                                      { code: "sv", name: "Svenska", verified: true },
+                                      { code: "pt-BR", name: "Português (Brasil)", verified: false }] })
+    function setLanguage(l) { languageSetting = l }
 
     signal pointer(var h, var where)
     signal pressed(var h)

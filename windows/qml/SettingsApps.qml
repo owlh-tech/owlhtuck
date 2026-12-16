@@ -8,7 +8,7 @@ import "Settings.js" as Settings
 Column {
     id: pane
     required property var page
-    readonly property string title: "Apps"
+    readonly property string title: qsTr("Apps")
     readonly property string glyph: ""
     readonly property var keys: []
     function px(v) { return Math.round(v * Theme.appScale) }
@@ -17,14 +17,14 @@ Column {
     SettingsExpander {
         width: parent.width
         glyph: ""
-        title: "Apps left alone"
-        description: "Never stashed: their stashes are put back. Windows' own shell is always left alone."
+        title: qsTr("Apps left alone")
+        description: qsTr("Never stashed: their stashes are put back. Windows' own shell is always left alone.")
         collapsible: false
         trailing: FluentButton {
             id: addApp
             objectName: "addAppButton"
             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-            text: "Add app"
+            text: qsTr("Add app")
             onClicked: {
                 pane.page.refreshApps()
                 var c = pane.page.service.excludeCandidates()
@@ -39,7 +39,7 @@ Column {
                 id: addMenu
                 objectName: "addMenu"
                 property var candidates: []
-                emptyText: "No other apps have a window open"
+                emptyText: qsTr("No other apps have a window open")
                 onPicked: (i) => pane.page.service.addExclude(addMenu.candidates[i].exe)
             }
         }
@@ -58,7 +58,7 @@ Column {
                 glyph: modelData.plain ? "" : ""
                 FluentButton {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Remove"
+                    text: qsTr("Remove")
                     onClicked: pane.page.service.removeExclude(appRow.modelData.entry)
                 }
             }
@@ -68,14 +68,14 @@ Column {
     SettingsExpander {
         width: parent.width
         glyph: ""
-        title: "App colours"
-        description: "Your own colour for an app, in place of its icon's. Shown while App colour (General) is on"
+        title: qsTr("App colours")
+        description: qsTr("Your own colour for an app, in place of its icon's. Shown while App colour (General) is on")
         collapsible: false
         trailing: FluentButton {
             id: addColour
             objectName: "addColourButton"
             anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-            text: "Add app"
+            text: qsTr("Add app")
             onClicked: {
                 pane.page.refreshApps()
                 var c = pane.page.service.borderCandidates()
@@ -90,7 +90,7 @@ Column {
                 id: colourMenu
                 objectName: "colourMenu"
                 property var candidates: []
-                emptyText: "No other apps have a window open"
+                emptyText: qsTr("No other apps have a window open")
                 onPicked: (i) => pane.page.service.setBorderColor(colourMenu.candidates[i].exe,
                                                                   Settings.nextSwatch(pane.page.service.borderColors))
             }
@@ -156,7 +156,7 @@ Column {
                     }
                     FluentButton {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Remove"
+                        text: qsTr("Remove")
                         onClicked: pane.page.service.setBorderColor(colourRow.modelData.exe, "")
                     }
                 }

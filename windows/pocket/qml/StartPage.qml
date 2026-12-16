@@ -102,7 +102,7 @@ Item {
 
         Item {
             anchors { left: card.right; leftMargin: page.px(16); right: parent.right; top: parent.top; bottom: parent.bottom }
-            SectionTitle { id: recentTitle; text: "Recent"; x: page.px(4); y: page.px(4) }
+            SectionTitle { id: recentTitle; text: qsTr("Recent"); x: page.px(4); y: page.px(4) }
             Column {
                 anchors { left: parent.left; right: parent.right; top: recentTitle.bottom; topMargin: page.px(8) }
                 Repeater {
@@ -161,7 +161,7 @@ Item {
                 visible: page.recentCount === 0
                 x: page.px(4)
                 anchors { top: recentTitle.bottom; topMargin: page.px(10) }
-                text: "Nothing opened recently"
+                text: qsTr("Nothing opened recently")
                 font.family: Theme.fontText
                 font.pixelSize: page.px(12)
                 color: Theme.textThird
@@ -282,7 +282,7 @@ Item {
             textFormat: Text.PlainText
             visible: page.pinCount === 0
             anchors { left: parent.left; leftMargin: page.px(4); verticalCenter: parent.verticalCenter }
-            text: "Nothing pinned yet. Shift+Tab on any result offers Pin."
+            text: qsTr("Nothing pinned yet. Shift+Tab on any result offers Pin.")
             font.family: Theme.fontText
             font.pixelSize: page.px(12)
             color: Theme.textThird
@@ -293,7 +293,7 @@ Item {
         id: pinnedHead
         anchors { left: parent.left; right: parent.right; bottom: gridFrame.top; leftMargin: page.px(16); rightMargin: page.px(12); bottomMargin: page.px(4) }
         height: page.px(28)
-        SectionTitle { text: "Pinned"; anchors.verticalCenter: parent.verticalCenter }
+        SectionTitle { text: qsTr("Pinned"); anchors.verticalCenter: parent.verticalCenter }
         Item {
             id: allAppsButton
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -311,7 +311,7 @@ Item {
                 id: allAppsLabel
                 textFormat: Text.PlainText
                 anchors.centerIn: parent
-                text: "All apps  ›"
+                text: qsTr("All apps") + "  ›"
                 font.family: Theme.fontText
                 font.pixelSize: page.px(12)
                 color: Theme.text

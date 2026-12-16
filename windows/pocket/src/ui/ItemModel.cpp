@@ -76,11 +76,11 @@ QString ItemModel::whenText(const QDateTime &when, const QDateTime &now)
 {
     if (!when.isValid()) return {};
     qint64 s = when.secsTo(now);
-    if (s < 60) return QStringLiteral("just now");
-    if (s < 3600) return QStringLiteral("%1 min ago").arg(s / 60);
+    if (s < 60) return tr("just now");
+    if (s < 3600) return tr("%1 min ago").arg(s / 60);
     int days = when.date().daysTo(now.date());
-    if (days == 0) return QStringLiteral("%1 h ago").arg(s / 3600);
-    if (days == 1) return QStringLiteral("yesterday");
+    if (days == 0) return tr("%1 h ago").arg(s / 3600);
+    if (days == 1) return tr("yesterday");
     QLocale en(QLocale::English);
     if (days < 7) return en.toString(when.date(), QStringLiteral("ddd"));
     if (when.date().year() == now.date().year()) return en.toString(when.date(), QStringLiteral("d MMM"));

@@ -8,6 +8,7 @@
 
 #include "ClipboardHistory.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
@@ -107,7 +108,7 @@ void fillText(Item &it, const QString &text, const QString &format)
     QString url;
     if (asLink(text, &url)) {
         it.title = cut(url, kTitleMax);
-        it.subtitle = QStringLiteral("Link");
+        it.subtitle = QCoreApplication::translate("Pocket", "Link");
         it.icon = QStringLiteral("glyph:E71B");
         it.data.insert(QStringLiteral("format"), QStringLiteral("link"));
         it.data.insert(QStringLiteral("text"), url);
@@ -116,11 +117,11 @@ void fillText(Item &it, const QString &text, const QString &format)
     it.title = firstLine(text);
     const qsizetype chars = codePoints(text);
     if (chars >= kCountCharsFrom) {
-        it.subtitle = QStringLiteral("Text · %1 characters").arg(thousands(chars));
+        it.subtitle = QCoreApplication::translate("Pocket", "Text · %1 characters").arg(thousands(chars));
     } else {
         const qsizetype lines = lineCount(text);
-        it.subtitle = lines == 1 ? QStringLiteral("Text · 1 line")
-                                 : QStringLiteral("Text · %1 lines").arg(thousands(lines));
+        it.subtitle = lines == 1 ? QCoreApplication::translate("Pocket", "Text · 1 line")
+                                 : QCoreApplication::translate("Pocket", "Text · %1 lines").arg(thousands(lines));
     }
     it.icon = QStringLiteral("glyph:E8C8");
     it.data.insert(QStringLiteral("format"), format);
@@ -148,8 +149,8 @@ Item clipItem(const ClipContent &c)
     // Win+V does: Word and Excel put a picture of the selection next to it.
     if (!c.files.isEmpty()) {
         it.title = cut(c.files.first(), kTitleMax);
-        it.subtitle = c.files.size() == 1 ? QStringLiteral("1 file")
-                                          : QStringLiteral("%1 files").arg(thousands(c.files.size()));
+        it.subtitle = c.files.size() == 1 ? QCoreApplication::translate("Pocket", "1 file")
+                                          : QCoreApplication::translate("Pocket", "%1 files").arg(thousands(c.files.size()));
         it.icon = QStringLiteral("glyph:E8A5");
         it.data.insert(QStringLiteral("format"), QStringLiteral("files"));
         it.data.insert(QStringLiteral("text"), c.files.join(QLatin1Char('\n')));
@@ -158,7 +159,7 @@ Item clipItem(const ClipContent &c)
     } else if (!c.webLink.isEmpty()) {
         fillText(it, c.webLink, QStringLiteral("text"));
     } else if (!c.imagePath.isEmpty()) {
-        it.title = QStringLiteral("Image");
+        it.title = QCoreApplication::translate("Pocket", "Image");
         it.subtitle = QStringLiteral("%1 × %2").arg(c.width).arg(c.height);
         it.icon = QUrl::fromLocalFile(c.imagePath).toString();
         it.data.insert(QStringLiteral("format"), QStringLiteral("image"));
@@ -170,7 +171,7 @@ Item clipItem(const ClipContent &c)
     } else if (c.hasText && !c.text.isEmpty()) {
         // Only blanks: still an entry the user may want back.
         fillText(it, c.text, QStringLiteral("text"));
-        it.title = QStringLiteral("Blank text");
+        it.title = QCoreApplication::translate("Pocket", "Blank text");
     } else {
         return {};
     }

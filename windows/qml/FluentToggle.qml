@@ -25,7 +25,7 @@ Item {
     Accessible.role: Accessible.CheckBox
     Accessible.checkable: true
     Accessible.checked: checked
-    Accessible.name: checked ? "On" : "Off"
+    Accessible.name: checked ? qsTr("On") : qsTr("Off")
     Accessible.onToggleAction: _flip()
 
     Keys.onSpacePressed: _flip()
@@ -38,12 +38,12 @@ Item {
         // As wide as the wider word, so the switch never moves.
         width: Math.max(onM.advanceWidth, offM.advanceWidth)
         horizontalAlignment: Text.AlignRight
-        text: t._on ? "On" : "Off"
+        text: t._on ? qsTr("On") : qsTr("Off")
         font.family: Theme.fontSans
         font.pixelSize: t.px(14)
         color: t.enabled ? Theme.app.winText : Theme.app.textDisabled
-        TextMetrics { id: onM; font: label.font; text: "On" }
-        TextMetrics { id: offM; font: label.font; text: "Off" }
+        TextMetrics { id: onM; font: label.font; text: qsTr("On") }
+        TextMetrics { id: offM; font: label.font; text: qsTr("Off") }
     }
 
     Rectangle {

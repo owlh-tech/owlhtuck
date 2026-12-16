@@ -66,12 +66,12 @@ TestCase {
                 ["General", "Gutters", "Stashes", "Monitors", "Apps", "Rail", "Keyboard"])
         compare(page.currentPane.title, "General", "it opens on General")
         compare(_titles(),
-                ["OwlhTuck", "Releases", "Licence",
+                ["OwlhTuck", "Releases", "Licence", "Language",
                  "Stash mode", "Start at sign-in",
                  "Keep a stash out after a click", "Shake a window to stash the others",
                  "New windows fill the stage", "Tiling",
                  "Window title on spines", "Unread badges on spines", "App colour", "Animation time"])
-        compare(_cards()[3].description, "3 windows stashed")
+        compare(_cards()[4].description, "3 windows stashed")
         verify(_button("Reset to defaults"))
         // Without the app behind it, nothing to check with: the button is
         // there but off, and nothing is sent.
@@ -589,6 +589,46 @@ TestCase {
         compare(c.currentIndex, 3)
         page.put("startButton", "start")
         verify(!c.visible)
+    }
+
+    // Without the app behind it the box offers the system's language and
+    // English; with it, every language the app has, each under its own
+    // name, and a tag on one nobody has checked.
+    Component {
+        id: i18nC
+        QtObject {
+            property var i18n: ({ language: "en", systemLanguage: function() { return "sv" },
+                                  languages: [{ code: "en", name: "English", verified: true },
+                                              { code: "sv", name: "Svenska", verified: true },
+                                              { code: "pt-BR", name: "Português (Brasil)", verified: false }] })
+            property var monitors: []
+            property var updates: null
+            property bool autostart: false
+            property bool touchpad: false
+            property bool threeFingerFree: true
+            property string version: "0.0.0"
+        }
+    }
+    function test_language_combo() {
+        var c = findChild(page, "languageCombo")
+        compare(c.model.map(function(m) { return m.value }), ["system", "en"])
+        compare(c.currentValue, "system")
+        page.backend = createTemporaryObject(i18nC, tc)
+        compare(c.model.map(function(m) { return m.text }),
+                ["System (Svenska)", "English", "Svenska", "Português (Brasil)"])
+        compare(c.model.map(function(m) { return m.tag || "" }), ["", "", "", "Needs verification"])
+        verify(!findChild(c, "comboTag").visible)
+        // Picked, it waits for Apply like any setting, with its tag on the box.
+        c.activated("pt-BR")
+        compare(page.val("language"), "pt-BR")
+        compare(svc.language, "system")
+        verify(findChild(c, "comboTag").visible)
+        compare(findChild(c, "comboTag").text, "Needs verification")
+        verify(page.pending)
+        // A code this build doesn't know (a newer build's file) is shown as it is.
+        svc.language = "fi"
+        page.discard()
+        compare(c.model[c.model.length - 1].value, "fi")
     }
 
     function test_rail_position_combo() {

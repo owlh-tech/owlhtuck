@@ -12,7 +12,13 @@ Row {
 
     spacing: px(4)
     Accessible.role: Accessible.StaticText
-    Accessible.name: keys.join(" ").replace(/ \/ /g, " or ").replace(/ /g, "+").replace(/\+or\+/g, " or ")
+    // "Win+Alt+H or L": each alternative's keys joined by "+".
+    Accessible.name: {
+        var alts = keys.join(" ").split(" / ").map(function(a) { return a.replace(/ /g, "+") })
+        var out = alts[0] || ""
+        for (var i = 1; i < alts.length; i++) out = qsTr("%1 or %2").arg(out).arg(alts[i])
+        return out
+    }
 
     Repeater {
         model: caps.keys

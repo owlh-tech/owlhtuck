@@ -60,11 +60,14 @@ set QT_QUICK_BACKEND=software
 set QT_QPA_FONTDIR=%WINDIR%\Fonts
 rem The input rules first: plain Qt Test, Qt's DLLs from its own folder.
 set PATH=%QT_DIR%\bin;%PATH%
-for %%t in (swipe shake parked side badges updates) do (
+for %%t in (swipe shake parked side badges updates i18n) do (
     "%OUT%\%%t-tests.exe" -o "%OUT%\%%ttests.txt,txt"
     if errorlevel 1 (type "%OUT%\%%ttests.txt" & exit /b 1)
     type "%OUT%\%%ttests.txt"
 )
+rem The language files against the texts in the code (i18n\check.py): a text
+rem a file lacks, or one it no longer needs, fails here.
+where python >nul 2>&1 && (python "%~dp0..\i18n\check.py" || exit /b 1) || echo i18n\check.py skipped: no python on the PATH
 rem Through a file: qmltestrunner's own console output gets lost when the
 rem build runs from another tool.
 "%QT_DIR%\bin\qmltestrunner.exe" -import "%IMPORTS%" -input "%~dp0tests" -o "%OUT%\qmltests.txt,txt"

@@ -21,7 +21,7 @@ Window {
     property real dpiScale: 1
     property bool micaOn: false
 
-    title: "OwlhTuck settings"
+    title: qsTr("OwlhTuck settings")
     flags: Qt.Window | Qt.CustomizeWindowHint | Qt.WindowTitleHint | Qt.WindowSystemMenuHint
          | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint
     color: "transparent"

@@ -163,19 +163,19 @@ int main(int argc, char **argv)
         tray.setIcon(trayIcon(light));
     });
     QMenu menu;
-    QObject::connect(menu.addAction(QStringLiteral("Open Pocket")), &QAction::triggered, &pocket, &Pocket::show);
-    QObject::connect(menu.addAction(QStringLiteral("Settings file")), &QAction::triggered, &app, [settings] {
+    QObject::connect(menu.addAction(QCoreApplication::translate("Pocket", "Open Pocket")), &QAction::triggered, &pocket, &Pocket::show);
+    QObject::connect(menu.addAction(QCoreApplication::translate("Pocket", "Settings file")), &QAction::triggered, &app, [settings] {
         if (!QFile::exists(settings->path())) settings->setValue(QStringLiteral("hotkey"), settings->hotkey());
         QDesktopServices::openUrl(QUrl::fromLocalFile(settings->path()));
     });
-    QAction *autostart = menu.addAction(QStringLiteral("Start with Windows"));
+    QAction *autostart = menu.addAction(QCoreApplication::translate("Pocket", "Start with Windows"));
     autostart->setCheckable(true);
     autostart->setChecked(settings->autostart());
     QObject::connect(autostart, &QAction::triggered, &app,
                      [settings](bool on) { settings->setValue(QStringLiteral("autostart"), on); });
     QObject::connect(settings, &Settings::changed, autostart, [autostart, settings] { autostart->setChecked(settings->autostart()); });
     menu.addSeparator();
-    QObject::connect(menu.addAction(QStringLiteral("Quit")), &QAction::triggered, &app, &QCoreApplication::quit);
+    QObject::connect(menu.addAction(QCoreApplication::translate("Pocket", "Quit")), &QAction::triggered, &app, &QCoreApplication::quit);
     tray.setContextMenu(&menu);
     tray.setToolTip(QStringLiteral("Pocket"));
     QObject::connect(&tray, &QSystemTrayIcon::activated, &pocket, [&pocket](QSystemTrayIcon::ActivationReason r) {

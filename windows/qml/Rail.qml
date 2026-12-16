@@ -392,7 +392,10 @@ Window {
                 interval: 1000; running: true; repeat: true; triggeredOnStart: true
                 onTriggered: {
                     var d = new Date()
-                    dateText.text = d.toLocaleDateString(Qt.locale(), "ddd d MMM")
+                    // Day and month names in the app's language; the time
+                    // has no words, so it stays with the system's.
+                    var lang = Backend.i18n ? Backend.i18n.language : "en"
+                    dateText.text = d.toLocaleDateString(Qt.locale(lang), "ddd d MMM")
                     timeText.text = d.toLocaleTimeString(Qt.locale(), "HH:mm")
                 }
             }

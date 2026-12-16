@@ -19,7 +19,7 @@ Item {
 
     activeFocusOnTab: true
     Accessible.role: Accessible.PageTabList
-    Accessible.name: "Settings pages"
+    Accessible.name: qsTr("Settings pages")
     Keys.onUpPressed: pick(current - 1)
     Keys.onDownPressed: pick(current + 1)
     Keys.onPressed: (e) => {

@@ -137,6 +137,10 @@ QtObject {
     // a monitor's stable key (Settings.js, PocketHosting::setScreen).
     property string pocketScreen: "cursor"
     onPocketScreenChanged: Backend.setPocketScreen(pocketScreen)
+    // The language of the texts: "system" or a language's code (Settings.js,
+    // Translations.h). The app starts in the system's until this is read.
+    property string language: "system"
+    onLanguageChanged: Backend.setLanguage(language)
     // Process names (regular expressions, case-insensitive) never stashed,
     // as the user listed them. Windows' own shell (Settings.BUILTIN_EXCLUDE)
     // is left alone on top of these.
@@ -2250,7 +2254,7 @@ QtObject {
     function _appName(c) {
         if (c.app && c.app.length <= 32) return c.app
         var n = ("" + (c.exe || c.cls || "")).replace(/\.exe$/i, "")
-        return n.length ? n.charAt(0).toUpperCase() + n.slice(1) : "Window"
+        return n.length ? n.charAt(0).toUpperCase() + n.slice(1) : qsTr("Window")
     }
 
     // Each side of each monitor is a pile (StashGeometry.pile): its windows

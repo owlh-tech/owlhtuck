@@ -1,5 +1,6 @@
 #include "Ranker.h"
 
+#include <QCoreApplication>
 #include <QHash>
 #include <QSet>
 #include <algorithm>
@@ -8,11 +9,20 @@
 
 namespace {
 
-const QString kApps = QStringLiteral("Apps");
-const QString kWindows = QStringLiteral("Windows");
-const QString kFiles = QStringLiteral("Folders and files");
-const QString kSettings = QStringLiteral("Settings and system");
-const QString kWeb = QStringLiteral("Web");
+// The section headings, in their fixed order. Translated each time results
+// are ranked, so a change of language shows on the next query.
+const char *const kSectionNames[5] = {
+    QT_TRANSLATE_NOOP("Pocket", "Apps"),
+    QT_TRANSLATE_NOOP("Pocket", "Windows"),
+    QT_TRANSLATE_NOOP("Pocket", "Folders and files"),
+    QT_TRANSLATE_NOOP("Pocket", "Settings and system"),
+    QT_TRANSLATE_NOOP("Pocket", "Web"),
+};
+
+QString sectionName(int index)
+{
+    return QCoreApplication::translate("Pocket", kSectionNames[index]);
+}
 
 int sectionIndex(ItemKind kind)
 {
@@ -55,14 +65,8 @@ bool isStrongUrl(const Item &item)
 
 QString sectionOf(ItemKind kind)
 {
-    switch (sectionIndex(kind)) {
-    case 0: return kApps;
-    case 1: return kWindows;
-    case 2: return kFiles;
-    case 3: return kSettings;
-    case 4: return kWeb;
-    default: return {};
-    }
+    const int s = sectionIndex(kind);
+    return s >= 0 ? sectionName(s) : QString();
 }
 
 double usageBoost(const History &history, const QString &query, const QString &key, const QDateTime &now)
@@ -185,8 +189,7 @@ Results rank(const QString &query, const QList<Item> &candidates, const QList<It
         const int s = sectionIndex(hits[i].item->kind);
         if (s >= 0 && buckets[s].size() < Ranking::SectionRows) buckets[s].append(ranked(i));
     }
-    const QString names[5] = {kApps, kWindows, kFiles, kSettings, kWeb};
     for (int s = 0; s < 5; ++s)
-        if (!buckets[s].isEmpty()) results.sections.append({names[s], buckets[s]});
+        if (!buckets[s].isEmpty()) results.sections.append({sectionName(s), buckets[s]});
     return results;
 }

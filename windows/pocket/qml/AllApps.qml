@@ -26,7 +26,7 @@ Item {
                 textFormat: Text.PlainText
                 id: backLabel
                 anchors.centerIn: parent
-                text: "‹  All apps"
+                text: "‹  " + qsTr("All apps")
                 font.family: Theme.fontText
                 font.pixelSize: view.px(12)
                 font.weight: Font.DemiBold

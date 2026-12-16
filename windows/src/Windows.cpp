@@ -1,6 +1,7 @@
 #include "Windows.h"
 #include "SideThread.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <appmodel.h>
 #include <dwmapi.h>
@@ -415,7 +416,7 @@ QVariantList Windows::monitors() const
         m.insert("id", name);
         m.insert("name", name);
         m.insert("key", n.key.isEmpty() ? name : n.key);
-        m.insert("label", n.label.isEmpty() ? QStringLiteral("Display %1").arg(c->out.size() + 1) : n.label);
+        m.insert("label", n.label.isEmpty() ? QCoreApplication::translate("tuck", "Display %1").arg(c->out.size() + 1) : n.label);
         m.insert("work", rectMap(mi.rcWork));
         m.insert("base", rectMap(base));
         m.insert("dpi", int(dx));

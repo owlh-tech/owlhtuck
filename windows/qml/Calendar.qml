@@ -62,6 +62,9 @@ Window {
         }
     }
 
+    // Day and month names come in the app's language; the week's first day
+    // stays the system's.
+    readonly property var names: Qt.locale(Backend.i18n ? Backend.i18n.language : "en")
     property date today: new Date()
     property date shown: new Date(today.getFullYear(), today.getMonth(), 1)
 
@@ -103,7 +106,7 @@ Window {
         spacing: win.px(12)
 
         Text {
-            text: win.today.toLocaleDateString(Qt.locale(), "dddd d MMMM")
+            text: win.today.toLocaleDateString(win.names, "dddd d MMMM")
             font.family: Theme.fontDisplay
             font.pixelSize: win.px(15)
             font.weight: Font.DemiBold
@@ -117,7 +120,7 @@ Window {
             height: win.px(32)
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: win.shown.toLocaleDateString(Qt.locale(), "MMMM yyyy")
+                text: win.shown.toLocaleDateString(win.names, "MMMM yyyy")
                 font.family: Theme.fontSans
                 font.pixelSize: win.px(14)
                 font.weight: Font.DemiBold
@@ -174,7 +177,7 @@ Window {
                         width: grid.cell; height: win.px(28)
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
-                        text: win.days[index].toLocaleDateString(Qt.locale(), "ddd").slice(0, 2)
+                        text: win.days[index].toLocaleDateString(win.names, "ddd").slice(0, 2)
                         font.family: Theme.fontSans
                         font.pixelSize: win.px(12)
                         color: Theme.shell.winTextSecond

@@ -68,15 +68,15 @@ Item {
     // connected one by name (its stable key). A chosen monitor that isn't
     // connected stays listed, so the choice still shows.
     readonly property var pocketScreens: {
-        var out = [{ text: "Follow the pointer", value: "cursor" },
-                   { text: "Primary monitor", value: "primary" }]
+        var out = [{ text: qsTr("Follow the pointer"), value: "cursor" },
+                   { text: qsTr("Primary monitor"), value: "primary" }]
         var cur = val("pocketScreen"), seen = cur === "cursor" || cur === "primary"
         for (var i = 0; i < monitors.length; i++) {
             var m = monitors[i], key = m.key || m.id
             if (key === cur) seen = true
             out.push({ text: m.label || m.id, value: key })
         }
-        if (!seen) out.push({ text: "A monitor not connected now", value: cur })
+        if (!seen) out.push({ text: qsTr("A monitor not connected now"), value: cur })
         return out
     }
     function _key(m) { return m.key || m.id }
@@ -198,13 +198,14 @@ Item {
     // ── Shortcuts (Keyboard) ──────────────────────────────────────
     // The draft's `hotkeys` is the whole map, as the service keeps it
     // (Settings.hotkeys): only the bindings that differ from their default.
-    // How a refusal names the binding that has a key already.
+    // How a refusal names the binding that has a key already. A binding, so
+    // it follows the language.
     readonly property var hotkeyUses: ({
-        left: "stashing to the left", leftArrow: "stashing to the left",
-        right: "stashing to the right", rightArrow: "stashing to the right",
-        unstash: "bringing the stash out", others: "stashing the others", swap: "swapping",
-        restoreAll: "putting all stashes back", tileLeft: "moving a tile left", tileDown: "moving a tile down",
-        tileUp: "moving a tile up", tileRight: "moving a tile right"
+        left: qsTr("stashing to the left"), leftArrow: qsTr("stashing to the left"),
+        right: qsTr("stashing to the right"), rightArrow: qsTr("stashing to the right"),
+        unstash: qsTr("bringing the stash out"), others: qsTr("stashing the others"), swap: qsTr("swapping"),
+        restoreAll: qsTr("putting all stashes back"), tileLeft: qsTr("moving a tile left"), tileDown: qsTr("moving a tile down"),
+        tileUp: qsTr("moving a tile up"), tileRight: qsTr("moving a tile right")
     })
     function hotkey(id) { return Settings.hotkeyOf(val("hotkeys"), id) }
     function hotkeyChanged(id) { return hotkey(id) !== Settings.hotkeyOf({}, id) }
@@ -231,7 +232,7 @@ Item {
         if (refused[id]) return refused[id]
         var taken = backend && backend.hotkeysTaken ? backend.hotkeysTaken : []
         if (taken.indexOf(id) >= 0 && hotkey(id) === Settings.hotkeyOf(service.hotkeys, id))
-            return "Another program has " + hotkey(id) + ", so it does nothing. Record another key"
+            return qsTr("Another program has %1, so it does nothing. Record another key").arg(hotkey(id))
         return ""
     }
 
@@ -269,17 +270,17 @@ Item {
         if (mods === 0 && vk === 0x08) { putHotkey(id, ""); stopRecording(); return }
         var c = Settings.comboOf(mods, vk)
         if (c === "") {
-            _refuse(id, "Hold Win, Ctrl or Alt with a letter, a digit, an F key, an arrow, Enter or Space")
+            _refuse(id, qsTr("Hold Win, Ctrl or Alt with a letter, a digit, an F key, an arrow, Enter or Space"))
             return
         }
         var why = Settings.hotkeyRefusal(val("hotkeys"), id, c, hotkeyUses)
         // tuck's own keys are let go while recording, so a key Windows won't
         // give now is another program's.
-        if (!why && backend && !backend.hotkeyFree(mods, vk)) why = c + " is taken by another program"
+        if (!why && backend && !backend.hotkeyFree(mods, vk)) why = qsTr("%1 is taken by another program").arg(c)
         stopRecording()
         if (why) {
             var now = hotkey(id)
-            _refuse(id, why + ". " + (now ? "It stays " + now : "It stays without a key"))
+            _refuse(id, now ? qsTr("%1. It stays %2").arg(why).arg(now) : qsTr("%1. It stays without a key").arg(why))
             return
         }
         putHotkey(id, c)
@@ -308,7 +309,6 @@ Item {
     function discard() { draft = ({}) }
 
     function px(v) { return Math.round(v * Theme.appScale) }
-    function count(n, one, many) { return n === 1 ? "1 " + one : n + " " + many }
     function percent(v) { return Math.round(v * 100) + " %" }
     function pxText(v) { return Math.round(v) + " px" }
     function msText(v) { return Math.round(v) + " ms" }
@@ -453,7 +453,7 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: shell.px(32)
             anchors.verticalCenter: parent.verticalCenter
-            text: shell.count(shell.pending, "change", "changes") + " not applied yet"
+            text: shell.pending === 1 ? qsTr("1 change not applied yet") : qsTr("%1 changes not applied yet").arg(shell.pending)
             font.family: Theme.fontSans
             font.pixelSize: shell.px(14)
             color: Theme.app.winText
@@ -464,13 +464,13 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: shell.px(8)
             FluentButton {
-                text: "Discard"
+                text: qsTr("Discard")
                 onClicked: shell.discard()
             }
             FluentButton {
                 objectName: "applyButton"
                 accent: true
-                text: "Apply"
+                text: qsTr("Apply")
                 onClicked: shell.apply()
             }
         }

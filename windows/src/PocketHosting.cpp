@@ -43,6 +43,7 @@ bool PocketHosting::ensure()
     if (m_pocket) return true;
     if (!m_wanted || Instance::standaloneRunning()) return false;
     m_engine = std::make_unique<QQmlEngine>();
+    if (m_ev.engineMade) m_ev.engineMade(m_engine.get());
     m_pocket = std::make_unique<Pocket>(m_engine.get(), this);
     m_pocket->setMotion(m_motion);
     qInfo() << "pocket: hosted";

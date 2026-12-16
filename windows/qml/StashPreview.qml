@@ -51,12 +51,12 @@ Item {
     // the three marked `few`.
     readonly property var examples: [
         { name: "Outlook",  side: "left",  y: 0.22, color: "#0f6cbd", size: null, few: true },
-        { name: "Calendar", side: "left",  y: 0.58, color: "#c4314b", size: { fw: 0.22, fh: 0.30 }, few: false },
+        { name: qsTr("Calendar"), side: "left",  y: 0.58, color: "#c4314b", size: { fw: 0.22, fh: 0.30 }, few: false },
         { name: "Spotify",  side: "left",  y: 0.86, color: "#1db954", size: null, few: true },
         { name: "Teams",    side: "right", y: 0.30, color: "#5b5fc7", size: { fw: 0.24, fh: 0.36 }, few: true },
-        { name: "Notepad",  side: "right", y: 0.74, color: "#c08b00", size: null, few: false }
+        { name: qsTr("Notepad"),  side: "right", y: 0.74, color: "#c08b00", size: null, few: false }
     ]
-    readonly property var _fallback: [{ id: "screen", key: "screen", label: "This screen", primary: true,
+    readonly property var _fallback: [{ id: "screen", key: "screen", label: qsTr("This screen"), primary: true,
                                         x: 0, y: 0, w: 2560, h: 1440, dpi: 96 }]
 
     // Every monitor as these settings lay it out, and every stash's rest
@@ -139,7 +139,7 @@ Item {
                 var sd = st.side === "right" ? "right" : "left"
                 if (!(sd === "left" ? z.leftOn : z.rightOn)) sd = z.leftOn ? "left" : "right"
                 var wh = fits(z, st.w, st.h, st.resizable), keep = st.scaled ? Geo.keepIn({ scaled: true }, z) : 0
-                recs.push({ addr: st.addr, name: st.name || "Window", color: st.color || "#808080", example: false,
+                recs.push({ addr: st.addr, name: st.name || qsTr("Window"), color: st.color || "#808080", example: false,
                             monitor: z.id, side: sd, z: i, seq: st.seq || i, scaled: !!st.scaled,
                             rest: { x: Geo.pileX(z, sd, st.addr, wh[0], jit, keep), y: Geo.restY(z, wh[1], st.y), w: wh[0], h: wh[1] } })
             }
@@ -320,7 +320,7 @@ Item {
         Text {
             objectName: "previewCaption"
             width: parent.width
-            text: "A preview of your screens with these settings. Nothing changes until you click Apply."
+            text: qsTr("A preview of your screens with these settings. Nothing changes until you click Apply.")
             wrapMode: Text.Wrap
             font.family: Theme.fontSans
             font.pixelSize: pv.px(14)
@@ -334,7 +334,7 @@ Item {
             width: col.width
             height: Math.round(pv.layout.bounds.h * pv.scale)
             Accessible.role: Accessible.Graphic
-            Accessible.name: "Preview of your screens"
+            Accessible.name: qsTr("Preview of your screens")
 
             Item {
                 id: arr
@@ -381,7 +381,7 @@ Item {
                             width: r.w * mon.k; height: r.h * mon.k
                             u: mon.u
                             tint: Theme.app.accent
-                            title: "Your work"
+                            title: qsTr("Your work")
                             stage: true
                         }
 
@@ -445,7 +445,7 @@ Item {
                                     width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     elide: Text.ElideRight
-                                    text: "tuck is off here"
+                                    text: qsTr("tuck is off here")
                                     font.family: Theme.fontSans
                                     font.pixelSize: pv.px(11)
                                     color: Theme.app.winTextSecond
@@ -554,11 +554,12 @@ Item {
         Text {
             objectName: "previewNote"
             width: parent.width
-            text: (pv.layout.real ? "These are the windows stashed now, at the sizes they have. "
-                                  : "Nothing is stashed now, so these are example windows. ")
-                + "Rest the pointer on a stash and it peeks out. Move to the stage and they tuck away. "
-                + (pv.values.clickHold ? "Click one and it stays out until you click somewhere else."
-                                       : "Click one and it stays out while you hold the button.")
+            // Three sentences, each translated whole.
+            text: [pv.layout.real ? qsTr("These are the windows stashed now, at the sizes they have.")
+                                  : qsTr("Nothing is stashed now, so these are example windows."),
+                   qsTr("Rest the pointer on a stash and it peeks out. Move to the stage and they tuck away."),
+                   pv.values.clickHold ? qsTr("Click one and it stays out until you click somewhere else.")
+                                       : qsTr("Click one and it stays out while you hold the button.")].join(" ")
             wrapMode: Text.Wrap
             font.family: Theme.fontSans
             font.pixelSize: pv.px(12)

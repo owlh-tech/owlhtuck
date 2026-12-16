@@ -5,6 +5,7 @@
 #include "Clips.h"
 #include "Motion.h"
 #include "PocketHosting.h"
+#include "Translations.h"
 #include "StallWatch.h"
 #include "StashBorders.h"
 #include "Status.h"
@@ -55,6 +56,9 @@ class Backend : public QObject, public QAbstractNativeEventFilter
     // for a newer one (Updates.h), which asks only when told to.
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QObject *updates READ updates CONSTANT)
+    // The languages tuck-win has and the one in effect (Translations.h):
+    // i18n.languages, i18n.language, i18n.systemLanguage().
+    Q_PROPERTY(QObject *i18n READ i18n CONSTANT)
     // The shortcuts Windows refused to register, by binding id (another
     // program has the key). Known only while the mode is on.
     Q_PROPERTY(QStringList hotkeysTaken READ hotkeysTaken NOTIFY hotkeysTakenChanged)
@@ -74,6 +78,8 @@ public:
     Tray *tray() { return &m_notifyArea; }
     QString version() const { return QStringLiteral(TUCK_VERSION); }
     QObject *updates() { return &m_updates; }
+    QObject *i18n() { return &m_i18n; }
+    Translations *translations() { return &m_i18n; }
     QStringList hotkeysTaken() const { return m_hotkeysTaken; }
 
     // ── QML → C++ ─────────────────────────────────────────────────────
@@ -147,6 +153,8 @@ public:
     Q_INVOKABLE void watchJson(const QString &name) { m_store.watch(name); }
     Q_INVOKABLE void openFile(const QString &name);
     Q_INVOKABLE void setTrayState(bool enabled, int count);
+    // The `language` setting: "system" or a language's code (Translations.h).
+    Q_INVOKABLE void setLanguage(const QString &setting) { m_i18n.use(setting); }
     // Windows Snap fights drops into the gutters, so it is off while the mode
     // is on. The user's own setting is kept in snap.json until it is put
     // back (mode off, quit, or the next start after a crash).
@@ -334,6 +342,12 @@ private:
     std::atomic<bool> m_tileDue{ false };
     QSystemTrayIcon *m_tray = nullptr;
     QAction *m_enableAct = nullptr;
+    // The tray menu's other items, in the order made, and what the tooltip
+    // says: written again when the language changes (retitleTray).
+    QList<QAction *> m_trayActs;
+    bool m_trayOn = false;
+    int m_trayCount = -1;           // -1: nothing said yet
+    void retitleTray();
     bool m_taskbarHidden = false;
     // The user's own Snap setting while tuck has Snap off (snap.json holds
     // it too).
@@ -343,6 +357,7 @@ private:
     Status m_status;
     Tray m_notifyArea;
     Updates m_updates{ QStringLiteral(TUCK_VERSION) };
+    Translations m_i18n{ m_store.dir() + QStringLiteral("/i18n") };
     QPointer<QWindow> m_settingsWin;
     PocketHosting m_pocket{ {
         [this](HWND h) { emit stageWindow(Windows::hex(h)); },
@@ -356,6 +371,7 @@ private:
             }
             return nullptr;
         },
+        [this](QQmlEngine *engine) { m_i18n.follow(engine); },
     } };
     // Last, so it stops before anything it reports to goes.
     TaskbarBadges m_badges{ [this](const QVariantList &buttons) {

@@ -40,6 +40,14 @@ TestCase {
         compare(S.valid("pocketScreen", " \\?\DISPLAY#X "), "\\?\DISPLAY#X")
         verify(S.valid("pocketScreen", "") === undefined)
         verify(S.valid("pocketScreen", 3) === undefined)
+        // The language: "system" or a code, whether or not this build has it.
+        compare(S.DEFAULTS.language, "system")
+        compare(S.valid("language", "system"), "system")
+        compare(S.valid("language", " pt-BR "), "pt-BR")
+        compare(S.valid("language", "sv"), "sv")
+        verify(S.valid("language", "") === undefined)
+        verify(S.valid("language", "Swedish please") === undefined)
+        verify(S.valid("language", 3) === undefined)
     }
 
     function test_defaults_cover_spec() {

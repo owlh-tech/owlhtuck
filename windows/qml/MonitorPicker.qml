@@ -50,7 +50,7 @@ Item {
 
     implicitHeight: px(20) + stage.height + px(12) + noteText.implicitHeight + px(16)
     Accessible.role: Accessible.Grouping
-    Accessible.name: "Monitors"
+    Accessible.name: qsTr("Monitors")
 
     Rectangle {
         anchors.fill: parent
@@ -203,8 +203,8 @@ Item {
                             Accessible.role: Accessible.CheckBox
                             Accessible.checkable: true
                             Accessible.checked: on
-                            Accessible.name: (tile.modelData.label || tile.modelData.id)
-                                             + (side === "left" ? ", left gutter" : ", right gutter")
+                            Accessible.name: (side === "left" ? qsTr("%1, left gutter") : qsTr("%1, right gutter"))
+                                             .arg(tile.modelData.label || tile.modelData.id)
                             Accessible.onToggleAction: flip()
                             Accessible.onPressAction: flip()
                             Keys.onSpacePressed: flip()

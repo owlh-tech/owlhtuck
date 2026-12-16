@@ -154,7 +154,7 @@ Window {
                     width: parent.tileW
                     visible: Sys.wifiRadio >= 0
                     glyph: ""
-                    label: Sys.wifiRadio !== 1 ? "Wi-Fi" : Sys.network === "wifi" ? Sys.ssid : "Not connected"
+                    label: Sys.wifiRadio !== 1 ? qsTr("Wi-Fi") : Sys.network === "wifi" ? Sys.ssid : qsTr("Not connected")
                     active: Sys.wifiRadio === 1
                     onToggled: Sys.setWifiRadio(!active)
                     onMore: win.page = "wifi"
@@ -163,7 +163,7 @@ Window {
                     width: parent.tileW
                     visible: Sys.wifiRadio < 0
                     glyph: Sys.network === "ethernet" ? "" : ""
-                    label: Sys.network === "ethernet" ? "Ethernet" : "No internet"
+                    label: Sys.network === "ethernet" ? qsTr("Ethernet") : qsTr("No internet")
                     active: Sys.network !== "none"
                     onToggled: Backend.openSettings("network")
                     onMore: Backend.openSettings("network")
@@ -172,7 +172,7 @@ Window {
                     width: parent.tileW
                     enabledTile: Sys.bluetooth >= 0
                     glyph: ""
-                    label: "Bluetooth"
+                    label: qsTr("Bluetooth")
                     active: Sys.bluetooth === 1
                     onToggled: Sys.setBluetooth(!active)
                     onMore: Backend.openSettings("bluetooth")
@@ -215,12 +215,12 @@ Window {
                 visible: Sys.powerMode !== ""
                 width: parent.width
                 spacing: win.px(8)
-                Caption { text: "Power mode" }
+                Caption { text: qsTr("Power mode") }
                 Row {
                     width: parent.width
                     spacing: win.px(4)
                     Repeater {
-                        model: [["efficiency", "Efficiency"], ["balanced", "Balanced"], ["performance", "Performance"]]
+                        model: [["efficiency", qsTr("Efficiency")], ["balanced", qsTr("Balanced")], ["performance", qsTr("Performance")]]
                         Segment {
                             required property var modelData
                             width: (parent.width - 2 * win.px(4)) / 3
@@ -249,7 +249,7 @@ Window {
                         Glyph { text: win.batteryGlyph() }
                         Caption {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: Sys.batteryPercent + "%" + win.batteryNote()
+                            text: win.batteryText()
                         }
                     }
                 }
@@ -273,7 +273,7 @@ Window {
 
             PageHeader {
                 id: wifiHeader
-                title: "Wi-Fi"
+                title: qsTr("Wi-Fi")
                 Switch {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     active: Sys.wifiRadio === 1
@@ -284,7 +284,7 @@ Window {
             Caption {
                 visible: Sys.wifiRadio !== 1 || networks.count === 0
                 topPadding: win.px(8); bottomPadding: win.px(8)
-                text: Sys.wifiRadio !== 1 ? "Wi-Fi is turned off" : "Looking for networks..."
+                text: Sys.wifiRadio !== 1 ? qsTr("Wi-Fi is turned off") : qsTr("Looking for networks...")
             }
 
             // Scrolls once the list is longer than the screen has room for
@@ -327,7 +327,7 @@ Window {
             }
 
             Divider {}
-            LinkButton { id: wifiLink; text: "More Wi-Fi settings"; onClicked: { win.close(); Backend.openSettings("network-wifi") } }
+            LinkButton { id: wifiLink; text: qsTr("More Wi-Fi settings"); onClicked: { win.close(); Backend.openSettings("network-wifi") } }
         }
 
         // ── Sound output ───────────────────────────────────────────
@@ -337,7 +337,7 @@ Window {
             visible: win.page === "outputs"
             spacing: win.px(8)
 
-            PageHeader { title: "Sound output" }
+            PageHeader { title: qsTr("Sound output") }
             Column {
                 width: parent.width
                 spacing: win.px(2)
@@ -370,7 +370,7 @@ Window {
                 }
             }
             Divider {}
-            LinkButton { text: "More volume settings"; onClicked: { win.close(); Backend.openSettings("sound") } }
+            LinkButton { text: qsTr("More volume settings"); onClicked: { win.close(); Backend.openSettings("sound") } }
         }
     }
 
@@ -385,12 +385,15 @@ Window {
         var i = Math.max(0, Math.min(10, Math.round(Sys.batteryPercent / 10)))
         return String.fromCharCode((Sys.charging || Sys.pluggedIn ? 0xEBAB : 0xEBA0) + i)   // as the rail's
     }
-    function batteryNote() {
-        if (Sys.charging) return "  ·  Charging"
-        if (Sys.pluggedIn) return "  ·  Plugged in"
+    // The battery line, one whole text per case for the translator.
+    function batteryText() {
+        var p = Sys.batteryPercent
+        if (Sys.charging) return qsTr("%1%  ·  Charging").arg(p)
+        if (Sys.pluggedIn) return qsTr("%1%  ·  Plugged in").arg(p)
         var m = Sys.batteryMinutes
-        if (m < 0) return ""
-        return "  ·  " + (m >= 60 ? Math.floor(m / 60) + " h " : "") + (m % 60) + " min left"
+        if (m < 0) return p + "%"
+        if (m >= 60) return qsTr("%1%  ·  %2 h %3 min left").arg(p).arg(Math.floor(m / 60)).arg(m % 60)
+        return qsTr("%1%  ·  %2 min left").arg(p).arg(m)
     }
     function signalGlyph(s) {
         return s >= 75 ? "" : s >= 50 ? "" : s >= 25 ? "" : ""
@@ -629,8 +632,15 @@ Window {
         property bool active
         height: win.px(32)
         Fill { on: seg.active; hot: seg.hovered }
+        // A longer word (a translation) is drawn smaller, then cut, rather
+        // than over the button beside it.
         Text {
             anchors.centerIn: parent
+            width: parent.width - win.px(8)
+            horizontalAlignment: Text.AlignHCenter
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: win.px(9)
+            elide: Text.ElideRight
             text: seg.text
             font.family: Theme.fontSans
             font.pixelSize: win.px(12)
@@ -721,10 +731,10 @@ Window {
                     color: Theme.shell.winText
                 }
                 Caption {
-                    text: row.busy ? "Connecting..."
-                        : win.failed === row.net.ssid ? "Couldn't connect"
-                        : row.net.connected ? (row.net.secure ? "Connected, secured" : "Connected")
-                        : row.net.secure ? "Secured" : "Open"
+                    text: row.busy ? qsTr("Connecting...")
+                        : win.failed === row.net.ssid ? qsTr("Couldn't connect")
+                        : row.net.connected ? (row.net.secure ? qsTr("Connected, secured") : qsTr("Connected"))
+                        : row.net.secure ? qsTr("Secured") : qsTr("Open", "network without a password")
                 }
             }
         }
@@ -736,7 +746,7 @@ Window {
             height: visible ? win.px(44) : 0
             ActionButton {
                 anchors { right: parent.right; rightMargin: win.px(4); verticalCenter: parent.verticalCenter }
-                text: "Disconnect"
+                text: qsTr("Disconnect")
                 onClicked: { win.joining = ""; Sys.disconnectWifi() }
             }
         }
@@ -780,7 +790,7 @@ Window {
                     Text {
                         visible: !password.text.length
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Password"
+                        text: qsTr("Password")
                         font: password.font
                         color: Theme.shell.winTextThird
                     }
@@ -793,7 +803,7 @@ Window {
             }
             ActionButton {
                 anchors { right: parent.right; rightMargin: win.px(4); bottom: parent.bottom; bottomMargin: win.px(4) }
-                text: "Connect"
+                text: qsTr("Connect")
                 accent: true
                 enabled: ask.ready
                 onClicked: Sys.connectWifi(row.net.ssid, password.text)

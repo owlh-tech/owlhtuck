@@ -21,8 +21,8 @@ Item {
     implicitHeight: px(34)
     activeFocusOnTab: enabled
     Accessible.role: Accessible.Button
-    Accessible.name: recording ? "Press the new keys. Escape cancels, Backspace removes the key"
-                               : (combo === "" ? "No key" : combo) + ". Press to change"
+    Accessible.name: recording ? qsTr("Press the new keys. Escape cancels, Backspace removes the key")
+                               : combo === "" ? qsTr("No key. Press to change") : qsTr("%1. Press to change").arg(combo)
     Accessible.onPressAction: _start()
     Keys.onSpacePressed: _start()
     Keys.onReturnPressed: _start()
@@ -45,7 +45,7 @@ Item {
         id: none
         visible: !rec.recording && rec.combo === ""
         anchors.centerIn: parent
-        text: "None"
+        text: qsTr("None")
         font.family: Theme.fontSans
         font.pixelSize: rec.px(14)
         color: Theme.app.winTextSecond
@@ -54,7 +54,7 @@ Item {
         id: prompt
         visible: rec.recording
         anchors.centerIn: parent
-        text: "Press the keys"
+        text: qsTr("Press the keys")
         font.family: Theme.fontSans
         font.pixelSize: rec.px(14)
         color: Theme.app.winText

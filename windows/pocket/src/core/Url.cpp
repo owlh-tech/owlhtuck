@@ -1,5 +1,6 @@
 #include "Url.h"
 
+#include <QCoreApplication>
 #include <QHostAddress>
 #include <QSet>
 #include <QUrl>
@@ -223,7 +224,7 @@ std::optional<Item> urlItem(const QString &query)
     item.kind = ItemKind::Url;
     item.key = QStringLiteral("url:") + target;
     item.title = shown;
-    item.subtitle = QStringLiteral("Open in browser");
+    item.subtitle = QCoreApplication::translate("Pocket", "Open in browser");
     item.icon = QStringLiteral("glyph:E774");
     item.target = target;
     item.data.insert(QStringLiteral("host"), siteHost);

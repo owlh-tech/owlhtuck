@@ -1,5 +1,6 @@
 #include "SettingsPages.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -36,14 +37,17 @@ QList<Item> loadPages()
     return out;
 }
 
-Item command(const QString &name, const QString &title, const QString &glyph, bool confirm, const QStringList &keywords)
+// The title in the current language. The English one stays a keyword, so
+// "restart" still finds Restart whatever the language.
+Item command(const QString &name, const char *title, const QString &glyph, bool confirm, const QStringList &keywords)
 {
     Item it;
     it.kind = ItemKind::System;
     it.key = QStringLiteral("system:") + name;
-    it.title = title;
-    it.subtitle = QStringLiteral("System");
+    it.title = QCoreApplication::translate("Pocket", title);
+    it.subtitle = QCoreApplication::translate("Pocket", "System");
     it.keywords = keywords;
+    if (it.title != QLatin1String(title)) it.keywords.append(QString::fromLatin1(title));
     it.icon = QStringLiteral("glyph:") + glyph;
     it.target = name;
     it.data.insert(QStringLiteral("confirm"), confirm);
@@ -61,17 +65,17 @@ QList<Item> settingsPages()
 QList<Item> systemCommands()
 {
     return {
-        command(QStringLiteral("lock"), QStringLiteral("Lock"), QStringLiteral("E72E"), false,
+        command(QStringLiteral("lock"), QT_TRANSLATE_NOOP("Pocket", "Lock"), QStringLiteral("E72E"), false,
                 { QStringLiteral("lock screen"), QStringLiteral("lock computer"), QStringLiteral("away") }),
-        command(QStringLiteral("sleep"), QStringLiteral("Sleep"), QStringLiteral("E708"), false,
+        command(QStringLiteral("sleep"), QT_TRANSLATE_NOOP("Pocket", "Sleep"), QStringLiteral("E708"), false,
                 { QStringLiteral("suspend"), QStringLiteral("standby"), QStringLiteral("hibernate") }),
-        command(QStringLiteral("restart"), QStringLiteral("Restart"), QStringLiteral("E777"), true,
+        command(QStringLiteral("restart"), QT_TRANSLATE_NOOP("Pocket", "Restart"), QStringLiteral("E777"), true,
                 { QStringLiteral("reboot"), QStringLiteral("reset"), QStringLiteral("power") }),
-        command(QStringLiteral("shutdown"), QStringLiteral("Shut down"), QStringLiteral("E7E8"), true,
+        command(QStringLiteral("shutdown"), QT_TRANSLATE_NOOP("Pocket", "Shut down"), QStringLiteral("E7E8"), true,
                 { QStringLiteral("shutdown"), QStringLiteral("power off"), QStringLiteral("turn off"), QStringLiteral("power") }),
-        command(QStringLiteral("signout"), QStringLiteral("Sign out"), QStringLiteral("F3B1"), true,
+        command(QStringLiteral("signout"), QT_TRANSLATE_NOOP("Pocket", "Sign out"), QStringLiteral("F3B1"), true,
                 { QStringLiteral("log off"), QStringLiteral("logoff"), QStringLiteral("log out"), QStringLiteral("sign off") }),
-        command(QStringLiteral("emptybin"), QStringLiteral("Empty Recycle Bin"), QStringLiteral("E74D"), true,
+        command(QStringLiteral("emptybin"), QT_TRANSLATE_NOOP("Pocket", "Empty Recycle Bin"), QStringLiteral("E74D"), true,
                 { QStringLiteral("trash"), QStringLiteral("recycle bin"), QStringLiteral("delete"), QStringLiteral("empty trash") }),
     };
 }

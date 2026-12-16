@@ -166,7 +166,6 @@ Pocket::Pocket(QQmlEngine *engine, PocketHost *host)
     engine->addImageProvider(QStringLiteral("pocket-emoji"), new EmojiImages);
 
     m_settingsPages = settingsPages();
-    m_systemCommands = systemCommands();
     // The lists fill in from their workers; a search typed before then
     // runs again when they arrive.
     auto refreshAll = [this] {
@@ -465,9 +464,9 @@ void Pocket::refreshStats()
     m_stats = {
         { QStringLiteral("uptime"), uptimeText(s.uptimeMs) },
         { QStringLiteral("network"), s.network },
-        { QStringLiteral("memory"), QStringLiteral("%1 of %2").arg(bytesText(s.memUsed), bytesText(s.memTotal)) },
+        { QStringLiteral("memory"), tr("%1 of %2").arg(bytesText(s.memUsed), bytesText(s.memTotal)) },
         { QStringLiteral("memoryShare"), s.memTotal ? double(s.memUsed) / double(s.memTotal) : 0.0 },
-        { QStringLiteral("disk"), QStringLiteral("%1 free of %2").arg(bytesText(s.diskFree), bytesText(s.diskTotal)) },
+        { QStringLiteral("disk"), tr("%1 free of %2").arg(bytesText(s.diskFree), bytesText(s.diskTotal)) },
         { QStringLiteral("diskShare"), s.diskTotal ? 1.0 - double(s.diskFree) / double(s.diskTotal) : 0.0 },
         { QStringLiteral("battery"), s.battery },
         { QStringLiteral("charging"), s.charging },
@@ -555,7 +554,7 @@ QList<Item> Pocket::candidates() const
     });
     for (const auto &pair : mine) take(withFavicon(pair.first));
     for (const Item &it : m_settingsPages) take(it);
-    for (const Item &it : m_systemCommands) take(it);
+    for (const Item &it : systemCommands()) take(it);   // built each time: titles follow the language
     return out;
 }
 
@@ -608,7 +607,7 @@ QList<ItemModel::Row> Pocket::rankRows(const QString &query) const
     Item web;
     web.kind = ItemKind::Web;
     web.key = QStringLiteral("web:");
-    web.title = QStringLiteral("Search the web for \"%1\"").arg(query.trimmed());
+    web.title = tr("Search the web for \"%1\"").arg(query.trimmed());
     web.icon = QStringLiteral("glyph:E774");
     web.target = QString(m_settings->webSearch())
                      .replace(QStringLiteral("%s"), QString::fromLatin1(QUrl::toPercentEncoding(query.trimmed())));
@@ -730,7 +729,7 @@ void Pocket::search(const QString &query, bool keep)
     if (query.startsWith(QStringLiteral("e "))) {
         const QList<ItemModel::Row> rows = emojiRows(query.mid(2).trimmed());
         applyResults(rows, false, {}, keep, QStringLiteral("emoji"),
-                     rows.isEmpty() ? QStringLiteral("No emoji by that name") : QString());
+                     rows.isEmpty() ? tr("No emoji by that name") : QString());
         return;
     }
     if (query.startsWith(u':')) {
@@ -744,8 +743,8 @@ void Pocket::search(const QString &query, bool keep)
             Item it;
             it.kind = ItemKind::Setting;
             it.key = QStringLiteral("setting:ms-settings:clipboard");
-            it.title = QStringLiteral("Clipboard history is off");
-            it.subtitle = QStringLiteral("Enter opens Settings, where it can be turned on");
+            it.title = tr("Clipboard history is off");
+            it.subtitle = tr("Enter opens Settings, where it can be turned on");
             it.icon = QStringLiteral("glyph:E77F");
             it.target = QStringLiteral("ms-settings:clipboard");
             rows.append(ItemModel::Row{ it });
@@ -753,14 +752,14 @@ void Pocket::search(const QString &query, bool keep)
         }
         case ClipboardHistory::Status::Denied:
         case ClipboardHistory::Status::Unavailable:
-            note = QStringLiteral("Windows did not hand over the clipboard history");
+            note = tr("Windows did not hand over the clipboard history");
             break;
         case ClipboardHistory::Status::Unknown:
-            note = QStringLiteral("Reading the clipboard history...");
+            note = tr("Reading the clipboard history...");
             break;
         case ClipboardHistory::Status::Ok:
             rows = clipRows(filter);
-            if (rows.isEmpty()) note = filter.isEmpty() ? QStringLiteral("Nothing copied yet") : QStringLiteral("Nothing copied matches");
+            if (rows.isEmpty()) note = filter.isEmpty() ? tr("Nothing copied yet") : tr("Nothing copied matches");
             break;
         }
         applyResults(rows, false, {}, keep, QStringLiteral("clip"), note);
@@ -1001,7 +1000,7 @@ bool Pocket::runItem(const Item &item, const QString &id)
 
 void Pocket::runSystem(const QString &name)
 {
-    for (const Item &it : std::as_const(m_systemCommands))
+    for (const Item &it : systemCommands())
         if (it.target == name) {
             if (runItem(it, QStringLiteral("run"))) hide();
             return;
@@ -1072,11 +1071,9 @@ void Pocket::showPreviewFor(const Item &item)
     case ItemKind::App: {
         int n = m_history->count(item.key);
         m_preview.insert(QStringLiteral("usage"),
-                         n == 0 ? QStringLiteral("Not opened from Pocket yet")
-                                : QStringLiteral("Opened %1 %2, last %3")
-                                      .arg(n)
-                                      .arg(n == 1 ? QStringLiteral("time") : QStringLiteral("times"),
-                                           ItemModel::whenText(m_history->last(item.key))));
+                         n == 0 ? tr("Not opened from Pocket yet")
+                         : n == 1 ? tr("Opened 1 time, last %1").arg(ItemModel::whenText(m_history->last(item.key)))
+                                  : tr("Opened %1 times, last %2").arg(n).arg(ItemModel::whenText(m_history->last(item.key))));
         break;
     }
     case ItemKind::Window:
@@ -1085,7 +1082,7 @@ void Pocket::showPreviewFor(const Item &item)
     case ItemKind::Clip: {
         const QString image = item.data.value(QStringLiteral("image")).toString();
         if (!image.isEmpty()) m_preview.insert(QStringLiteral("url"), QUrl::fromLocalFile(image).toString());
-        m_preview.insert(QStringLiteral("when"), QStringLiteral("Copied %1").arg(
+        m_preview.insert(QStringLiteral("when"), tr("Copied %1").arg(
                              ItemModel::whenText(item.data.value(QStringLiteral("when")).toDateTime())));
         break;
     }

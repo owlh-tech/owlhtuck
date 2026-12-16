@@ -142,6 +142,10 @@ Rectangle {
             id: statLabel
             width: card.px(64)
             anchors.verticalCenter: parent.verticalCenter
+            // A longer word (a translation) is drawn smaller, then cut.
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: card.px(9)
+            elide: Text.ElideRight
             text: stat.label
             font.family: Theme.fontText
             font.pixelSize: card.px(12)
@@ -175,14 +179,14 @@ Rectangle {
 
     Column {
         anchors { left: parent.left; right: parent.right; top: divider.bottom; margins: card.px(16); topMargin: card.px(8) }
-        Stat { label: "Uptime"; value: card.stats.uptime || "" }
-        Stat { label: "Network"; value: card.stats.network || "" }
-        Stat { label: "Memory"; value: card.stats.memory || ""; share: card.stats.memoryShare !== undefined ? card.stats.memoryShare : -1 }
-        Stat { label: "Disk C:"; value: card.stats.disk || ""; share: card.stats.diskShare !== undefined ? card.stats.diskShare : -1 }
+        Stat { label: qsTr("Uptime"); value: card.stats.uptime || "" }
+        Stat { label: qsTr("Network"); value: card.stats.network || "" }
+        Stat { label: qsTr("Memory"); value: card.stats.memory || ""; share: card.stats.memoryShare !== undefined ? card.stats.memoryShare : -1 }
+        Stat { label: qsTr("Disk C:"); value: card.stats.disk || ""; share: card.stats.diskShare !== undefined ? card.stats.diskShare : -1 }
         Stat {
             visible: card.stats.battery !== undefined && card.stats.battery >= 0
-            label: "Battery"
-            value: (card.stats.battery || 0) + "%" + (card.stats.charging ? ", charging" : "")
+            label: qsTr("Battery")
+            value: card.stats.charging ? qsTr("%1%, charging").arg(card.stats.battery || 0) : (card.stats.battery || 0) + "%"
             share: (card.stats.battery || 0) / 100
         }
     }

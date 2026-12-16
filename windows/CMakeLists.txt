@@ -48,6 +48,7 @@ qt_add_executable(tuck-win WIN32
     src/StashBorders.h src/StashBorders.cpp
     src/BadgeText.h src/TaskbarBadges.h src/TaskbarBadges.cpp
     src/UpdateCheck.h src/Updates.h src/Updates.cpp
+    src/Translations.h src/Translations.cpp
     src/tuck-win.manifest
     src/tuck-win.rc
 )
@@ -103,6 +104,7 @@ qt_add_qml_module(tuck-win
         qml/FluentMenu.qml
         qml/FluentScrollBar.qml
         qml/FocusRing.qml
+        qml/Tag.qml
         qml/StashGeometry.js
         qml/Poses.js
         qml/Settings.js
@@ -112,6 +114,17 @@ qt_add_qml_module(tuck-win
 qt_add_resources(tuck-win "assets"
     PREFIX "/"
     FILES assets/tray-owl.png
+)
+
+# The translations (#9): the JSON files in i18n/ at the top of the
+# repository, shared with the Mac app (i18n/README.md), compiled in as
+# :/i18n/<code>.json. A new language is a new file there plus its line in
+# languages.json; the glob picks it up at the next configure.
+file(GLOB TUCK_I18N CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../i18n/*.json")
+qt_add_resources(tuck-win "i18n"
+    PREFIX "/i18n"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../i18n"
+    FILES ${TUCK_I18N}
 )
 
 target_compile_definitions(tuck-win PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -139,6 +152,14 @@ target_link_libraries(badges-tests PRIVATE Qt6::Core Qt6::Test)
 # Which release the update check offers (tests/tst_updates.cpp).
 qt_add_executable(updates-tests tests/tst_updates.cpp src/UpdateCheck.h)
 target_link_libraries(updates-tests PRIVATE Qt6::Core Qt6::Test)
+# The language files as tuck-win reads them (tests/tst_i18n.cpp).
+qt_add_executable(i18n-tests tests/tst_i18n.cpp src/Translations.h src/Translations.cpp)
+qt_add_resources(i18n-tests "i18n_tests"
+    PREFIX "/i18n"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/../i18n"
+    FILES ${TUCK_I18N}
+)
+target_link_libraries(i18n-tests PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
 
 # Border spike: the colour each open app's stash border would get, from its
 # icon. Read only; see tools/border-color-spike/main.cpp.
