@@ -307,17 +307,37 @@ const T = [
         "A warning when macOS or another app holds the combination."],
   accept: ["Rebind stash left to another key: the new one works, the old one does nothing, and both survive a restart.", "Record a key that is taken: the row says so and keeps the old key."] },
 
-{ id: 8, ms: "m2", prio: "must", size: "S", deps: [],
-  title: "The gutter preview explains itself",
-  one: "Nothing says what the drawing is for, and it does not look like the user's own desk.",
-  today: ["<code>windows/qml/StashPreview.qml</code> draws one screen (the primary monitor, or a common size) with five made-up stashes, to show what the sliders do before Apply. It has no caption and nothing says it is an example.",
-          "With several monitors it reads as a broken picture of the real setup."],
-  win: ["A caption above it: what it is, and that resting the pointer on a window shows it peeking.",
-        "Label the parts once, faintly: Stage, Gutter.",
-        "Default the screen to the monitor the settings window is on, and name it.",
-        "With more than one monitor, a link to the Monitors page, which draws the real arrangement."],
-  mac: ["Check whether the Mac's preview needs the same caption and labels."],
-  accept: ["Someone who has never seen the page can say what the drawing shows without being told."] },
+{ id: 8, ms: "m2", prio: "must", size: "M", deps: [],
+  title: "The preview shows your own setup, with the settings you are about to apply",
+  one: "Your monitors drawn one to one, laid out by the settings in the window, so a change is seen before it is applied.",
+  spec: ["<b>Purpose.</b> See what a change to the gutters or the stashes does before applying it. Without the preview the loop is: apply, look at the desktop, dislike it, change, apply again.",
+         "<b>Your monitors, one to one.</b> Every connected monitor is drawn, in its real arrangement, at its relative size and proportions, with its name. No stand-in screen and no made-up sizes.",
+         "<b>Each monitor as tuck would lay it out.</b> The stage, the gutters on the sides that monitor has, at the width that monitor gets (the large or the small screen rule, by its real width), the line around the stage when it is on, and the system's own bars where they really are. A monitor tuck is switched off for is drawn plain and says so.",
+         "<b>Your stashes.</b> The windows stashed right now are drawn in their piles, by app name and colour, at the size and place the settings would give them. With nothing stashed, example windows stand in and are marked as examples.",
+         "<b>The settings in the window, applied or not.</b> Every change to a setting redraws the preview at once. Nothing on the real desktop moves until Apply.",
+         "<b>It behaves like the real thing.</b> Resting the pointer on a stash brings it out, moving to the stage tucks it, with the real motion time.",
+         "<b>It says what it is.</b> One line above it: a preview of your screens with these settings; nothing changes until Apply.",
+         "<b>The same on both platforms.</b> Same elements, same rules, same wording. Only the system's bars differ: the taskbar and the rail on Windows, the menu bar and the Dock on the Mac."],
+  today: ["Windows: <code>windows/qml/StashPreview.qml</code> draws one screen (the primary monitor, or a common size picked from a list) with five made-up stashes. It follows the settings in the window and the stashes peek on hover, but it is not the user's setup and nothing says what it is.",
+          "macOS: the settings window has the same kind of preview, with the same geometry as the app.",
+          "Both apps already draw the real monitor arrangement, on the Monitors page (Windows) and the Screens tab (Mac)."],
+  win: ["Draw every monitor in its real arrangement, reusing the Monitors page's drawing, each laid out by <code>StashGeometry</code> for its own size and scale.",
+        "Per monitor: its own gutter sides (<code>monitorSides</code>), the rail and taskbar where they are, and plain when tuck is off for it.",
+        "The real stashes from the running service, by app name and colour; example windows, marked as such, when there are none.",
+        "The caption above the preview.",
+        "Remove the common-size screen picker.",
+        "The same preview on Gutters and on Stashes.",
+        "A row in docs/WINDOWS.md describing it, worded to match the Mac's."],
+  mac: ["Draw every screen in its real arrangement, reusing the Screens tab's drawing, each laid out by the app's own geometry.",
+        "Per screen: which edges have a gutter (none at an edge that meets another screen), the menu bar and the Dock where they are, and plain when tuck is off for it.",
+        "The real stashes, by app name and colour; example windows, marked as such, when there are none.",
+        "The caption above the preview, in the same words as on Windows.",
+        "A row in docs/MACOS.md describing it, worded to match Windows'."],
+  accept: ["With two monitors of different sizes, the preview shows both, placed and proportioned as in the system's display settings.",
+           "Move the gutter width slider: the preview changes at once, on every monitor, and no real window moves.",
+           "Press Apply: the desktop looks like the preview did.",
+           "The windows stashed right now are the ones in the preview.",
+           "Side by side, the Windows and the Mac preview show the same elements and the same caption."] },
 
 { id: 10, ms: "m3", prio: "must", size: "M", deps: [9], decided: "Both apps, all user-facing UI.",
   title: "Brazilian Portuguese, first pass and review",
@@ -519,6 +539,7 @@ function drawTicket() {
         ${t.deps.length ? `<span>Needs ${t.deps.map(x => "#" + x).join(", ")}${w.length ? " (waiting for " + w.map(x => "#" + x).join(", ") + ")" : " (all done)"}</span>` : ""}
       </div>
       ${t.decided ? `<div class="note"><b>Decided 2026-12-16.</b> ${t.decided}</div>` : ""}
+      ${t.spec ? `<h3>Behaviour, the same on both platforms</h3><ul>${t.spec.map(x => "<li>" + x + "</li>").join("")}</ul>` : ""}
       ${t.today.length ? `<h3>Today</h3><ul>${t.today.map(x => "<li>" + x + "</li>").join("")}</ul>` : ""}
       <h3>Work</h3>
       ${plats(t).map(p => `<div class="track"><header><b>${PNAME[p]}<small>${OWNER[p]}</small></b>
