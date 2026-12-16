@@ -127,7 +127,7 @@ textarea, input[type=text] { font: inherit; color: var(--ink); background: var(-
 
 <h1>OwlhTuck 0.2.0 roadmap</h1>
 <p class="lede">The work towards 0.2.0, grouped by area. Every item is a suggestion until you decide on it: each starts as Not decided, and you set whether it is a must, a should, a nice to have, postponed or not planned.</p>
-<p class="lede">Written 2026-12-16 from a read of the code on <code>main</code> at <code>51d2f35</code>. Ticks and choices are saved in this browser only; use <em>Copy status</em> to share them.</p>
+<p class="lede">Written 2026-12-16 from a read of the code on <code>main</code> at <code>51d2f35</code>. The status as decided on 2026-12-16 is saved in the file. Changes made after that are saved in this browser only; use <em>Copy status</em> to share them.</p>
 
 <div class="strip">
   <div class="stat"><b id="sDone">0 / 0</b><span>items done, of those in 0.2.0</span><div class="bar"><i id="barAll"></i></div></div>
@@ -216,12 +216,12 @@ const ITEMS = [
           "A hand resize is remembered per app and per screen size, but nothing in the app says so.",
           "The shrinking with empty space is not understood yet. Candidates: the pile squeezing strips when a side holds many windows, or an app's own minimum size."],
   plan: ["Reproduce the shrinking case from the recording of it. It is a bug until shown otherwise.",
-         "Pick the first-time size rule (question Q2).",
+         "The first-time size stays as it is today (decided, Q2).",
          "Say it once in the app: a line under the size sliders on the Stashes page, such as \"Resize a stash and tuck remembers that size for the app\".",
          "Check that a size remembered on one monitor does not leak onto another with a different resolution."],
   accept: ["Stash six different apps on a clean profile: none is wider than half the screen, none looks squashed.", "The shrinking case no longer happens, or is explained and documented."] },
 
-{ id: "9", area: "i18n", size: "L", win: "todo", mac: "decide",
+{ id: "9", area: "i18n", size: "L", win: "todo", mac: "todo",
   title: "The app can be translated",
   one: "No string in either app goes through a translation layer today. This has to exist before any Portuguese does.",
   today: ["Windows: every string is written straight into the QML, in English. There is not one <code>qsTr</code> call. The settings pages alone hold roughly 300 quoted strings; the rail, the panels, the tray menu and Pocket come on top.",
@@ -229,7 +229,7 @@ const ITEMS = [
   plan: ["Windows: wrap user-facing strings in <code>qsTr</code>, add the Qt translation build step to <code>windows/CMakeLists.txt</code>, load the language at start, and add a Language setting on General (System, English, Português do Brasil).",
          "Watch for sentences built from pieces, such as the monitor counts on the Gutters page. They need to become whole sentences with placeholders, or they cannot be translated.",
          "Key names stay as they are (Win, Alt, Enter).",
-         "macOS: move strings to a String Catalog with English as the base language and Swedish as a translation (question Q4)."],
+         "macOS: move every user-facing string to a String Catalog with English as the base language and Swedish as a translation. Both apps get full language support (decided, Q4)."],
   accept: ["Switching the language changes every visible string on every settings page, the rail and the tray menu.", "A string missing from a translation shows in English, not as a blank or a key."],
   note: "Every other item adds strings, so doing this late means touching those files twice." },
 
@@ -249,7 +249,7 @@ const ITEMS = [
   today: ["Neither app looks for updates.", "Releases share one tag stream, but not every tag has both platforms: 0.1.5 was macOS only. \"Latest release\" is the wrong question."],
   plan: ["Ask GitHub for the releases and take the newest one that carries a file for this platform (the Setup exe, or the dmg).",
          "Three answers: up to date, a newer version with a button that opens its release page, or could not check.",
-         "Whether tuck also checks by itself is question Q3.",
+         "tuck checks only when the button is pressed, never by itself (decided, Q3).",
          "Depends on item 5 for a version to compare against."],
   accept: ["A build marked 0.1.9 offers 0.2.0. A 0.2.0 build says it is up to date.", "Offline, the button says it could not check and nothing else happens."] },
 
@@ -288,7 +288,7 @@ const ITEMS = [
          "New behaviour for both apps: a row in docs/WINDOWS.md and docs/MACOS.md, or one paragraph in the spec if both do the same."],
   accept: ["Close the main window with three stashes: the one used last fills the stage.", "Close the last window on a monitor: nothing happens.", "Setting off: as today."] },
 
-{ id: "10", area: "i18n", size: "M", win: "todo", mac: "decide",
+{ id: "10", area: "i18n", size: "M", win: "todo", mac: "todo",
   title: "Brazilian Portuguese, first pass and review",
   one: "An AI translation, corrected by a native speaker in a pull request.",
   today: ["Needs item 9. Needs a string freeze, or the review is of text that then changes."],
@@ -344,9 +344,26 @@ const PRIO_NAME = Object.fromEntries(PRIO);
 
 /* ---------- state ---------- */
 const KEY = "owlhtuck-roadmap-0.2.0-v2";
-let S = { done: {}, prio: {}, notes: {}, ans: {}, customQ: [], removedQ: [] };
+let S = { rev: "", done: {}, prio: {}, notes: {}, ans: {}, customQ: [], removedQ: [] };
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
-for (const k in S.prio) if (S.prio[k] === "blocker") S.prio[k] = "must";
+// The status agreed so far, kept in the file. A browser that last saw an
+// older revision takes these over; notes and added questions are kept.
+const BASE = {
+  rev: "2026-12-16",
+  done: { "11": true },
+  prio: { "1": "must", "2": "should", "3": "nice", "4": "dropped", "5": "must", "6": "must", "7": "must", "8": "must",
+          "9": "must", "10": "must", "11": "should", "12": "must", "13": "must" },
+  ans: { Q1: "Not planned for the 0.2.0 release.",
+         Q2: "The current behaviour is fine.",
+         Q3: "Only when the button is pressed.",
+         Q4: "Full language support on both Mac and Windows. All user-facing UI should have localization options." }
+};
+if (S.rev !== BASE.rev) {
+  S.done = Object.assign({}, BASE.done);
+  S.prio = Object.assign({}, BASE.prio);
+  S.ans = Object.assign({}, S.ans, BASE.ans);
+  S.rev = BASE.rev;
+}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 let F = { plat: "all", prio: "all", group: "area", hideDone: false };
 const open = new Set();
