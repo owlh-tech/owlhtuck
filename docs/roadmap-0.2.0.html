@@ -61,6 +61,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .phase-head .count { color: var(--mist); font-size: 13px; font-variant-numeric: tabular-nums; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 10px 0; overflow: hidden; }
 .card.done { opacity: .62; }
+.card.out { opacity: .5; border-style: dashed; }
 .card.done .title { text-decoration: line-through; text-decoration-thickness: 1px; }
 .row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 13px 14px; }
 .row input[type=checkbox] { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--green); cursor: pointer; }
@@ -113,7 +114,7 @@ tr:last-child td { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 select.prio { font: inherit; font-size: 12px; color: var(--mist); background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 6px; cursor: pointer; }
 select.prio.unset { border-style: dashed; }
-select.prio.blocker { color: var(--red); border-color: var(--red); }
+select.prio.must { color: var(--red); border-color: var(--red); }
 select.prio.should { color: var(--amber); border-color: var(--amber); }
 select.prio.nice { color: var(--blue); border-color: var(--blue); }
 textarea, input[type=text] { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; resize: vertical; }
@@ -125,13 +126,13 @@ textarea, input[type=text] { font: inherit; color: var(--ink); background: var(-
 <div class="wrap">
 
 <h1>OwlhTuck 0.2.0 roadmap</h1>
-<p class="lede">The work towards 0.2.0, grouped by area. Nothing is ranked in advance: priority, scope and the answers to the open questions are set on this page, by you.</p>
+<p class="lede">The work towards 0.2.0, grouped by area. Every item is a suggestion until you decide on it: each starts as Not decided, and you set whether it is a must, a should, a nice to have, postponed or not planned.</p>
 <p class="lede">Written 2026-12-16 from a read of the code on <code>main</code> at <code>51d2f35</code>. Ticks and choices are saved in this browser only; use <em>Copy status</em> to share them.</p>
 
 <div class="strip">
-  <div class="stat"><b id="sDone">0 / 0</b><span>items done</span><div class="bar"><i id="barAll"></i></div></div>
-  <div class="stat"><b id="sBlock">0 / 0</b><span>of your blockers done</span><div class="bar"><i id="barBlock"></i></div></div>
-  <div class="stat"><b id="sUnset">0</b><span>items without a priority</span></div>
+  <div class="stat"><b id="sDone">0 / 0</b><span>items done, of those in 0.2.0</span><div class="bar"><i id="barAll"></i></div></div>
+  <div class="stat"><b id="sBlock">0 / 0</b><span>must-haves done</span><div class="bar"><i id="barBlock"></i></div></div>
+  <div class="stat"><b id="sUnset">0</b><span>items not decided</span></div>
   <div class="stat"><b id="sQ">0 / 0</b><span>questions answered</span></div>
 </div>
 
@@ -147,11 +148,12 @@ textarea, input[type=text] { font: inherit; color: var(--ink); background: var(-
   </div>
   <div class="group" id="fPrio"><span>Priority</span>
     <button class="chip" data-v="all" aria-pressed="true">All</button>
-    <button class="chip" data-v="blocker" aria-pressed="false">Blocker</button>
-    <button class="chip" data-v="should" aria-pressed="false">Should</button>
-    <button class="chip" data-v="nice" aria-pressed="false">Nice</button>
-    <button class="chip" data-v="later" aria-pressed="false">Later</button>
-    <button class="chip" data-v="unset" aria-pressed="false">Not set</button>
+    <button class="chip" data-v="must" aria-pressed="false">Must have</button>
+    <button class="chip" data-v="should" aria-pressed="false">Should have</button>
+    <button class="chip" data-v="nice" aria-pressed="false">Nice to have</button>
+    <button class="chip" data-v="later" aria-pressed="false">Postponed</button>
+    <button class="chip" data-v="dropped" aria-pressed="false">Not planned</button>
+    <button class="chip" data-v="unset" aria-pressed="false">Not decided</button>
   </div>
   <div class="spacer"></div>
   <div class="group">
@@ -169,7 +171,7 @@ textarea, input[type=text] { font: inherit; color: var(--ink); background: var(-
 <div class="addq"><input id="newQ" type="text" placeholder="Add a question" aria-label="Add a question"><button class="ghost" id="addQ">Add</button></div>
 
 <h2>Not in 0.2.0</h2>
-<p class="sub">Items you mark Later are listed here too.</p>
+<p class="sub">Items you mark Postponed or Not planned are listed here too.</p>
 <table>
   <tbody>
   <tr><th>What</th><th>Note</th></tr>
@@ -336,13 +338,15 @@ const QUESTIONS = [
 ];
 
 const AREAS = [["stage", "Stage and stashes"], ["settings", "Settings"], ["i18n", "Translation"], ["release", "Release"]];
-const PRIO = [["", "Priority not set"], ["blocker", "Blocker"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Later, not 0.2.0"]];
+const PRIO = [["", "Not decided"], ["must", "Must have"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Postponed"], ["dropped", "Not planned"]];
+const OUT = ["later", "dropped"];
 const PRIO_NAME = Object.fromEntries(PRIO);
 
 /* ---------- state ---------- */
 const KEY = "owlhtuck-roadmap-0.2.0-v2";
 let S = { done: {}, prio: {}, notes: {}, ans: {}, customQ: [], removedQ: [] };
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+for (const k in S.prio) if (S.prio[k] === "blocker") S.prio[k] = "must";
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
 let F = { plat: "all", prio: "all", group: "area", hideDone: false };
 const open = new Set();
@@ -352,6 +356,7 @@ const el = (h) => { const t = document.createElement("template"); t.innerHTML = 
 const list = (a) => "<ul>" + a.map(x => "<li>" + x + "</li>").join("") + "</ul>";
 const hasWork = (v) => v !== "none";
 const prioOf = (it) => S.prio[it.id] || "";
+const isOut = (it) => OUT.includes(prioOf(it));
 const questions = () => QUESTIONS.filter(q => !S.removedQ.includes(q.id)).concat(S.customQ);
 
 function visible(it) {
@@ -369,8 +374,9 @@ function render() {
     : PRIO.map(([k, name]) => [name, ITEMS.filter(i => prioOf(i) === k)]).filter(g => g[1].length);
   groups.forEach(([name, all]) => {
     const shown = all.filter(visible);
-    const done = all.filter(i => S.done[i.id]).length;
-    root.appendChild(el(`<div class="phase-head"><h2>${name}</h2><span class="count">${done} of ${all.length} done</span></div>`));
+    const scope = all.filter(i => !isOut(i));
+    const done = scope.filter(i => S.done[i.id]).length;
+    root.appendChild(el(`<div class="phase-head"><h2>${name}</h2><span class="count">${done} of ${scope.length} done</span></div>`));
     if (!shown.length) { root.appendChild(el(`<p class="empty">Nothing here with these filters.</p>`)); return; }
     shown.forEach(it => root.appendChild(card(it)));
   });
@@ -379,7 +385,7 @@ function render() {
 
 function card(it) {
   const p = prioOf(it);
-  const c = el(`<div class="card${S.done[it.id] ? " done" : ""}${open.has(it.id) ? " open" : ""}">
+  const c = el(`<div class="card${S.done[it.id] ? " done" : ""}${isOut(it) ? " out" : ""}${open.has(it.id) ? " open" : ""}">
     <div class="row">
       <input type="checkbox" aria-label="Done: ${it.title}" ${S.done[it.id] ? "checked" : ""}>
       <button class="head" aria-expanded="${open.has(it.id)}">
@@ -426,13 +432,14 @@ function card(it) {
 }
 
 function stats() {
-  const done = ITEMS.filter(i => S.done[i.id]).length;
-  const bl = ITEMS.filter(i => prioOf(i) === "blocker");
+  const inScope = ITEMS.filter(i => !isOut(i));
+  const done = inScope.filter(i => S.done[i.id]).length;
+  const bl = ITEMS.filter(i => prioOf(i) === "must");
   const bd = bl.filter(i => S.done[i.id]).length;
   const qs = questions();
-  document.getElementById("sDone").textContent = done + " / " + ITEMS.length;
+  document.getElementById("sDone").textContent = done + " / " + inScope.length;
   document.getElementById("sBlock").textContent = bd + " / " + bl.length;
-  document.getElementById("barAll").style.width = (100 * done / ITEMS.length) + "%";
+  document.getElementById("barAll").style.width = (inScope.length ? 100 * done / inScope.length : 0) + "%";
   document.getElementById("barBlock").style.width = (bl.length ? 100 * bd / bl.length : 0) + "%";
   document.getElementById("sUnset").textContent = ITEMS.filter(i => !prioOf(i)).length;
   document.getElementById("sQ").textContent = qs.filter(q => (S.ans[q.id] || "").trim()).length + " / " + qs.length;
@@ -441,10 +448,10 @@ function stats() {
 function later() {
   const root = document.getElementById("laterList");
   root.textContent = "";
-  ITEMS.filter(i => prioOf(i) === "later").forEach(i => {
+  ITEMS.filter(isOut).forEach(i => {
     const tr = document.createElement("tr");
     const a = document.createElement("td"); a.textContent = i.id + ". " + i.title;
-    const b = document.createElement("td"); b.textContent = S.notes[i.id] || "Marked Later on this page";
+    const b = document.createElement("td"); b.textContent = PRIO_NAME[prioOf(i)] + (S.notes[i.id] ? ". " + S.notes[i.id] : "");
     tr.append(a, b); root.appendChild(tr);
   });
 }
