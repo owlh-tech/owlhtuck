@@ -391,9 +391,12 @@ const T = [
 // revision takes it over; notes, the order and added tickets are kept.
 // Keys: st "ticket.platform", tk "ticket.platform.task", ac "ticket.check".
 const BASE = {
-  rev: "2026-12-16d",
-  st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done" },
-  tk: { "11.win.0": true }, ac: { "11.0": true }, prio: {}, ms: {}
+  rev: "2026-12-16e",
+  st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done", "7.win": "done" },
+  tk: { "11.win.0": true,
+        "1.win.0": true, "1.win.1": true, "1.win.2": true, "1.win.3": true,
+        "7.win.0": true, "7.win.1": true, "7.win.2": true, "7.win.3": true, "7.win.4": true },
+  ac: { "11.0": true, "1.0": true, "1.1": true, "1.2": true }, prio: {}, ms: {}
 };
 const KEY = "owlhtuck-plan-0.2.0";
 let S = { rev: "", st: {}, tk: {}, ac: {}, prio: {}, ms: {}, notes: {}, order: [], custom: [], extra: {} };
