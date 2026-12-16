@@ -62,6 +62,9 @@ button { cursor: pointer; }
 .tk { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 7px 0; }
 .tk:hover { border-color: var(--green); }
+.tk[draggable="true"] { cursor: grab; }
+.tk.over { border-color: var(--green); box-shadow: 0 -3px 0 var(--green); }
+.ms.over { outline: 1px dashed var(--green); outline-offset: 6px; border-radius: 10px; }
 .tk.done { opacity: .6; }
 .tk.done .tt { text-decoration: line-through; text-decoration-thickness: 1px; }
 .num { color: var(--mist); font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 500; }
@@ -138,7 +141,7 @@ td button { margin-left: 8px; }
 <div class="wrap">
 
 <h1>OwlhTuck 0.2.0 plan</h1>
-<p class="lede">The tickets that make up 0.2.0, in the order they can be worked. Windows and macOS are tracked separately on each ticket. Click a ticket for its tasks.</p>
+<p class="lede">The tickets that make up 0.2.0, in the order they can be worked. Windows and macOS are tracked separately on each ticket. Click a ticket for its tasks; drag one to reorder it or to move it to another step.</p>
 <p class="lede">Scope and priorities were set on 2026-12-16 and are saved in the file. Progress made on this page is saved in this browser only; use <em>Copy status</em> to hand it over so it can be written into the file.</p>
 
 <div class="strip">
@@ -167,18 +170,12 @@ td button { margin-left: 8px; }
   <div class="spacer"></div>
   <div class="group">
     <button class="chip" id="hideDone" aria-pressed="false">Hide done</button>
+    <button class="ghost" id="newT">New ticket</button>
     <button class="ghost" id="copy">Copy status</button>
   </div>
 </div>
 
 <div id="view"></div>
-
-<div class="sec">
-  <h2>Decisions and open questions</h2>
-  <p class="sub">What has been decided, and room for what comes up. Edit an answer, remove a question, or add one.</p>
-  <div id="decs"></div>
-  <div class="addq"><input id="newQ" type="text" placeholder="Add a question" aria-label="Add a question"><button class="ghost" id="addQ">Add</button></div>
-</div>
 
 <div class="sec">
   <h2>Not in 0.2.0</h2>
@@ -201,7 +198,7 @@ const OWNER = { win: "Oliwer", mac: "Lucas" };           // docs/PARITY.md
 const PNAME = { win: "Windows", mac: "macOS" };
 const STAT = [["todo", "To do"], ["doing", "In progress"], ["done", "Done"]];
 const STAT_NAME = Object.fromEntries(STAT);
-const PRIO = [["must", "Must have"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Postponed"], ["dropped", "Not planned"]];
+const PRIO = [["new", "Not decided"], ["must", "Must have"], ["should", "Should have"], ["nice", "Nice to have"], ["later", "Postponed"], ["dropped", "Not planned"]];
 const PRIO_NAME = Object.fromEntries(PRIO);
 const SIZE = { S: "under a day", M: "one to two days", L: "three days or more" };
 const MS = [
@@ -212,7 +209,7 @@ const MS = [
 ];
 
 const T = [
-{ id: 9, ms: "m1", prio: "must", size: "L", deps: [],
+{ id: 9, ms: "m1", prio: "must", size: "L", deps: [], decided: "Full language support on both Mac and Windows. All user-facing UI gets localization options.",
   title: "The app can be translated",
   one: "All user-facing UI goes through a translation layer, on both platforms.",
   today: ["Windows: every string is written straight into the QML, in English. There is not one <code>qsTr</code> call. The settings pages alone hold roughly 300 quoted strings; the rail, the panels, the tray menu and Pocket come on top.",
@@ -272,7 +269,7 @@ const T = [
   mac: ["Check whether a window can end up behind the main window after a swap or a drag out."],
   accept: ["50 swaps in a row between four apps, Discord among them, with no log line about a window left behind.", "The same after Discord has been closed to its tray icon and opened again."] },
 
-{ id: 3, ms: "m2", prio: "nice", size: "M", deps: [],
+{ id: 3, ms: "m2", prio: "nice", size: "M", deps: [], decided: "The first-time size of a stash stays as it is today.",
   title: "Stash sizes make sense on the first day",
   one: "The first-time size stays as it is. What is left: one shrinking bug, and telling the user that sizes are remembered.",
   today: ["A stash with no remembered size gets a fixed 30 by 40 % of the usable area. Decided: that stays.",
@@ -284,7 +281,7 @@ const T = [
   mac: ["The same line about remembered sizes in the settings window."],
   accept: ["The shrinking case no longer happens, or is explained and documented.", "The settings say that a resized stash is remembered."] },
 
-{ id: 6, ms: "m2", prio: "must", size: "M", deps: [5],
+{ id: 6, ms: "m2", prio: "must", size: "M", deps: [5], decided: "tuck checks for updates only when the button is pressed, never by itself.",
   title: "Check for updates",
   one: "A button next to the version. tuck never checks by itself.",
   today: ["Neither app looks for updates.", "Releases share one tag stream, but not every tag has both platforms: 0.1.5 was macOS only. \"Latest release\" is the wrong question."],
@@ -322,7 +319,7 @@ const T = [
   mac: ["Check whether the Mac's preview needs the same caption and labels."],
   accept: ["Someone who has never seen the page can say what the drawing shows without being told."] },
 
-{ id: 10, ms: "m3", prio: "must", size: "M", deps: [9],
+{ id: 10, ms: "m3", prio: "must", size: "M", deps: [9], decided: "Both apps, all user-facing UI.",
   title: "Brazilian Portuguese, first pass and review",
   one: "An AI translation, corrected by a native speaker in a pull request.",
   today: ["Needs #9. Needs a string freeze, or the review is of text that then changes."],
@@ -360,7 +357,7 @@ const T = [
         "Build the dmg for the same tag."],
   accept: ["A clean Windows 11 machine installs 0.2.0, shows 0.2.0 in the settings and says it is up to date.", "The same on a Mac."] },
 
-{ id: 4, ms: "m2", prio: "dropped", size: "S", deps: [],
+{ id: 4, ms: "m2", prio: "dropped", size: "S", deps: [], decided: "Not planned for the 0.2.0 release.",
   title: "Closing the main window brings the next one out",
   one: "A suggestion, not planned for 0.2.0.",
   today: ["By design a stage whose main window is closed or stashed is left empty."],
@@ -369,31 +366,19 @@ const T = [
   accept: ["Close the main window with three stashes: the one used last fills the stage."] }
 ];
 
-const QUESTIONS = [
-  { id: "Q1", q: "Closing the main window brings the next one out: on or off by default?", ctx: "Ticket #4." },
-  { id: "Q2", q: "What size does a stash get the first time?", ctx: "Ticket #3." },
-  { id: "Q3", q: "Does tuck look for updates by itself, or only when the button is pressed?", ctx: "Ticket #6." },
-  { id: "Q4", q: "How far does translation go in 0.2.0?", ctx: "Tickets #9 and #10." }
-];
-
 /* ---------- state ---------- */
 // BASE is the status kept in the file. A browser that last saw an older
-// revision takes it over; notes and added questions are kept.
+// revision takes it over; notes, the order and added tickets are kept.
 // Keys: st "ticket.platform", tk "ticket.platform.task", ac "ticket.check".
 const BASE = {
   rev: "2026-12-16b",
-  st: { "11.win": "done" }, tk: { "11.win.0": true }, ac: { "11.0": true }, prio: {}, ms: {},
-  ans: { Q1: "Not planned for the 0.2.0 release.",
-         Q2: "The current behaviour is fine.",
-         Q3: "Only when the button is pressed.",
-         Q4: "Full language support on both Mac and Windows. All user-facing UI should have localization options." }
+  st: { "11.win": "done" }, tk: { "11.win.0": true }, ac: { "11.0": true }, prio: {}, ms: {}
 };
 const KEY = "owlhtuck-plan-0.2.0";
-let S = { rev: "", st: {}, tk: {}, ac: {}, prio: {}, ms: {}, notes: {}, ans: {}, customQ: [], removedQ: [] };
+let S = { rev: "", st: {}, tk: {}, ac: {}, prio: {}, ms: {}, notes: {}, order: [], custom: [], extra: {} };
 try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
 if (S.rev !== BASE.rev) {
   for (const k of ["st", "tk", "ac", "prio", "ms"]) S[k] = Object.assign({}, BASE[k]);
-  S.ans = Object.assign({}, S.ans, BASE.ans);
   S.rev = BASE.rev;
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
@@ -402,7 +387,22 @@ let current = null;
 
 const $ = (id) => document.getElementById(id);
 const el = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
-const byId = (id) => T.find(t => t.id === id);
+const esc = (s) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tickets = () => T.concat(S.custom);
+// Your own order first; a ticket not yet placed keeps its place in the file.
+function ordered() {
+  const l = tickets(), at = (t) => { const i = S.order.indexOf(t.id); return i < 0 ? 1000 + l.indexOf(t) : i; };
+  return l.slice().sort((a, b) => at(a) - at(b));
+}
+const byId = (id) => tickets().find(t => t.id === id);
+const tasksOf = (t, p) => t[p].concat(S.extra[t.id + "." + p] || []);
+function move(id, beforeId, ms) {
+  const o = ordered().map(t => t.id).filter(x => x !== id);
+  if (beforeId != null) o.splice(o.indexOf(beforeId), 0, id);
+  else { let last = -1; o.forEach((x, i) => { if (msOf(byId(x)) === ms) last = i; }); o.splice(last < 0 ? o.length : last + 1, 0, id); }
+  S.order = o; S.ms[id] = ms; save(); render();
+}
+let dragId = null;
 const prioOf = (t) => S.prio[t.id] || t.prio;
 const msOf = (t) => S.ms[t.id] || t.ms;
 const inScope = (t) => !["later", "dropped"].includes(prioOf(t));
@@ -414,7 +414,7 @@ function status(t) {
   return s.some(x => x !== "todo") ? "doing" : "todo";
 }
 const waits = (t) => t.deps.filter(d => inScope(byId(d)) && status(byId(d)) !== "done");
-const scope = () => T.filter(inScope);
+const scope = () => ordered().filter(inScope);
 
 function visible(t) {
   if (F.plat !== "all" && !t[F.plat]) return false;
@@ -435,6 +435,14 @@ function row(t) {
       ${plats(t).filter(p => F.plat === "all" || F.plat === p).map(p => `<span class="pill ${pst(t, p)}" title="${PNAME[p]}: ${STAT_NAME[pst(t, p)]}">${PNAME[p]}</span>`).join("")}
     </span></button>`);
   b.addEventListener("click", () => openTicket(t.id));
+  if (F.view === "road") {
+    b.draggable = true;
+    b.addEventListener("dragstart", e => { dragId = t.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(t.id)); });
+    b.addEventListener("dragend", () => { dragId = null; });
+    b.addEventListener("dragover", e => { if (dragId == null || dragId === t.id) return; e.preventDefault(); e.stopPropagation(); b.classList.add("over"); });
+    b.addEventListener("dragleave", () => b.classList.remove("over"));
+    b.addEventListener("drop", e => { if (dragId == null || dragId === t.id) return; e.preventDefault(); e.stopPropagation(); move(dragId, t.id, msOf(t)); });
+  }
   return b;
 }
 
@@ -448,6 +456,9 @@ function render() {
       const done = all.filter(t => status(t) === "done").length;
       const box = el(`<div class="ms"><div class="ms-head"><h2>${name}</h2><span class="count">${done} of ${all.length} done</span>
         <div class="bar"><i style="width:${all.length ? 100 * done / all.length : 0}%"></i></div></div><p class="sub">${sub}</p></div>`);
+      box.addEventListener("dragover", e => { if (dragId != null) { e.preventDefault(); box.classList.add("over"); } });
+      box.addEventListener("dragleave", e => { if (!box.contains(e.relatedTarget)) box.classList.remove("over"); });
+      box.addEventListener("drop", e => { if (dragId != null) { e.preventDefault(); move(dragId, null, k); } });
       const shown = all.filter(visible);
       if (!shown.length) box.appendChild(el(`<p class="empty">${all.length ? "Nothing here with these filters." : "No tickets."}</p>`));
       shown.forEach(t => box.appendChild(row(t)));
@@ -481,7 +492,7 @@ function stats() {
 function outList() {
   const root = $("outList");
   root.textContent = "";
-  T.filter(t => !inScope(t)).forEach(t => {
+  ordered().filter(t => !inScope(t)).forEach(t => {
     const tr = document.createElement("tr");
     const a = document.createElement("td"); a.textContent = "#" + t.id + " " + t.title;
     const b = document.createElement("td"); b.textContent = PRIO_NAME[prioOf(t)] + ".";
@@ -503,15 +514,18 @@ function drawTicket() {
       <div class="fields">
         <label>Priority <select id="dPrio">${PRIO.map(([k, n]) => `<option value="${k}" ${k === prioOf(t) ? "selected" : ""}>${n}</option>`).join("")}</select></label>
         <label>Step <select id="dMs">${MS.map(([k, n]) => `<option value="${k}" ${k === msOf(t) ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-        <span>Size ${t.size}: ${SIZE[t.size]}</span>
+        ${t.size ? `<span>Size ${t.size}: ${SIZE[t.size]}</span>` : ""}
+        ${t.custom ? `<button class="ghost" id="dDel">Delete ticket</button>` : ""}
         ${t.deps.length ? `<span>Needs ${t.deps.map(x => "#" + x).join(", ")}${w.length ? " (waiting for " + w.map(x => "#" + x).join(", ") + ")" : " (all done)"}</span>` : ""}
       </div>
-      <h3>Today</h3><ul>${t.today.map(x => "<li>" + x + "</li>").join("")}</ul>
+      ${t.decided ? `<div class="note"><b>Decided 2026-12-16.</b> ${t.decided}</div>` : ""}
+      ${t.today.length ? `<h3>Today</h3><ul>${t.today.map(x => "<li>" + x + "</li>").join("")}</ul>` : ""}
       <h3>Work</h3>
       ${plats(t).map(p => `<div class="track"><header><b>${PNAME[p]}<small>${OWNER[p]}</small></b>
         <span class="seg" data-p="${p}">${STAT.map(([k, n]) => `<button data-v="${k}" aria-pressed="${pst(t, p) === k}">${n}</button>`).join("")}</span></header>
-        ${checks(t[p], "tk", t.id + "." + p)}</div>`).join("")}
-      <h3>Done when</h3>${checks(t.accept, "ac", String(t.id))}
+        ${checks(tasksOf(t, p), "tk", t.id + "." + p)}
+        <div class="addq"><input type="text" data-add="${p}" placeholder="Add a task" aria-label="Add a task for ${PNAME[p]}"><button class="ghost" data-addb="${p}">Add</button></div></div>`).join("")}
+      ${t.accept.length ? `<h3>Done when</h3>${checks(t.accept, "ac", String(t.id))}` : ""}
       ${t.note ? `<div class="note">${t.note}</div>` : ""}
       <h3>Notes</h3><textarea id="dNotes" rows="3" placeholder="Changes to the approach, findings, links"></textarea>
     </div>`;
@@ -530,38 +544,21 @@ function drawTicket() {
       if ((S.st[sk] || "todo") === "todo") { S.st[sk] = "doing"; save(); render(); drawTicket(); }
     }
   }));
+  d.querySelectorAll("[data-addb]").forEach(b => {
+    const p = b.dataset.addb, inp = d.querySelector('[data-add="' + p + '"]');
+    const add = () => { const v = inp.value.trim(); if (!v) return; (S.extra[t.id + "." + p] = S.extra[t.id + "." + p] || []).push(esc(v)); save(); drawTicket(); };
+    b.addEventListener("click", add);
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
+  });
+  if (t.custom) $("dDel").addEventListener("click", () => {
+    if (!confirm("Delete this ticket?")) return;
+    S.custom = S.custom.filter(x => x.id !== t.id); S.order = S.order.filter(x => x !== t.id);
+    save(); d.close(); render();
+  });
   const n = $("dNotes"); n.value = S.notes[t.id] || "";
   n.addEventListener("input", () => { if (n.value.trim()) S.notes[t.id] = n.value; else delete S.notes[t.id]; save(); });
 }
 $("dlg").addEventListener("click", e => { if (e.target === $("dlg")) $("dlg").close(); });
-
-/* ---------- decisions ---------- */
-const questions = () => QUESTIONS.filter(q => !S.removedQ.includes(q.id)).concat(S.customQ);
-function renderQs() {
-  const root = $("decs");
-  root.textContent = "";
-  questions().forEach(q => {
-    const box = el(`<div class="dec"><div class="qrow"><div class="q"></div><button class="ghost">Remove</button></div><div class="why"></div><textarea rows="2" placeholder="Open. Write the answer here"></textarea></div>`);
-    box.querySelector(".q").textContent = q.q;
-    box.querySelector(".why").textContent = q.ctx || "";
-    const ta = box.querySelector("textarea");
-    ta.value = S.ans[q.id] || "";
-    ta.addEventListener("input", () => { if (ta.value.trim()) S.ans[q.id] = ta.value; else delete S.ans[q.id]; save(); });
-    box.querySelector("button").addEventListener("click", () => {
-      if (!confirm("Remove this question?")) return;
-      if (q.custom) S.customQ = S.customQ.filter(x => x.id !== q.id); else S.removedQ.push(q.id);
-      delete S.ans[q.id]; save(); renderQs();
-    });
-    root.appendChild(box);
-  });
-}
-function addQ() {
-  const text = $("newQ").value.trim(); if (!text) return;
-  S.customQ.push({ id: "C" + Date.now(), q: text, ctx: "", custom: true });
-  $("newQ").value = ""; save(); renderQs();
-}
-$("addQ").addEventListener("click", addQ);
-$("newQ").addEventListener("keydown", e => { if (e.key === "Enter") addQ(); });
 
 /* ---------- toolbar ---------- */
 function chips(id, key) {
@@ -574,23 +571,28 @@ function chips(id, key) {
 chips("fView", "view"); chips("fPlat", "plat"); chips("fPrio", "prio");
 $("hideDone").addEventListener("click", e => { F.hideDone = !F.hideDone; e.currentTarget.setAttribute("aria-pressed", F.hideDone); render(); });
 
+$("newT").addEventListener("click", () => {
+  const title = (prompt("Ticket title") || "").trim(); if (!title) return;
+  const id = Math.max(...tickets().map(t => t.id)) + 1;
+  S.custom.push({ id, ms: "m2", prio: "new", size: "", deps: [], title: esc(title), one: "", today: [], win: [], mac: [], accept: [], custom: true });
+  save(); render(); openTicket(id);
+});
+
 $("copy").addEventListener("click", () => {
   const L = ["OwlhTuck 0.2.0 plan status", ""];
   const nums = (n, key) => Array.from({ length: n }, (x, i) => key(i) ? i + 1 : 0).filter(Boolean);
   const one = (t) => {
     L.push("  #" + t.id + " " + t.title + " [" + PRIO_NAME[prioOf(t)] + "]");
     plats(t).forEach(p => {
-      const done = nums(t[p].length, i => S.tk[t.id + "." + p + "." + i]);
-      L.push("      " + PNAME[p] + ": " + STAT_NAME[pst(t, p)] + ", tasks " + done.length + "/" + t[p].length + (done.length ? " (" + done.join(",") + ")" : ""));
+      const done = nums(tasksOf(t, p).length, i => S.tk[t.id + "." + p + "." + i]);
+      L.push("      " + PNAME[p] + ": " + STAT_NAME[pst(t, p)] + ", tasks " + done.length + "/" + tasksOf(t, p).length + (done.length ? " (" + done.join(",") + ")" : ""));
     });
     const ac = nums(t.accept.length, i => S.ac[t.id + "." + i]);
     if (ac.length) L.push("      Done-when checks: " + ac.join(","));
     if (S.notes[t.id]) L.push("      Notes: " + S.notes[t.id].replace(/\n/g, "\n             "));
   };
   MS.forEach(([k, name]) => { L.push(name); scope().filter(t => msOf(t) === k).forEach(one); });
-  L.push("", "Not in 0.2.0"); T.filter(t => !inScope(t)).forEach(one);
-  L.push("", "Decisions and open questions");
-  questions().forEach(q => L.push("  " + q.q, "      " + ((S.ans[q.id] || "").trim().replace(/\n/g, "\n      ") || "(open)")));
+  L.push("", "Not in 0.2.0"); ordered().filter(t => !inScope(t)).forEach(one);
   const text = L.join("\n");
   const ok = () => { $("toast").classList.add("on"); setTimeout(() => $("toast").classList.remove("on"), 1400); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, () => prompt("Copy:", text));
@@ -598,7 +600,7 @@ $("copy").addEventListener("click", () => {
     try { document.execCommand("copy"); ok(); } catch (e) { prompt("Copy:", text); } ta.remove(); }
 });
 
-render(); renderQs();
+render();
 </script>
 </body>
 </html>
