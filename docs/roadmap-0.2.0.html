@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>OwlhTuck 0.2.0 roadmap</title>
+<style>
+:root {
+  --bg: #0e0f0e; --panel: #151816; --panel2: #1c211e; --line: #2a302c;
+  --ink: #f5eddd; --mist: #b5afa3; --green: #74cda3; --green-ink: #0e0f0e;
+  --red: #e5806f; --amber: #e0b566; --blue: #8fb8e0; --violet: #b9a2e6;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f8f5ef; --panel: #ffffff; --panel2: #efeae0; --line: #ddd7cb;
+    --ink: #2b2a26; --mist: #6d685e; --green: #3f9c74; --green-ink: #ffffff;
+    --red: #b8452f; --amber: #96690f; --blue: #2f6aa3; --violet: #6a4bb0;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+.wrap { max-width: 980px; margin: 0 auto; padding: 40px 20px 96px; }
+h1 { font-size: 30px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; margin: 44px 0 4px; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--mist); margin: 18px 0 6px; font-weight: 600; }
+p { margin: 0 0 10px; }
+.lede { color: var(--mist); max-width: 68ch; }
+.sub { color: var(--mist); margin: 0 0 14px; max-width: 72ch; }
+code { font: 12.5px/1.4 "Cascadia Code", Consolas, ui-monospace, monospace; background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
+a { color: var(--green); }
+
+/* summary strip */
+.strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 26px 0 8px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.stat b { display: block; font-size: 24px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--mist); font-size: 12.5px; }
+.bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .25s ease; }
+
+/* toolbar */
+.tools { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 0; margin-top: 18px;
+  border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.group > span { color: var(--mist); font-size: 12.5px; margin-right: 2px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.chip { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+.chip[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: var(--green-ink); font-weight: 600; }
+.ghost { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font-size: 13px; color: var(--mist); }
+.ghost:hover, .chip:hover { border-color: var(--green); }
+.spacer { flex: 1; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+/* phases and cards */
+.phase-head { display: flex; align-items: baseline; gap: 12px; margin-top: 40px; }
+.phase-head h2 { margin: 0; }
+.phase-head .count { color: var(--mist); font-size: 13px; font-variant-numeric: tabular-nums; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin: 10px 0; overflow: hidden; }
+.card.done { opacity: .62; }
+.card.done .title { text-decoration: line-through; text-decoration-thickness: 1px; }
+.row { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 13px 14px; }
+.row input[type=checkbox] { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--green); cursor: pointer; }
+.head { background: none; border: 0; padding: 0; text-align: left; width: 100%; }
+.title { font-weight: 600; font-size: 15.5px; }
+.title .id { color: var(--mist); font-weight: 500; font-size: 12.5px; margin-right: 8px; font-variant-numeric: tabular-nums; }
+.one { color: var(--mist); font-size: 13.5px; margin-top: 2px; }
+.tags { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 250px; }
+.tag { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mist); white-space: nowrap; }
+.tag.blocker { color: var(--red); border-color: var(--red); }
+.tag.feature { color: var(--amber); border-color: var(--amber); }
+.tag.release { color: var(--violet); border-color: var(--violet); }
+.body { display: none; padding: 2px 16px 16px 44px; border-top: 1px solid var(--line); }
+.card.open .body { display: block; }
+.body ul { margin: 0 0 4px; padding-left: 18px; }
+.body li { margin: 3px 0; }
+.quote { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; color: var(--mist); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+.note { background: var(--panel2); border-radius: 8px; padding: 9px 12px; font-size: 13.5px; margin-top: 12px; }
+.note b { color: var(--amber); }
+.chev { color: var(--mist); font-size: 12px; margin-left: 6px; display: inline-block; transition: transform .15s; }
+.card.open .chev { transform: rotate(90deg); }
+
+/* decisions */
+.dec { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
+.dec .q { font-weight: 600; }
+.dec .why { color: var(--mist); font-size: 13.5px; margin: 2px 0 10px; }
+.opts { display: flex; flex-direction: column; gap: 6px; }
+.opt { display: flex; gap: 9px; align-items: flex-start; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.opt:has(input:checked) { border-color: var(--green); background: var(--panel2); }
+.opt input { margin-top: 4px; accent-color: var(--green); }
+.opt small { color: var(--mist); display: block; }
+.rec { font-size: 11px; color: var(--green); border: 1px solid var(--green); border-radius: 999px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--mist); font-weight: 600; font-size: 12.5px; }
+tr:last-child td { border-bottom: 0; }
+.empty { color: var(--mist); padding: 18px 0; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--green); color: var(--green-ink);
+  padding: 8px 16px; border-radius: 999px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; }
+.toast.on { opacity: 1; }
+@media (max-width: 720px) {
+  .strip { grid-template-columns: repeat(2, 1fr); }
+  .cols { grid-template-columns: 1fr; }
+  .row { grid-template-columns: auto 1fr; }
+  .tags { grid-column: 2; justify-content: flex-start; max-width: none; }
+  .body { padding-left: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>OwlhTuck 0.2.0 roadmap</h1>
+<p class="lede">What goes into 0.2.0, in the order that gets a testable build out soonest: first what stops tuck from being used every day, then the features, then a beta, the translation and the release.</p>
+<p class="lede">Written 2026-12-16 from a read of the code on <code>main</code> at <code>51d2f35</code>. Ticks and choices are saved in this browser only; use <em>Copy status</em> to share them.</p>
+
+<div class="strip">
+  <div class="stat"><b id="sDone">0 / 0</b><span>items done</span><div class="bar"><i id="barAll"></i></div></div>
+  <div class="stat"><b id="sBlock">0 / 0</b><span>blockers done</span><div class="bar"><i id="barBlock"></i></div></div>
+  <div class="stat"><b id="sMac">0</b><span>items with macOS work left</span></div>
+  <div class="stat"><b id="sDec">0 / 0</b><span>decisions made</span></div>
+</div>
+
+<div class="tools">
+  <div class="group" id="fPlat"><span>Platform</span>
+    <button class="chip" data-v="all" aria-pressed="true">All</button>
+    <button class="chip" data-v="win" aria-pressed="false">Windows</button>
+    <button class="chip" data-v="mac" aria-pressed="false">macOS</button>
+  </div>
+  <div class="group" id="fTier"><span>Kind</span>
+    <button class="chip" data-v="all" aria-pressed="true">All</button>
+    <button class="chip" data-v="blocker" aria-pressed="false">Blockers</button>
+    <button class="chip" data-v="feature" aria-pressed="false">Features</button>
+    <button class="chip" data-v="release" aria-pressed="false">Release</button>
+  </div>
+  <div class="spacer"></div>
+  <div class="group">
+    <button class="chip" id="hideDone" aria-pressed="false">Hide done</button>
+    <button class="ghost" id="expand">Expand all</button>
+    <button class="ghost" id="copy">Copy status</button>
+  </div>
+</div>
+
+<div id="phases"></div>
+
+<h2 id="decisions">Open decisions</h2>
+<p class="sub">Choices that change what gets built. The marked option is the recommendation; nothing below is settled until Oliwer and Lucas have picked.</p>
+<div id="decs"></div>
+
+<h2>Not in 0.2.0</h2>
+<p class="sub">Named so nobody wonders.</p>
+<table>
+  <tr><th>What</th><th>Why not now</th></tr>
+  <tr><td>Installing updates from inside the app</td><td>The button only finds a newer release and opens its page. Downloading and running an installer needs signing and its own testing.</td></tr>
+  <tr><td>Resizing by modifier and drag, as AltSnap does</td><td>AltSnap stays a separate tool that tuck coexists with. Recommend it in the README instead.</td></tr>
+  <tr><td>Windows Snap behaviour</td><td>Snap is off while the mode is on, and that stays.</td></tr>
+  <tr><td>Browsing the stashes from the keyboard (step through them, peek, bring one out)</td><td>Comes later. It adds a keyboard way into the pose model, which today only the pointer drives, and deserves its own design.</td></tr>
+  <tr><td>More languages than English and Brazilian Portuguese</td><td>P4 makes them cheap to add later. Each one needs a reviewer.</td></tr>
+  <tr><td>Gutters at a shared screen edge on the Mac</td><td>macOS parks a window that hangs over a shared edge. Stays a documented deviation.</td></tr>
+</table>
+
+</div>
+<div class="toast" id="toast">Copied</div>
+
+<script>
+const SIZE = { S: "S: under a day", M: "M: one to two days", L: "L: three days or more" };
+const TIER = { blocker: "Blocker", feature: "Feature", release: "Release" };
+const PHASES = [
+  { n: 1, name: "Phase 1: usable every day", sub: "The slow drop on the stage is what keeps tuck from daily use, and the bugs beside it make it hard to recommend. Nothing else matters until these are right. The translation plumbing (P4) starts here too, because it touches every string and everything after it adds strings." },
+  { n: 2, name: "Phase 2: features", sub: "Small, visible features. Ends with a string freeze so the translation has something stable to translate." },
+  { n: 3, name: "Phase 3: beta, translation, release", sub: "A beta goes out before the release, to a desk with four monitors. The translation gets its review by a native speaker, which is the long pole." }
+];
+
+const ITEMS = [
+{ id: "B1", phase: 1, tier: "blocker", size: "S", win: "todo", mac: "none",
+  title: "Dropping a stash on the stage is instant",
+  one: "Remove the 450 ms hold. Letting go over the stage is the commit.",
+  today: ["Windows: a stash dragged over the stage only leaves the stash when the pointer rests still (12 px) for 450 ms after 80 px of travel. <code>windows/src/Hooks.cpp:51</code> (<code>HOLD_MS</code>, <code>HOLD_SLOP</code>, <code>DISARM</code>, <code>TRAVEL</code>), judged at line 628.",
+          "macOS already has no hold: a stash let go over the stage after 80 px of drag takes it (docs/MACOS.md, the drag row)."],
+  plan: ["Windows follows the Mac's rule: the release decides, not a pause. Past 80 px of travel with the pointer over the stage, the ghost shows the stage at once and letting go commits.",
+         "Keep the 80 px travel and the click slop, so a click or a nudge on a peeking stash doesn't throw it onto the stage.",
+         "Rearranging inside a pile still works: the pointer in the gutter on release means a new rest spot, as now.",
+         "Update the drag and ghost rows in docs/WINDOWS.md, and section 6.2 of docs/SPEC.md if both apps now agree hold to commit is gone."],
+  accept: ["Drag a stash to the middle and let go without stopping: it fills the stage.", "Drag a stash 30 px and let go: it goes back.", "Drag a stash up and down within its gutter: it never lands on the stage."],
+  note: "The hold existed because a pause while rearranging used to drop the window on the stage. With the release deciding, a pause means nothing, so the old bug can't return that way." },
+
+{ id: "B2", phase: 1, tier: "blocker", size: "M", win: "todo", mac: "check",
+  title: "A window brought to the stage always ends up in front",
+  one: "Reported: Discord from the left stash landed behind Notepad. Not reproduced yet.",
+  today: ["Whatever takes the stage should send the old main window to the stash and be on top. Nothing in the code path is known to be wrong; it has not been seen on the owner's machine.",
+          "Unverified guesses, to check in this order: Windows refusing the foreground change so the window moves but stays behind; the old main window not being stashed because it was not counted as lying on the stage; an Electron app re-placing itself right after the move."],
+  plan: ["Reproduce first, with Discord and Notepad, coming out by drag, by Win+Alt+Return, by Win+Alt+J and by a rail click. Use the <code>tuck-win</code> CLI and the log, no injected input.",
+         "After every stage take, read the real z-order back and log a line when the new main window is not above the old one. That turns a rare bug into something a log shows.",
+         "Fix what the log shows. If nothing reproduces, ship the check plus a re-raise when it fails, and collect logs from the beta (S2)."],
+  accept: ["50 swaps in a row between four apps, Discord among them, with no log line about a window left behind.", "The same after Discord has been closed to its tray icon and opened again."],
+  note: "Seen several times in outside testing, never on our own machines. An intermittent bug like this is the kind that shows up in a demo." },
+
+{ id: "B3", phase: 1, tier: "blocker", size: "M", win: "todo", mac: "check",
+  title: "Stash sizes make sense on the first day",
+  one: "Sizes felt random and out of proportion, and some stashes shrank and left empty space.",
+  today: ["A stash with no remembered size gets a fixed 30 by 40 % of the usable area, whatever shape the window had (docs/WINDOWS.md, the size rows). A tall chat window and a wide editor come out the same shape.",
+          "A hand resize is remembered per app and per screen size, but nothing in the app says so.",
+          "The shrinking with empty space is not understood yet. Candidates: the pile squeezing strips when a side holds many windows, or an app's own minimum size."],
+  plan: ["Reproduce the shrinking case from the recording of it. It is a bug until shown otherwise.",
+         "Pick the first-time size rule (decision D2).",
+         "Say it once in the app: a line under the size sliders on the Stashes page, such as \"Resize a stash and tuck remembers that size for the app\".",
+         "Check that a remembered size from one of four different monitors does not leak onto another with a different resolution."],
+  accept: ["Stash six different apps on a clean profile: none is wider than half the screen, none looks squashed.", "The shrinking case no longer happens, or is explained and documented."] },
+
+{ id: "B4", phase: 1, tier: "blocker", size: "M", win: "verify", mac: "none",
+  title: "Three and four monitors work",
+  one: "Fixed on main for two monitors. Not yet run on three or more.",
+  today: ["Until 15 December a gutter on an edge shared with another monitor took no stashes, so the key handed the window on to the next monitor. Commit <code>51d2f35</code> gives every monitor both gutters, drawing a live picture of the window at a shared edge.",
+          "Tested with two monitors. A middle monitor, with a neighbour on both sides, has never been run."],
+  plan: ["Go through <code>windows/docs/multi-monitor.md</code> for anything that assumes at most one shared edge per monitor.",
+         "Test what can be tested without the hardware: a middle monitor, mixed scaling, a monitor above another. A third screen or a virtual display driver is enough for the middle case.",
+         "The real test is a desk with four monitors. That is what the beta in S2 is for; ask for <code>tuck-win status</code> output with it."],
+  accept: ["On a middle monitor: Win+Alt+H and L stash on that monitor, both sides peek and tuck, a drag to either side lands there.", "Unplug and replug a monitor with stashes on a shared edge: nothing is left invisible."],
+  note: "Windows hidden at a shared edge are fully transparent. If tuck is killed they stay invisible until its next start. Worth a line in the release notes." },
+
+{ id: "P4", phase: 1, tier: "feature", size: "L", win: "todo", mac: "decide",
+  title: "The app can be translated",
+  one: "No string in either app goes through a translation layer today. This has to exist before any Portuguese does.",
+  today: ["Windows: every string is written straight into the QML, in English. There is not one <code>qsTr</code> call. The settings pages alone hold roughly 300 quoted strings; the rail, the panels, the tray menu and Pocket come on top.",
+          "macOS: the whole interface is hard-coded in Swedish (<code>SettingsWindow.swift</code>, <code>WelcomeWindow.swift</code>). Anyone outside Sweden gets a Swedish app."],
+  plan: ["Windows: wrap user-facing strings in <code>qsTr</code>, add the Qt translation build step to <code>windows/CMakeLists.txt</code>, load the language at start, and add a Language setting on General (System, English, Português do Brasil).",
+         "Watch for sentences built from pieces, such as the monitor counts on the Gutters page. They need to become whole sentences with placeholders, or they cannot be translated.",
+         "Key names stay as they are (Win, Alt, Enter).",
+         "macOS: move strings to a String Catalog with English as the base language and Swedish as a translation (decision D4)."],
+  accept: ["Switching the language changes every visible string on every settings page, the rail and the tray menu.", "A string missing from a translation shows in English, not as a blank or a key."],
+  note: "Start this first and merge it early. Every other item adds strings, and doing this last means touching every file twice." },
+
+{ id: "P1", phase: 2, tier: "feature", size: "S", win: "todo", mac: "todo",
+  title: "The version shows in the settings",
+  one: "Nothing in the app says which version is running.",
+  today: ["Windows has three versions that don't know about each other: <code>project(tuck-win VERSION 0.1)</code> in CMakeLists.txt, the default <code>0.1.0</code> in <code>package.cmd</code>, and whatever is typed when packaging. The running app knows none of them.",
+          "macOS gets its version from the argument to <code>scripts/build-app.sh</code>, into the bundle's Info.plist. It is not shown in the settings window."],
+  plan: ["Windows: one version, in CMakeLists.txt. Compile it into the exe (and its file properties), and have <code>package.cmd</code> read it instead of taking a default.",
+         "An About card at the bottom of General on both platforms: name, version, a link to the releases page, the licence.",
+         "Also in <code>tuck-win status</code>, so a bug report carries it."],
+  accept: ["The settings window, the exe's properties, the installer's file name and <code>status</code> all say the same version."] },
+
+{ id: "P2", phase: 2, tier: "feature", size: "M", win: "todo", mac: "todo",
+  title: "Check for updates",
+  one: "A button next to the version that says whether a newer release exists.",
+  today: ["Neither app looks for updates.", "Releases share one tag stream, but not every tag has both platforms: 0.1.5 was macOS only. \"Latest release\" is the wrong question."],
+  plan: ["Ask GitHub for the releases and take the newest one that carries a file for this platform (the Setup exe, or the dmg).",
+         "Three answers: up to date, a newer version with a button that opens its release page, or could not check.",
+         "Whether tuck also checks by itself is decision D3.",
+         "Depends on P1 for a version to compare against."],
+  accept: ["A build marked 0.1.9 offers 0.2.0. A 0.2.0 build says it is up to date.", "Offline, the button says it could not check and nothing else happens."] },
+
+{ id: "P3", phase: 2, tier: "feature", size: "M", win: "todo", mac: "todo",
+  title: "Shortcuts can be changed",
+  one: "Today every key is fixed in the code.",
+  today: ["Windows: the keys are a table in <code>windows/src/Hooks.cpp:29</code> (<code>kHotkeys</code>, <code>kTileHotkeys</code>), all registered as Win+Alt plus a key. The Keyboard page draws them as key caps from a second, hand-written list.",
+          "A key another program already holds only produces a log line. The user sees nothing.",
+          "macOS: fixed in <code>Hotkeys.swift</code>."],
+  plan: ["A <code>hotkeys</code> setting: action to key combination, with today's keys as the defaults.",
+         "On the Keyboard page each shortcut becomes a recorder: click, press the new keys, Apply. A reset per row and one for all.",
+         "Show a warning on the row when Windows refuses the key (another app has it), and refuse known system keys such as Win+Alt+K, which mutes the microphone on Windows 11.",
+         "The key caps are drawn from the setting, so the page can't drift from the code again.",
+         "The touchpad note that names Win+Alt+H / L / Return follows the setting."],
+  accept: ["Rebind stash left to another key: the new one works, the old one does nothing, and both survive a restart.", "Record a key that is taken: the row says so and keeps the old key."] },
+
+{ id: "P5", phase: 2, tier: "feature", size: "S", win: "todo", mac: "check",
+  title: "The gutter preview explains itself",
+  one: "Nothing says what the drawing is for, and it does not look like the user's own desk.",
+  today: ["<code>windows/qml/StashPreview.qml</code> draws one screen (the primary monitor, or a common size) with five made-up stashes, to show what the sliders do before Apply. It has no caption and nothing says it is an example.",
+          "Someone with four monitors reads it as a broken picture of their setup."],
+  plan: ["A caption above it: what it is, and that resting the pointer on a window shows it peeking.",
+         "Label the parts once, faintly: Stage, Gutter.",
+         "Default the screen to the monitor the settings window is on, and name it.",
+         "With more than one monitor, a link to the Monitors page, which already draws the real arrangement."],
+  accept: ["Someone who has never seen the page can say what the drawing shows without being told."] },
+
+{ id: "P7", phase: 2, tier: "feature", size: "S", win: "todo", mac: "todo",
+  title: "Closing the main window brings the next one out",
+  one: "Today the stage stays empty when its window is closed.",
+  today: ["By design a stage whose main window is closed or stashed is left empty. The close arrives in <code>onWindowGone</code> in <code>windows/qml/StashService.qml</code> (around line 2923)."],
+  plan: ["A setting on General: when the main window closes, the stash used last on that monitor takes the stage.",
+         "Only for a close. Stashing or minimizing the main window by hand still leaves the stage empty, since that was a choice.",
+         "Not while another normal window already lies on the stage, and never with tiling, where the tiles close the gap already.",
+         "On or off by default is decision D1.",
+         "New behaviour for both apps: a row in docs/WINDOWS.md and docs/MACOS.md, or one paragraph in the spec if both do the same."],
+  accept: ["Close the main window with three stashes: the one used last fills the stage.", "Close the last window on a monitor: nothing happens.", "Setting off: as today."] },
+
+{ id: "P6", phase: 3, tier: "feature", size: "M", win: "todo", mac: "decide",
+  title: "Brazilian Portuguese, first pass and review",
+  one: "An AI translation, corrected by a native speaker in a pull request.",
+  today: ["Needs P4. Needs a string freeze, or the review is of text that then changes."],
+  plan: ["Freeze strings when phase 2 is done.",
+         "Generate the pt-BR file with a short glossary decided up front: stash, stage, gutter, pile, spine, rail, tuck, peek. These either stay in English or get one fixed Portuguese word each. The native speaker picks.",
+         "Add a short <code>windows/i18n/README.md</code>: which file, how to open it (Qt Linguist is free, a text editor works too), how to try it in the app.",
+         "Open the PR ourselves and invite the translator to push to it or comment. Corrections by mail are fine too.",
+         "Credit the translator in the release notes and the About card if they want that."],
+  accept: ["Every page in Portuguese with no clipped text: Portuguese runs about a quarter longer than English, so check cards, key caps and the navigation pane.", "A native speaker has approved the file."] },
+
+{ id: "S1", phase: 3, tier: "release", size: "S", win: "todo", mac: "none",
+  title: "Bug reports that can be acted on",
+  one: "Make a GitHub issue useful by default.",
+  today: ["No issue template. A report like \"Discord stayed behind Notepad\" has no version, no monitor layout and no log."],
+  plan: ["An issue template asking for the version (P1), the output of <code>tuck-win status</code>, and the log file.",
+         "A \"Copy details for a bug report\" button in the About card that puts version, monitors and settings on the clipboard.",
+         "Make sure neither contains window titles: they can hold names and mail addresses."],
+  accept: ["A report made with the button is enough to know the version, the monitor arrangement and the settings in use."] },
+
+{ id: "S2", phase: 3, tier: "release", size: "S", win: "todo", mac: "none",
+  title: "Beta build for outside testing",
+  one: "0.2.0-beta, before the release, with the translation file and three things to try.",
+  today: ["Nobody on the team has four monitors, and the translation needs outside eyes. Finding a problem after the release is the outcome to avoid."],
+  plan: ["Package a prerelease on GitHub, marked as such, so P2 does not offer it to everyone.",
+         "A short note with the build: what changed; the three things worth trying (drag to the middle, both gutters on the recording monitor, closing the main window); the link to the translation PR.",
+         "Ask for <code>status</code> output from the four-monitor setup whether or not anything looks wrong.",
+         "Leave room for one round of fixes before the release."],
+  accept: ["The beta has run on four monitors and the results are in."] },
+
+{ id: "S3", phase: 3, tier: "release", size: "S", win: "todo", mac: "todo",
+  title: "Release 0.2.0, Windows and Mac together",
+  one: "One version, both installers, docs in step.",
+  today: ["0.1.4 went out for both platforms; 0.1.5 was macOS only."],
+  plan: ["Every behaviour change above has its row in docs/WINDOWS.md or docs/MACOS.md, or its paragraph in docs/SPEC.md. Not both, not neither.",
+         "README and landing page: the new keys, the language setting, and a line recommending AltSnap for resizing.",
+         "Release notes written for someone new to tuck: what tuck is in two sentences, then what is new.",
+         "Tag, build both installers, publish."],
+  accept: ["A clean Windows 11 machine installs 0.2.0, shows 0.2.0 in the settings and says it is up to date."] }
+];
+
+const DECS = [
+  { id: "D1", q: "Closing the main window brings the next one out: on or off by default?", why: "P7. The question is what a new user meets.",
+    opts: [["on", "On by default", "An empty stage after a close reads as tuck having lost track. Those who want the empty stage can switch it off.", true],
+           ["off", "Off by default", "No change for today's users. New users have to find the setting."]] },
+  { id: "D2", q: "What size does a stash get the first time?", why: "B3. Today: always 30 by 40 % of the screen, whatever shape the window had.",
+    opts: [["shape", "Keep the window's own proportions, scaled to fit a cap", "A chat window stays tall, an editor stays wide. The first impression matches what the user had.", true],
+           ["fixed", "Keep the fixed default, and only explain size memory", "Smallest change. The first day still looks uniform."],
+           ["presets", "Go back to the spec's S to XL presets", "Variety, but by rule and not by what the window was. Both apps left this once already."]] },
+  { id: "D3", q: "Does tuck look for updates by itself?", why: "P2. A check is one request to GitHub, which then sees the user's IP address.",
+    opts: [["ask", "Only when the button is pressed, plus an opt-in for a daily check", "Nothing leaves the machine unasked. Fits a tool that hooks every window.", true],
+           ["auto", "Daily by default, with a switch to turn it off", "More people end up on current versions."]] },
+  { id: "D4", q: "How far does translation go in 0.2.0?", why: "P4 and P6. Portuguese is wanted on Windows first. The Mac app is in Swedish only.",
+    opts: [["winfull", "Windows in full (settings, rail, panels, tray, Pocket); Mac gets English as base language, Portuguese later", "Windows is complete in Portuguese. The Mac stops being Swedish only, which matters to anyone outside Sweden.", true],
+           ["winsettings", "Windows settings and tray only; Pocket and the Mac later", "Fastest. Pocket stays English next to a Portuguese settings window."],
+           ["both", "Both apps fully in English, Swedish and Portuguese", "Complete, and the largest job on the page. Risks holding the release for Mac strings few will see yet."]] }
+];
+
+/* ---------- state ---------- */
+const KEY = "owlhtuck-roadmap-0.2.0";
+let S = { done: {}, dec: {} };
+try { S = Object.assign(S, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+let F = { plat: "all", tier: "all", hideDone: false };
+const open = new Set();
+
+const PLAT = { todo: "work", verify: "verify", check: "check", decide: "decision", none: "nothing" };
+const el = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstChild; };
+const list = (a) => "<ul>" + a.map(x => "<li>" + x + "</li>").join("") + "</ul>";
+const hasWork = (v) => v !== "none";
+
+function visible(it) {
+  if (F.tier !== "all" && it.tier !== F.tier) return false;
+  if (F.plat !== "all" && !hasWork(it[F.plat])) return false;
+  if (F.hideDone && S.done[it.id]) return false;
+  return true;
+}
+
+function render() {
+  const root = document.getElementById("phases");
+  root.textContent = "";
+  PHASES.forEach(ph => {
+    const all = ITEMS.filter(i => i.phase === ph.n);
+    const shown = all.filter(visible);
+    const done = all.filter(i => S.done[i.id]).length;
+    root.appendChild(el(`<div class="phase-head"><h2>${ph.name}</h2><span class="count">${done} of ${all.length} done</span></div>`));
+    root.appendChild(el(`<p class="sub">${ph.sub}</p>`));
+    if (!shown.length) { root.appendChild(el(`<p class="empty">Nothing here with these filters.</p>`)); return; }
+    shown.forEach(it => root.appendChild(card(it)));
+  });
+  stats();
+}
+
+function card(it) {
+  const c = el(`<div class="card${S.done[it.id] ? " done" : ""}${open.has(it.id) ? " open" : ""}">
+    <div class="row">
+      <input type="checkbox" aria-label="Done: ${it.title}" ${S.done[it.id] ? "checked" : ""}>
+      <button class="head" aria-expanded="${open.has(it.id)}">
+        <div class="title"><span class="id">${it.id}</span>${it.title}<span class="chev">&#9654;</span></div>
+        <div class="one">${it.one}</div>
+      </button>
+      <div class="tags">
+        <span class="tag ${it.tier}">${TIER[it.tier]}</span>
+        <span class="tag" title="${SIZE[it.size]}">${it.size}</span>
+        ${hasWork(it.win) ? `<span class="tag">Windows: ${PLAT[it.win]}</span>` : ""}
+        ${hasWork(it.mac) ? `<span class="tag">macOS: ${PLAT[it.mac]}</span>` : ""}
+      </div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div><h3>Today</h3>${list(it.today)}</div>
+        <div><h3>Plan</h3>${list(it.plan)}</div>
+      </div>
+      <h3>Done when</h3>${list(it.accept)}
+      ${it.note ? `<div class="note"><b>Note.</b> ${it.note}</div>` : ""}
+    </div>
+  </div>`);
+  c.querySelector("input").addEventListener("change", e => {
+    if (e.target.checked) S.done[it.id] = true; else delete S.done[it.id];
+    save(); render();
+  });
+  c.querySelector(".head").addEventListener("click", () => {
+    open.has(it.id) ? open.delete(it.id) : open.add(it.id);
+    c.classList.toggle("open");
+    c.querySelector(".head").setAttribute("aria-expanded", open.has(it.id));
+    syncExpand();
+  });
+  return c;
+}
+
+function stats() {
+  const done = ITEMS.filter(i => S.done[i.id]).length;
+  const bl = ITEMS.filter(i => i.tier === "blocker");
+  const bd = bl.filter(i => S.done[i.id]).length;
+  document.getElementById("sDone").textContent = done + " / " + ITEMS.length;
+  document.getElementById("sBlock").textContent = bd + " / " + bl.length;
+  document.getElementById("barAll").style.width = (100 * done / ITEMS.length) + "%";
+  document.getElementById("barBlock").style.width = (100 * bd / bl.length) + "%";
+  document.getElementById("sMac").textContent = ITEMS.filter(i => hasWork(i.mac) && !S.done[i.id]).length;
+  document.getElementById("sDec").textContent = DECS.filter(d => S.dec[d.id]).length + " / " + DECS.length;
+}
+
+function renderDecs() {
+  const root = document.getElementById("decs");
+  root.textContent = "";
+  DECS.forEach(d => {
+    const box = el(`<div class="dec"><div class="q">${d.id}. ${d.q}</div><div class="why">${d.why}</div><div class="opts"></div></div>`);
+    d.opts.forEach(([v, label, why, rec]) => {
+      const o = el(`<label class="opt"><input type="radio" name="${d.id}" value="${v}" ${S.dec[d.id] === v ? "checked" : ""}>
+        <span>${label}${rec ? '<span class="rec">recommended</span>' : ""}<small>${why}</small></span></label>`);
+      o.querySelector("input").addEventListener("change", () => { S.dec[d.id] = v; save(); stats(); });
+      box.querySelector(".opts").appendChild(o);
+    });
+    root.appendChild(box);
+  });
+}
+
+function chips(id, key) {
+  const g = document.getElementById(id);
+  g.addEventListener("click", e => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    g.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", x === b));
+    F[key] = b.dataset.v; render();
+  });
+}
+chips("fPlat", "plat"); chips("fTier", "tier");
+
+document.getElementById("hideDone").addEventListener("click", e => {
+  F.hideDone = !F.hideDone; e.currentTarget.setAttribute("aria-pressed", F.hideDone); render();
+});
+function syncExpand() {
+  document.getElementById("expand").textContent = ITEMS.filter(visible).every(i => open.has(i.id)) ? "Collapse all" : "Expand all";
+}
+document.getElementById("expand").addEventListener("click", () => {
+  const vis = ITEMS.filter(visible);
+  const all = vis.every(i => open.has(i.id));
+  vis.forEach(i => all ? open.delete(i.id) : open.add(i.id));
+  render(); syncExpand();
+});
+document.getElementById("copy").addEventListener("click", () => {
+  const lines = ["OwlhTuck 0.2.0 roadmap status", ""];
+  PHASES.forEach(ph => {
+    lines.push(ph.name);
+    ITEMS.filter(i => i.phase === ph.n).forEach(i => lines.push("  [" + (S.done[i.id] ? "x" : " ") + "] " + i.id + " " + i.title));
+  });
+  lines.push("", "Decisions");
+  DECS.forEach(d => {
+    const o = d.opts.find(x => x[0] === S.dec[d.id]);
+    lines.push("  " + d.id + " " + d.q + " " + (o ? o[1] : "(open)"));
+  });
+  const text = lines.join("\n");
+  const ok = () => { const t = document.getElementById("toast"); t.classList.add("on"); setTimeout(() => t.classList.remove("on"), 1400); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, () => prompt("Copy:", text));
+  else { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); ok(); } catch (e) { prompt("Copy:", text); } ta.remove(); }
+});
+
+render(); renderDecs();
+</script>
+</body>
+</html>
