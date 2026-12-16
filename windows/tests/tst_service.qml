@@ -292,6 +292,32 @@ TestCase {
         verify(Backend.files["settings.json"].openOnStage === undefined)
     }
 
+    // ── Shortcuts ─────────────────────────────────────────────────
+    // The setting `hotkeys` reaches the hooks at start and on every change,
+    // is saved, and `status` says what each key is.
+    function test_shortcuts_reach_the_hooks_and_the_file() {
+        start([win("b", 500, 200, 800, 600)], "b", { hotkeys: { swap: "Win+Alt+N", left: "Win+Alt+H" } })
+        compare(svc.hotkeys, { swap: "Win+Alt+N" }, "the default isn't kept")
+        function bound(id) { return Backend.hotkeyList.filter(function(b) { return b.id === id })[0] }
+        compare(bound("swap"), { id: "swap", action: "swap", key: "Win+Alt+N", mods: 9, vk: 0x4E, tile: false })
+        compare(bound("left").key, "Win+Alt+H")
+        verify(svc.setValue("hotkeys", '{"unstash": "Ctrl+Alt+Enter", "rightArrow": ""}'))   // `set hotkeys`
+        compare(bound("unstash").mods, 3)
+        compare(bound("rightArrow").vk, 0)
+        compare(bound("swap").key, "Win+Alt+J", "the whole map is the setting")
+        verify(!svc.setValue("hotkeys", { unstash: "Ctrl+Alt+Enter", rightArrow: "" }), "the same again")
+        verify(!svc.setValue("hotkeys", "not json"))
+        tryVerify(function() { return JSON.stringify(Backend.files["settings.json"].hotkeys)
+                                      === JSON.stringify({ unstash: "Ctrl+Alt+Enter", rightArrow: "" }) })
+        Backend.hotkeysTaken = ["unstash"]
+        compare(svc.status().hotkeys.unstash, "Ctrl+Alt+Enter (taken)")
+        compare(svc.status().hotkeys.rightArrow, "")
+        compare(svc.status().hotkeys.left, "Win+Alt+H")
+        // A hotkey runs its binding's action.
+        Backend.hotkey("left")
+        verify(stashed("b"))
+    }
+
     // ── Picked again and again ────────────────────────────────────
     function test_alt_tab_back_and_forth_trades_them_every_time() {
         start([win("a", 300, 100, 800, 600), win("b", 500, 200, 800, 600)], "b")

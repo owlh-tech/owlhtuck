@@ -309,4 +309,100 @@ TestCase {
         S.withMonitorSide(given, "both", "a", "right", true)
         compare(given, { a: "left" })
     }
+
+    // ── Shortcuts ───────────────────────────────────────────────
+    // A combination in its one spelling, or refused.
+    function test_combo() {
+        compare(S.combo("Win+Alt+H"), "Win+Alt+H")
+        compare(S.combo(" alt + win + h "), "Win+Alt+H", "modifiers in their order, any case")
+        compare(S.combo("win+alt+return"), "Win+Alt+Enter")
+        compare(S.combo("Super+Shift+Ctrl+f5"), "Win+Ctrl+Shift+F5")
+        compare(S.combo("ctrl+alt+pageup"), "Ctrl+Alt+PageUp")
+        compare(S.combo("Win+Alt+left"), "Win+Alt+Left")
+        compare(S.combo("Ctrl+7"), "Ctrl+7")
+        compare(S.combo(""), "", "none")
+        compare(S.combo("  "), "")
+        compare(S.combo("H"), undefined, "a key alone")
+        compare(S.combo("Shift+H"), undefined, "Shift alone would take a letter from every program")
+        compare(S.combo("Win+Alt"), undefined, "no key")
+        compare(S.combo("Win+H+J"), undefined, "two keys")
+        compare(S.combo("Win+H+Alt"), undefined, "the key comes last")
+        compare(S.combo("Win+Alt+;"), undefined, "punctuation differs between layouts")
+        compare(S.combo("Win+Alt+F25"), undefined)
+        compare(S.combo("Alt+Tab"), undefined, "Tab stays Windows': Alt+Tab while recording must not be the key")
+        compare(S.combo(5), undefined)
+    }
+
+    // A key press (RegisterHotKey's flags and a virtual-key code) as a
+    // combination, and back.
+    function test_combo_of_keys() {
+        compare(S.comboOf(8 | 1, 0x48), "Win+Alt+H")
+        compare(S.comboOf(8 | 1 | 4, 0x4B), "Win+Alt+Shift+K")
+        compare(S.comboOf(2, 0x0D), "Ctrl+Enter")
+        compare(S.comboOf(8, 0x70), "Win+F1")
+        compare(S.comboOf(8 | 1, 0x27), "Win+Alt+Right")
+        compare(S.comboOf(0, 0x48), "", "no modifier")
+        compare(S.comboOf(4, 0x48), "", "Shift alone")
+        compare(S.comboOf(8 | 1, 0xBA), "", "punctuation")
+        compare(S.keysOf("Win+Alt+H"), { mods: 9, vk: 0x48 })
+        compare(S.keysOf("Win+Alt+Shift+L"), { mods: 13, vk: 0x4C })
+        compare(S.keysOf("Ctrl+Alt+F12"), { mods: 3, vk: 0x7B })
+        compare(S.keysOf("Win+Alt+Space"), { mods: 9, vk: 0x20 })
+        compare(S.keysOf(""), { mods: 0, vk: 0 })
+        for (var i = 0; i < S.HOTKEYS.length; i++) {
+            var k = S.keysOf(S.HOTKEYS[i].key)
+            compare(S.comboOf(k.mods, k.vk), S.HOTKEYS[i].key, "every default goes there and back")
+        }
+    }
+
+    // The setting: only bindings that differ from their default, each a
+    // combination or none.
+    function test_hotkeys_setting() {
+        compare(S.hotkeys(undefined), undefined)
+        compare(S.hotkeys([]), undefined)
+        compare(S.hotkeys("not json"), undefined)
+        compare(S.hotkeys(""), {})
+        compare(S.hotkeys({ swap: "win+alt+n", left: "Win+Alt+H", nope: "Win+Alt+Q", right: "Shift+L", leftArrow: "" }),
+                { swap: "Win+Alt+N", leftArrow: "" }, "the default, unknown bindings and bad keys are left out")
+        compare(S.hotkeys('{"unstash": "Ctrl+Alt+Enter"}'), { unstash: "Ctrl+Alt+Enter" }, "`set hotkeys` JSON")
+        verify(S.sameHotkeys({}, { left: "Win+Alt+H" }))
+        verify(!S.sameHotkeys({}, { left: "Win+Alt+N" }))
+        compare(S.hotkeyOf({}, "swap"), "Win+Alt+J")
+        compare(S.hotkeyOf({ swap: "" }, "swap"), "")
+        compare(S.hotkeyOf({}, "nope"), "")
+        var list = S.hotkeyList({ swap: "Ctrl+Alt+N", rightArrow: "" })
+        compare(list.length, S.HOTKEYS.length)
+        compare(list.filter(function(b) { return b.id === "swap" })[0],
+                { id: "swap", action: "swap", key: "Ctrl+Alt+N", mods: 3, vk: 0x4E, tile: false })
+        compare(list.filter(function(b) { return b.id === "rightArrow" })[0].vk, 0, "none")
+        compare(list.filter(function(b) { return b.id === "tileUp" })[0],
+                { id: "tileUp", action: "tileUp", key: "Win+Alt+Shift+K", mods: 13, vk: 0x4B, tile: true })
+        compare(list.filter(function(b) { return b.id === "leftArrow" })[0].action, "left", "both keys stash left")
+        compare(S.withHotkey({ swap: "Win+Alt+N" }, "swap", "Win+Alt+J"), {}, "back to the default is not kept")
+        compare(S.withHotkey({}, "left", "Win+Alt+Y"), { left: "Win+Alt+Y" })
+        var given = { swap: "Win+Alt+N" }
+        S.withHotkey(given, "left", "")
+        compare(given, { swap: "Win+Alt+N" })
+    }
+
+    // Keys Windows keeps for itself, and keys another binding has.
+    function test_hotkey_refusal() {
+        compare(S.hotkeyRefusal({}, "swap", "Win+Alt+N"), "")
+        compare(S.hotkeyRefusal({}, "swap", "Win+Alt+J"), "", "its own key")
+        compare(S.hotkeyRefusal({}, "swap", ""), "", "none")
+        verify(S.hotkeyRefusal({}, "swap", "Win+Alt+K").indexOf("microphone") >= 0)
+        compare(S.hotkeyRefusal({}, "swap", "Win+Alt+H", { left: "stashing to the left" }),
+                "Win+Alt+H is already used for stashing to the left")
+        compare(S.hotkeyRefusal({ left: "Win+Alt+Y" }, "swap", "Win+Alt+H"), "", "free once left has another")
+        compare(S.hotkeyRefusal({}, "swap", "Win+Alt+Shift+H"), "Win+Alt+Shift+H is already used for tileLeft")
+    }
+
+    function test_pair_text() {
+        compare(S.pairText("Win+Alt+H", "Win+Alt+L"), "Win+Alt+H / L")
+        compare(S.pairText("Win+Alt+H", "Ctrl+Alt+L"), "Win+Alt+H / Ctrl+Alt+L")
+        compare(S.pairText("Win+Alt+H", ""), "Win+Alt+H")
+        compare(S.pairText("", ""), "")
+        compare(S.keyParts("Win+Alt+Enter"), ["Win", "Alt", "Enter"])
+        compare(S.keyParts(""), [])
+    }
 }

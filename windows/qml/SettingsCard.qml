@@ -14,6 +14,9 @@ Item {
     property url icon: ""             // an app's icon, in the glyph's place
     property string title: ""
     property string description: ""
+    // Something wrong with this row (a shortcut Windows won't give), under
+    // the description in the caution colour.
+    property string warning: ""
     property bool sub: false
     property bool clickable: false
     property bool roundTop: true
@@ -29,7 +32,7 @@ Item {
     activeFocusOnTab: clickable && enabled
     Accessible.role: clickable ? Accessible.Button : Accessible.Grouping
     Accessible.name: title
-    Accessible.description: description
+    Accessible.description: warning !== "" ? (description !== "" ? description + ". " : "") + warning : description
     Accessible.onPressAction: if (clickable) clicked()
     Keys.onSpacePressed: if (clickable) clicked()
     Keys.onReturnPressed: if (clickable) clicked()
@@ -124,6 +127,16 @@ Item {
             font.family: Theme.fontSans
             font.pixelSize: card.px(12)
             color: card.enabled ? Theme.app.winTextSecond : Theme.app.textDisabled
+        }
+        Text {
+            objectName: "cardWarning"
+            visible: card.warning !== ""
+            width: parent.width
+            text: card.warning
+            wrapMode: Text.Wrap
+            font.family: Theme.fontSans
+            font.pixelSize: card.px(12)
+            color: Theme.app.textCaution
         }
     }
 

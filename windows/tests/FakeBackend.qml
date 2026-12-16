@@ -67,7 +67,7 @@ QtObject {
     function reset() {
         clients = []; monitors = []; active = ""; files = ({})
         ops = []; moves = []; focuses = []; dialogs = ({}); tracking = ({})
-        lag = false; flying = []; badgeWatch = false; clips = ({})
+        lag = false; flying = []; badgeWatch = false; clips = ({}); hotkeyList = []; hotkeysTaken = []
     }
     function client(h) {
         for (var i = 0; i < clients.length; i++) if (clients[i].addr === h) return clients[i]
@@ -144,6 +144,11 @@ QtObject {
     function dialogInfo(h) { return dialogs[h] || ({}) }
     function focus(h) { focuses.push(h); raise(h, true); return true }
     function setTracking(t) { tracking = t }
+    // The shortcuts as last handed over (Settings.hotkeyList), and the ones
+    // a test says Windows refused.
+    property var hotkeyList: []
+    property var hotkeysTaken: []
+    function setHotkeys(list) { hotkeyList = JSON.parse(JSON.stringify(list)) }
     // The stashes shown as a strip at a shared edge, as last asked: hwnd -> [l, r, x, right].
     property var clips: ({})
     function setClips(c, ms) { clips = JSON.parse(JSON.stringify(c)) }

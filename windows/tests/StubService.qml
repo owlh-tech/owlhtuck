@@ -35,6 +35,7 @@ QtObject {
     property string pocketScreen: "cursor"
     property var disabledMonitors: []
     property var monitorSides: ({})
+    property var hotkeys: ({})
     property var exclude: ["steam\\.exe", "xboxgamebar\\.exe", "^game.*"]
     property int count: 3
     property int rememberedCount: 7
@@ -58,6 +59,7 @@ QtObject {
         if (k === "disabledMonitors")
             return Array.isArray(v) ? v.filter(function(x) { return typeof x === "string" }) : undefined
         if (k === "monitorSides") return Settings.monitorSides(v)
+        if (k === "hotkeys") return Settings.hotkeys(v)
         return Settings.valid(k, v)
     }
     function setValues(values) {

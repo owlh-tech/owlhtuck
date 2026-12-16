@@ -94,6 +94,7 @@ qt_add_qml_module(tuck-win
         qml/SettingsRail.qml
         qml/SettingsKeyboard.qml
         qml/KeyCaps.qml
+        qml/ShortcutRecorder.qml
         qml/MonitorPicker.qml
         qml/FluentToggle.qml
         qml/FluentSlider.qml

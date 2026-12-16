@@ -149,6 +149,10 @@ QtObject {
     // monitor key -> both | left | right (Settings.monitorSides). A monitor
     // not named has `sides`. Kept for unplugged monitors too.
     property var    monitorSides: ({})
+    // The shortcuts that differ from their defaults: binding -> key
+    // combination, "" for none (Settings.hotkeys). Registered by the hooks
+    // (_pushHotkeys).
+    property var    hotkeys: ({})
     // What each plain setting may hold, and its default: Settings.js.
 
     // ── Constants, in logical px; px() scales by the primary's DPI ──
@@ -300,6 +304,14 @@ QtObject {
                 if (ms === undefined || Settings.sameSides(ms, monitorSides)) continue
                 monitorSides = ms
                 ch.monitorSides = ms
+                any = true
+                continue
+            }
+            if (key === "hotkeys") {
+                var hk = Settings.hotkeys(values[key])
+                if (hk === undefined || Settings.sameHotkeys(hk, hotkeys)) continue
+                hotkeys = hk
+                _pushHotkeys()
                 any = true
                 continue
             }
@@ -692,6 +704,15 @@ QtObject {
         return "ok"
     }
 
+    // Every shortcut for `status`: binding -> its key ("" for none), with
+    // " (taken)" after one Windows refused.
+    function _hotkeyStatus() {
+        var out = {}, taken = Backend.hotkeysTaken || []
+        Settings.hotkeyList(hotkeys).forEach(function(b) {
+            out[b.id] = b.key + (taken.indexOf(b.id) >= 0 ? " (taken)" : "")
+        })
+        return out
+    }
     function status() {
         return {
             version: Backend.version || "",
@@ -699,6 +720,7 @@ QtObject {
             narrowFallback: narrowFallback, ratio: ratio, hairLeft: hairLeft, hairRight: hairRight,
             compact: compact, scale: s, primary: primaryId, pointer: _ptr, fullscreen: _fsMons,
             disabledMonitors: disabledMonitors, monitorSides: monitorSides, tiling: tiling, tiles: _tiles, mains: _mains,
+            hotkeys: _hotkeyStatus(),
             zones: zones, spines: spines, records: records
         }
     }
@@ -1009,6 +1031,11 @@ QtObject {
                               tiles: _tilingOn() ? _tileAddrs() : [], tiling: _tilingOn(),
                               borders: stashColor === "border",
                               borderColors: borderColors })
+    }
+    // The shortcuts, every binding with its key (Settings.hotkeyList). The
+    // hooks register them while the mode is on.
+    function _pushHotkeys() {
+        Backend.setHotkeys(Settings.hotkeyList(hotkeys))
     }
     property Connections _recordsWatch: Connections {
         target: root._model
@@ -3136,6 +3163,8 @@ QtObject {
         if (dm !== undefined && !Settings.sameMonitors(dm, disabledMonitors)) disabledMonitors = dm
         var sd = Settings.monitorSides(n.monitorSides)
         if (sd !== undefined && !Settings.sameSides(sd, monitorSides)) monitorSides = sd
+        var hk = Settings.hotkeys(n.hotkeys)
+        if (hk !== undefined && !Settings.sameHotkeys(hk, hotkeys)) { hotkeys = hk; _pushHotkeys() }
         if (n.sizeShares !== undefined) sizeMemory = Settings.shares(n.sizeShares)
         if (n.sizesByScreen !== undefined) sizeByScreen = Settings.sizesByScreen(n.sizesByScreen)
         if (m.legacySizes) _legacySizes = m.legacySizes
@@ -3198,6 +3227,7 @@ QtObject {
     // while we were down), put them back.
     function _boot() {
         _tray()
+        _pushHotkeys()
         if (_migrated) { _migrated = false; _save() }
         _query(function(st) {
             if (enabled) { _enable(st); return }
@@ -3216,6 +3246,7 @@ QtObject {
         d.borderColors = borderColors
         d.disabledMonitors = disabledMonitors
         d.monitorSides = monitorSides
+        d.hotkeys = hotkeys
         d.sizeShares = sizeMemory
         d.sizesByScreen = sizeByScreen
         if (_legacySizes) d.sizes = _legacySizes      // not converted yet: kept as they were

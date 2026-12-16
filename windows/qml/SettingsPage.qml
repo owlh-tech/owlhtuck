@@ -165,6 +165,106 @@ Item {
         return true
     }
 
+    // ── Shortcuts (Keyboard) ──────────────────────────────────────
+    // The draft's `hotkeys` is the whole map, as the service keeps it
+    // (Settings.hotkeys): only the bindings that differ from their default.
+    // How a refusal names the binding that has a key already.
+    readonly property var hotkeyUses: ({
+        left: "stashing to the left", leftArrow: "stashing to the left",
+        right: "stashing to the right", rightArrow: "stashing to the right",
+        unstash: "bringing the stash out", others: "stashing the others", swap: "swapping",
+        restoreAll: "putting all stashes back", tileLeft: "moving a tile left", tileDown: "moving a tile down",
+        tileUp: "moving a tile up", tileRight: "moving a tile right"
+    })
+    function hotkey(id) { return Settings.hotkeyOf(val("hotkeys"), id) }
+    function hotkeyChanged(id) { return hotkey(id) !== Settings.hotkeyOf({}, id) }
+    readonly property bool hotkeysChanged: Object.keys(val("hotkeys") || {}).length > 0
+    function putHotkey(id, c) {
+        var next = Settings.withHotkey(val("hotkeys") || {}, id, c)
+        var d = Object.assign({}, draft)
+        if (Settings.sameHotkeys(next, service.hotkeys || {})) delete d.hotkeys
+        else d.hotkeys = next
+        draft = d
+        _refuse(id, "")
+    }
+    function resetHotkeys() {
+        var d = Object.assign({}, draft)
+        if (Settings.sameHotkeys({}, service.hotkeys || {})) delete d.hotkeys
+        else d.hotkeys = {}
+        draft = d
+        refused = ({})
+    }
+    // A binding's warning: why the last key pressed for it was refused,
+    // else that Windows wouldn't register the key it has (another program
+    // has it). The second only for the key the hooks were given.
+    function hotkeyWarning(id) {
+        if (refused[id]) return refused[id]
+        var taken = backend && backend.hotkeysTaken ? backend.hotkeysTaken : []
+        if (taken.indexOf(id) >= 0 && hotkey(id) === Settings.hotkeyOf(service.hotkeys, id))
+            return "Another program has " + hotkey(id) + ", so it does nothing. Record another key"
+        return ""
+    }
+
+    // Recording: the binding whose new key is being waited for ("" for
+    // none). The keys come from tuck's keyboard hook (Backend.recordKeys),
+    // which keeps them from everything else, Windows' own shortcuts and
+    // tuck's included; Qt would never see most of them.
+    property string recording: ""
+    property var refused: ({})
+    function _refuse(id, why) {
+        var r = Object.assign({}, refused)
+        if (why) r[id] = why
+        else delete r[id]
+        refused = r
+    }
+    function startRecording(id) {
+        if (recording === id) { stopRecording(); return }
+        recording = id
+        _refuse(id, "")
+        if (backend) backend.recordKeys(true)
+    }
+    function stopRecording() {
+        if (recording === "") return
+        recording = ""
+        if (backend) backend.recordKeys(false)
+    }
+    // A key pressed while recording, with the modifiers held (RegisterHotKey's
+    // flags). Esc alone cancels, Backspace alone takes the key away. A key
+    // that can't be a shortcut keeps the recording going; one refused ends
+    // it, and the row says why and keeps its key.
+    function takeKey(mods, vk) {
+        var id = recording
+        if (id === "") return
+        if (mods === 0 && vk === 0x1B) { stopRecording(); return }
+        if (mods === 0 && vk === 0x08) { putHotkey(id, ""); stopRecording(); return }
+        var c = Settings.comboOf(mods, vk)
+        if (c === "") {
+            _refuse(id, "Hold Win, Ctrl or Alt with a letter, a digit, an F key, an arrow, Enter or Space")
+            return
+        }
+        var why = Settings.hotkeyRefusal(val("hotkeys"), id, c, hotkeyUses)
+        // tuck's own keys are let go while recording, so a key Windows won't
+        // give now is another program's.
+        if (!why && backend && !backend.hotkeyFree(mods, vk)) why = c + " is taken by another program"
+        stopRecording()
+        if (why) {
+            var now = hotkey(id)
+            _refuse(id, why + ". " + (now ? "It stays " + now : "It stays without a key"))
+            return
+        }
+        putHotkey(id, c)
+    }
+    Connections {
+        target: shell.backend
+        ignoreUnknownSignals: true
+        function onKeyRecorded(mods, vk) { shell.takeKey(mods, vk) }
+        function onRecordingEnded() { shell.recording = "" }
+    }
+    // Recording swallows every key, so it never outlasts the window's
+    // focus (onActiveChanged, below), the page (onCurrentChanged) or the
+    // window itself.
+    Component.onDestruction: stopRecording()
+
     // Reset to defaults: into the draft too, so it can be looked at first.
     function putDefaults() {
         for (var i = 0; i < Settings.RESET.length; i++) put(Settings.RESET[i], Settings.DEFAULTS[Settings.RESET[i]])
@@ -201,7 +301,10 @@ Item {
     Connections {
         target: shell.Window.window
         // Back from Windows' touchpad settings: the hint follows.
-        function onActiveChanged() { if (shell.backend && shell.Window.window.active) shell.backend.refreshTouchpad() }
+        function onActiveChanged() {
+            if (!shell.Window.window.active) shell.stopRecording()
+            else if (shell.backend) shell.backend.refreshTouchpad()
+        }
         function onActiveFocusItemChanged() {
             var w = shell.Window.window, it = w ? w.activeFocusItem : null, up = it
             while (up && up !== flick.contentItem) up = up.parent
@@ -224,7 +327,7 @@ Item {
         for (var i = 0; i < panes.length; i++) if (panes[i].title === title) { current = i; return true }
         return false
     }
-    onCurrentChanged: flick.contentY = 0
+    onCurrentChanged: { flick.contentY = 0; stopRecording() }
 
     HoverHandler { onPointChanged: scroll.poke() }
 

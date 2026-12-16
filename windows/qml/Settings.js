@@ -6,8 +6,8 @@
 
 // The plain settings, as `set <key> <value>`, settings.json and the settings
 // window take them: a range for numbers, the choices for strings, or "bool".
-// `enabled`, `exclude`, `disabledMonitors`, `monitorSides`, `borderColors`
-// and the remembered sizes are kept apart.
+// `enabled`, `exclude`, `disabledMonitors`, `monitorSides`, `borderColors`,
+// `hotkeys` and the remembered sizes are kept apart.
 var SPEC = {
     sides:           ["both", "left", "right"],
     ratio:           [0.10, 0.30],     // gutter width per side, of the usable width
@@ -24,7 +24,7 @@ var SPEC = {
     spineTitles:     "bool",           // a spine shows its window's title after the app's name
     badges:          "bool",           // a spine shows its app's unread count (its taskbar button's, or "(3)" in the title)
     clickHold:       "bool",
-    stashAppWindows: "bool",           // Win+Alt+H / L takes the app's other windows along
+    stashAppWindows: "bool",           // the keys that stash left / right take the app's other windows along
     shake:           "bool",           // a window shaken while dragged stashes the others
     fillNewWindows:  "bool",           // a new app window fills its stage; off, it keeps its app's size, centred there
     tiling:          "bool",           // the windows on a stage share it (dwindle), as on the Mac
@@ -330,6 +330,190 @@ function candidates(clients, isExcluded, nameOf) {
     }
     out.sort(function(p, q) { return p.name.localeCompare(q.name) || p.exe.localeCompare(q.exe) })
     return out
+}
+
+// ── Shortcuts ─────────────────────────────────────────────────────────
+// `hotkeys` in settings.json: binding -> key combination ("Win+Alt+H"), or
+// "" for none, only for the bindings that differ from their default. Each
+// binding is one key: stashing left has two (H and the arrow), both their
+// own. `action` is the command it runs (StashService.command); a `tile` one
+// is registered only while the stage tiles.
+var HOTKEYS = [
+    { id: "left",       action: "left",       key: "Win+Alt+H" },
+    { id: "leftArrow",  action: "left",       key: "Win+Alt+Left" },
+    { id: "right",      action: "right",      key: "Win+Alt+L" },
+    { id: "rightArrow", action: "right",      key: "Win+Alt+Right" },
+    { id: "unstash",    action: "unstash",    key: "Win+Alt+Enter" },
+    { id: "others",     action: "others",     key: "Win+Alt+Space" },
+    { id: "swap",       action: "swap",       key: "Win+Alt+J" },
+    { id: "restoreAll", action: "restoreAll", key: "Win+Alt+U" },
+    { id: "tileLeft",   action: "tileLeft",   key: "Win+Alt+Shift+H", tile: true },
+    { id: "tileDown",   action: "tileDown",   key: "Win+Alt+Shift+J", tile: true },
+    { id: "tileUp",     action: "tileUp",     key: "Win+Alt+Shift+K", tile: true },
+    { id: "tileRight",  action: "tileRight",  key: "Win+Alt+Shift+L", tile: true }
+]
+
+// The modifiers, in the order a combination is written, with RegisterHotKey's
+// flags (MOD_WIN, MOD_CONTROL, MOD_ALT, MOD_SHIFT).
+var MODS = [["Win", 8], ["Ctrl", 2], ["Alt", 1], ["Shift", 4]]
+var _MOD_ALIAS = { win: "Win", super: "Win", meta: "Win", ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift" }
+
+// The keys a shortcut can end in, by name, with their virtual-key codes.
+// Letters and digits are their own code. Punctuation is left out: its key
+// differs from one keyboard layout to the next.
+var _NAMED = { Left: 0x25, Up: 0x26, Right: 0x27, Down: 0x28, Enter: 0x0D, Space: 0x20,
+               Backspace: 0x08, Delete: 0x2E, Insert: 0x2D, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22 }
+var _KEY_ALIAS = { return: "Enter", del: "Delete", ins: "Insert", pgup: "PageUp", pgdn: "PageDown" }
+
+// Keys Windows 11 keeps for itself without saying so (RegisterHotKey hands
+// them out, and then both act): the shortcut is refused with the reason.
+var SYSTEM_KEYS = {
+    "Win+Alt+K": "Windows mutes the microphone with it",
+    "Win+Alt+R": "Xbox Game Bar records with it",
+    "Win+Alt+G": "Xbox Game Bar records the last moments with it",
+    "Win+Alt+T": "Xbox Game Bar shows its recording timer with it",
+    "Win+Alt+B": "Windows switches HDR with it",
+    "Win+Alt+D": "Windows shows the date and time with it"
+}
+
+// The virtual-key code of a key's name, or 0.
+function vkOf(name) {
+    if (/^[A-Z0-9]$/.test(name)) return name.charCodeAt(0)
+    var f = /^F([1-9]|1[0-9]|2[0-4])$/.exec(name)
+    if (f) return 0x6F + Number(f[1])
+    return _NAMED.hasOwnProperty(name) ? _NAMED[name] : 0
+}
+// A key's name from its virtual-key code, or "".
+function keyOfVk(vk) {
+    if ((vk >= 0x41 && vk <= 0x5A) || (vk >= 0x30 && vk <= 0x39)) return String.fromCharCode(vk)
+    if (vk >= 0x70 && vk <= 0x87) return "F" + (vk - 0x6F)
+    for (var n in _NAMED) if (_NAMED[n] === vk) return n
+    return ""
+}
+
+// A combination as written ("win+alt+return", "Ctrl + Shift + F5") in its
+// one spelling ("Win+Alt+Enter"); "" stays "" (none); undefined if it isn't
+// one. It ends in exactly one key and needs Win, Ctrl or Alt: Shift alone
+// would take a letter from every program.
+function combo(s) {
+    if (typeof s !== "string") return undefined
+    var t = s.trim()
+    if (t === "") return ""
+    var parts = t.split("+").map(function(p) { return p.trim() })
+    var mods = {}, key = ""
+    for (var i = 0; i < parts.length; i++) {
+        var low = parts[i].toLowerCase()
+        if (_MOD_ALIAS.hasOwnProperty(low)) { mods[_MOD_ALIAS[low]] = true; continue }
+        if (key !== "" || i !== parts.length - 1) return undefined
+        var k = _KEY_ALIAS.hasOwnProperty(low) ? _KEY_ALIAS[low] : null
+        if (!k) {
+            k = parts[i].length === 1 ? parts[i].toUpperCase() : parts[i].charAt(0).toUpperCase() + parts[i].slice(1)
+            for (var n in _NAMED) if (n.toLowerCase() === low) k = n
+            if (/^f[0-9]+$/.test(low)) k = "F" + low.slice(1)
+        }
+        if (!vkOf(k)) return undefined
+        key = k
+    }
+    if (key === "" || !(mods.Win || mods.Ctrl || mods.Alt)) return undefined
+    var out = []
+    for (var m = 0; m < MODS.length; m++) if (mods[MODS[m][0]]) out.push(MODS[m][0])
+    out.push(key)
+    return out.join("+")
+}
+// The combination a key press makes: RegisterHotKey's modifier flags and
+// the key's code. "" for a key that can't be a shortcut.
+function comboOf(mods, vk) {
+    var key = keyOfVk(vk)
+    if (!key) return ""
+    var out = []
+    for (var m = 0; m < MODS.length; m++) if (mods & MODS[m][1]) out.push(MODS[m][0])
+    out.push(key)
+    return combo(out.join("+")) || ""
+}
+// A combination as RegisterHotKey takes it: { mods, vk }; vk 0 for none.
+function keysOf(c) {
+    c = combo(c)
+    if (!c) return { mods: 0, vk: 0 }
+    var parts = c.split("+"), mods = 0
+    for (var i = 0; i < parts.length - 1; i++)
+        for (var m = 0; m < MODS.length; m++) if (MODS[m][0] === parts[i]) mods |= MODS[m][1]
+    return { mods: mods, vk: vkOf(parts[parts.length - 1]) }
+}
+
+function _binding(id) {
+    for (var i = 0; i < HOTKEYS.length; i++) if (HOTKEYS[i].id === id) return HOTKEYS[i]
+    return null
+}
+
+// A hotkeys map from outside (settings.json's object, or `set hotkeys`
+// JSON), with what isn't a binding and a combination (or "") left out, and
+// whatever says the default dropped. Undefined if `v` isn't a map at all.
+function hotkeys(v) {
+    if (v === undefined || v === null) return undefined
+    if (typeof v === "string") {
+        var t = v.trim()
+        if (t === "") return {}
+        try { v = JSON.parse(t) } catch (e) { return undefined }
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v)) return undefined
+    var out = {}
+    for (var id in v) {
+        var b = _binding(id), c = combo(v[id])
+        if (b && c !== undefined && c !== b.key) out[id] = c
+    }
+    return out
+}
+// Two hotkeys maps that give every binding the same key.
+function sameHotkeys(a, b) {
+    for (var i = 0; i < HOTKEYS.length; i++)
+        if (hotkeyOf(a, HOTKEYS[i].id) !== hotkeyOf(b, HOTKEYS[i].id)) return false
+    return true
+}
+// The combination a binding has: its own in `map`, else its default.
+function hotkeyOf(map, id) {
+    var b = _binding(id)
+    if (!b) return ""
+    return map && map.hasOwnProperty(id) ? map[id] : b.key
+}
+// Every binding as the hooks register it: [{ id, action, key, mods, vk,
+// tile }]; a binding without a key has vk 0.
+function hotkeyList(map) {
+    return HOTKEYS.map(function(b) {
+        var k = hotkeyOf(map, b.id), r = keysOf(k)
+        return { id: b.id, action: b.action, key: k, mods: r.mods, vk: r.vk, tile: !!b.tile }
+    })
+}
+// One binding given a combination ("" for none): the new map. A combination
+// that is the default is not kept.
+function withHotkey(map, id, c) {
+    var out = {}
+    for (var k in (map || {})) if (k !== id) out[k] = map[k]
+    var b = _binding(id)
+    if (b && c !== b.key) out[id] = c
+    return out
+}
+// Why `c` can't be binding `id`'s key with the others as in `map`: Windows
+// keeps it, or another binding has it (`names`: id -> how the settings
+// window names it). "" when it can.
+function hotkeyRefusal(map, id, c, names) {
+    if (!c) return ""
+    if (SYSTEM_KEYS.hasOwnProperty(c)) return c + ": " + SYSTEM_KEYS[c]
+    for (var i = 0; i < HOTKEYS.length; i++) {
+        var o = HOTKEYS[i].id
+        if (o !== id && hotkeyOf(map, o) === c)
+            return c + " is already used for " + (names && names[o] ? names[o] : o)
+    }
+    return ""
+}
+// A combination as key caps: "Win+Alt+H" -> ["Win", "Alt", "H"].
+function keyParts(c) { return c ? c.split("+") : [] }
+// Two combinations as one text: "Win+Alt+H / L" when only their last key
+// differs, else "Win+Alt+H / Ctrl+L"; one of them alone if the other is none.
+function pairText(a, b) {
+    if (!a || !b) return a || b || ""
+    var pa = a.split("+"), pb = b.split("+")
+    if (pa.slice(0, -1).join("+") === pb.slice(0, -1).join("+")) return a + " / " + pb[pb.length - 1]
+    return a + " / " + b
 }
 
 // ── Border colours ────────────────────────────────────────────────────

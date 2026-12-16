@@ -55,6 +55,9 @@ class Backend : public QObject, public QAbstractNativeEventFilter
     // for a newer one (Updates.h), which asks only when told to.
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QObject *updates READ updates CONSTANT)
+    // The shortcuts Windows refused to register, by binding id (another
+    // program has the key). Known only while the mode is on.
+    Q_PROPERTY(QStringList hotkeysTaken READ hotkeysTaken NOTIFY hotkeysTakenChanged)
 
 public:
     explicit Backend(QObject *parent = nullptr);
@@ -71,6 +74,7 @@ public:
     Tray *tray() { return &m_notifyArea; }
     QString version() const { return QStringLiteral(TUCK_VERSION); }
     QObject *updates() { return &m_updates; }
+    QStringList hotkeysTaken() const { return m_hotkeysTaken; }
 
     // ── QML → C++ ─────────────────────────────────────────────────────
     // Every eligible-looking top-level window and the monitors (Windows.h).
@@ -98,6 +102,16 @@ public:
     // (`borderColors`, lowercase exe -> "#rrggbb"; StashBorders.h). A
     // zone's own `byCenter` (its monitor is wide) stands over the global one.
     Q_INVOKABLE void setTracking(const QVariantMap &t);
+    // The shortcuts (Settings.hotkeyList): [{ id, action, mods, vk, tile }],
+    // registered while the mode is on; a hotkey sends `action`.
+    Q_INVOKABLE void setHotkeys(const QVariantList &list);
+    // Recording a shortcut in the settings window (Hooks::record): every
+    // key pressed comes as keyRecorded and goes nowhere else. Ends by
+    // itself after 30 s, should the window never say so.
+    Q_INVOKABLE void recordKeys(bool on);
+    // Whether Windows would give tuck this key now (RegisterHotKey, let go
+    // at once). Asked while recording, when tuck's own are let go.
+    Q_INVOKABLE bool hotkeyFree(int mods, int vk);
     Q_INVOKABLE void resetPointer();
     // With "activate a window by hovering over it" on, Windows puts the
     // pointer on a window picked with Alt+Tab, where the window is then: a
@@ -206,6 +220,12 @@ signals:
     // A stage window shaken while dragged.
     void shaken(const QString &hwnd);
     void hotkey(const QString &name);
+    void hotkeysTakenChanged();
+    // While recording (recordKeys): a key with the modifiers held, as
+    // RegisterHotKey's flags (MOD_WIN 8, MOD_CONTROL 2, MOD_ALT 1, MOD_SHIFT 4).
+    void keyRecorded(int mods, int vk);
+    // A recording that ended without being told to (the 30 s ran out).
+    void recordingEnded();
     void swap(const QString &hwnd);
     // A 3-finger swipe, lifted: "left" or "right", its movement in mm, y down.
     void touchSwipe(const QString &dir, double dx, double dy);
@@ -312,6 +332,8 @@ private:
     // The user's own Snap setting while tuck has Snap off (snap.json holds
     // it too).
     std::optional<bool> m_snapWas;
+    QStringList m_hotkeysTaken;
+    QTimer m_recordT;               // ends a recording nobody ended
     Status m_status;
     Tray m_notifyArea;
     Updates m_updates{ QStringLiteral(TUCK_VERSION) };

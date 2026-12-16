@@ -99,7 +99,7 @@ monitor connected it says so), **Apps** (apps that are never stashed, and your o
 app colours; Add app lists the apps with a window open), **Rail** (the rail,
 its position, the Start button, where Pocket opens, hiding the taskbar) and
 **Keyboard** (Win+Alt+H / L taking the app's windows, and every shortcut
-tuck listens to, drawn as keys).
+tuck listens to: click one, press the new keys, Apply).
 A preview at the top of Gutters and Stashes (ported from the Mac version) draws the
 gutters, the rail, the taskbar and five stashes with the shell's own
 geometry, on this screen or a common size (an ultrawide, a 4K at 150 %, a
@@ -121,6 +121,9 @@ Everything tuck-win draws follows Windows. The rail, its panels, the
 hairline, the spines, the tray owl and Pocket follow the Windows mode (as the
 taskbar and Start do); the settings window follows the app mode (as Settings
 does). A change applies at once.
+
+The keys below are the defaults; each can be changed on the Keyboard page
+(Win+Alt+click excepted).
 
 | Keys | |
 | --- | --- |
@@ -155,8 +158,12 @@ never own a stage either. The details are in
 [docs/WINDOWS.md](../docs/WINDOWS.md).
 
 Win+Alt+K, the plan's obvious swap key, is Windows 11's microphone mute.
-Hotkeys are registered only while the mode is on; any that another app owns
-are named in the log.
+Hotkeys are registered only while the mode is on. A new key is recorded
+through tuck's keyboard hook, so Windows' own shortcuts don't take it first;
+one Windows or another program keeps (Win+Alt+K, Xbox Game Bar's keys, or
+any key RegisterHotKey refuses) or that another shortcut has is refused, and
+the row says why. One another program takes later is named on its row, in
+`status` and in the log.
 
 On a Precision Touchpad, swipe 3 fingers toward a side and lift to stash the
 focused window there; the swipe's angle picks the height it lands at (aim at
@@ -281,7 +288,9 @@ records, even with the mode off), `toggle`, `enable 0|1`,
   colours), `pocketScreen` (cursor | primary | a monitor's key: where
   Pocket opens), `disabledMonitors` (monitor device paths tuck is off on),
   `monitorSides` (monitor device path -> both | left | right, for the
-  monitors whose gutters differ from `sides`),
+  monitors whose gutters differ from `sides`), `hotkeys` (shortcut ->
+  keys, such as `{"swap": "Win+Alt+N"}`, only those that differ from the
+  defaults; "" for none),
   `hideTaskbar`, `exclude` (process names as regular expressions; Windows'
   own shell is always left alone on top of these), `sizesByScreen` (remembered
   sizes in px, per app and screen size), `sizeShares` (sizes remembered

@@ -13,6 +13,10 @@ Column {
                                  "spineTitles", "badges", "stashColor", "motionMs"]
     function px(v) { return Math.round(v * Theme.appScale) }
     spacing: px(3)
+    // The keys that stash left and right, as applied (Windows sends the
+    // real ones): "Win+Alt+H / L".
+    readonly property string sideKeys: Settings.pairText(Settings.hotkeyOf(page.service.hotkeys, "left"),
+                                                         Settings.hotkeyOf(page.service.hotkeys, "right"))
 
     // ── About ──────────────────────────────────────────────────
     // The version (Version.h, from CMakeLists.txt) and the update check
@@ -143,7 +147,8 @@ Column {
         title: "Touchpad swipes"
         description: pane.page.backend && pane.page.backend.threeFingerFree
             ? "Swipe with 3 fingers toward a side to stash the focused window, back to bring it out"
-            : "Set Three-finger gestures > Swipes to Nothing in Windows' touchpad settings to use them, or have Windows send Win+Alt+H / L"
+            : "Set Three-finger gestures > Swipes to Nothing in Windows' touchpad settings to use them, or have Windows send "
+              + (pane.sideKeys || "tuck's keys for stashing to a side")
         FluentButton {
             anchors.verticalCenter: parent.verticalCenter
             visible: pane.page.backend !== null && !pane.page.backend.threeFingerFree

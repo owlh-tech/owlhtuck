@@ -177,6 +177,20 @@ Backend::Backend(QObject *parent) : QObject(parent)
     };
     ev.shaken = [=](HWND h) { post([=] { emit shaken(H(h)); }); };
     ev.hotkey = [=](const QString &n) { post([=] { emit hotkey(n); }); };
+    ev.hotkeysTaken = [=](const QStringList &ids) {
+        post([=] {
+            if (ids == m_hotkeysTaken) return;
+            m_hotkeysTaken = ids;
+            emit hotkeysTakenChanged();
+        });
+    };
+    ev.recorded = [=](UINT mods, UINT vk) { post([=] { emit keyRecorded(int(mods), int(vk)); }); };
+    m_recordT.setSingleShot(true);
+    m_recordT.setInterval(30000);
+    connect(&m_recordT, &QTimer::timeout, this, [this] {
+        m_hooks.record(false);
+        emit recordingEnded();
+    });
     ev.swap = [=](HWND h) { post([=] { emit swap(H(h)); }); };
     ev.gone = [=](HWND h, bool destroyed) { post([=] { emit windowGone(H(h), destroyed); }); };
     ev.foreground = [=](HWND h) { post([=] { emit foreground(H(h)); }); };
@@ -350,6 +364,34 @@ void Backend::setTracking(const QVariantMap &t)
         if (c.isValid()) own.insert(it.key().toLower(), c);
     }
     m_borders.sync(m_stashes, t.value("borders", true).toBool(), own);
+}
+
+void Backend::setHotkeys(const QVariantList &list)
+{
+    std::vector<Hooks::Binding> out;
+    for (const QVariant &v : list) {
+        const QVariantMap m = entry(v);
+        const QString id = m.value("id").toString(), action = m.value("action").toString();
+        if (id.isEmpty() || action.isEmpty()) continue;
+        out.push_back({ id, action, UINT(m.value("mods").toInt()), UINT(m.value("vk").toInt()), m.value("tile").toBool() });
+    }
+    m_hooks.setHotkeys(std::move(out));
+}
+
+void Backend::recordKeys(bool on)
+{
+    if (on) m_recordT.start();
+    else m_recordT.stop();
+    m_hooks.record(on);
+}
+
+bool Backend::hotkeyFree(int mods, int vk)
+{
+    // An id no binding uses (they count from 1), on this thread's queue.
+    constexpr int probe = 0xBFFF;
+    if (!vk || !RegisterHotKey(nullptr, probe, UINT(mods) | MOD_NOREPEAT, UINT(vk))) return false;
+    UnregisterHotKey(nullptr, probe);
+    return true;
 }
 
 void Backend::resetPointer() { m_hooks.resetPointer(); }

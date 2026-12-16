@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import TuckWin
+import "../qml/Settings.js" as Settings
 
 // The settings page with a stand-in service (StubService.qml), offscreen:
 // it loads without a warning, has its pages in the Mac's order with the
@@ -92,14 +93,160 @@ TestCase {
         compare(_titles(), ["Rail", "Position", "Start button opens", "Start button colour", "Hide the taskbar"])
         _show("Keyboard")
         compare(_titles(), ["Win+Alt+H / L takes all the app's windows",
-                            "Stash to the left / right",
+                            "Stash to the left", "Stash to the right",
                             "Bring the stash out, or leave the window alone on its stage",
                             "Stash all the others", "Swap a stash and the stage", "Put all stashes back",
                             "Swap the stash you click and the stage",
-                            "Move a tile left, down, up or right"])
+                            "Move a tile left", "Move a tile down", "Move a tile up", "Move a tile right",
+                            "Reset all shortcuts"])
+        compare(_cards()[0].description, "Its other windows on the same stage go to the same side. Win+Alt+Left / Right too")
         var caps = _all(page, function(c) { return c.objectName === "keyCaps" && c.visible })
-        compare(caps[0].keys, ["Win", "Alt", "H", "/", "L"])
-        compare(caps[0].Accessible.name, "Win+Alt+H or L")
+        compare(caps[0].keys, ["Win", "Alt", "H"])
+        compare(caps[0].Accessible.name, "Win+Alt+H")
+        compare(caps[1].keys, ["Win", "Alt", "Left"])
+    }
+
+    // ── Shortcuts ───────────────────────────────────────────────
+    // A stand-in for Backend's part in recording: the keys Windows won't
+    // give (`busy`, as combinations), the ones it refused to register.
+    Component {
+        id: keysC
+        QtObject {
+            property var monitors: []
+            property bool touchpad: false
+            property bool threeFingerFree: true
+            property string version: "0.0.0"
+            property var updates: null
+            property bool autostart: false
+            property var hotkeysTaken: []
+            property var busy: []
+            property var recordCalls: []
+            signal keyRecorded(int mods, int vk)
+            signal recordingEnded()
+            function recordKeys(on) { recordCalls = recordCalls.concat([on]) }
+            function hotkeyFree(mods, vk) {
+                for (var i = 0; i < busy.length; i++) {
+                    var k = Settings.keysOf(busy[i])
+                    if (k.mods === mods && k.vk === vk) return false
+                }
+                return true
+            }
+            function refreshTouchpad() {}
+            function openSettings(p) {}
+        }
+    }
+    readonly property int win: 8
+    readonly property int alt: 1
+    readonly property int shift: 4
+    function _keyboard() {
+        var b = createTemporaryObject(keysC, tc)
+        page.backend = b
+        _show("Keyboard")
+        return b
+    }
+    function _card(title) { return _cards().filter(function(c) { return c.title === title })[0] }
+
+    // Click, press the new keys, Apply.
+    function test_record_and_apply() {
+        var b = _keyboard()
+        var r = findChild(page, "recorder_swap")
+        verify(r)
+        mouseClick(r)
+        compare(page.recording, "swap")
+        compare(b.recordCalls, [true], "the hook records, tuck's own keys let go")
+        compare(_card("Swap a stash and the stage").description, "Esc cancels, Backspace removes the key")
+        b.keyRecorded(win | alt, 0x4E)                     // Win+Alt+N
+        compare(page.recording, "")
+        compare(b.recordCalls, [true, false])
+        compare(page.hotkey("swap"), "Win+Alt+N")
+        compare(page.draft.hotkeys, { swap: "Win+Alt+N" })
+        compare(svc.hotkeys, {}, "nothing until Apply")
+        verify(findChild(page, "reset_swap").visible)
+        mouseClick(findChild(page, "applyButton"))
+        compare(svc.hotkeys, { swap: "Win+Alt+N" })
+        compare(page.pending, 0)
+        // Back to the default on that row, and it is the setting's again.
+        waitForRendering(page)
+        mouseClick(findChild(page, "reset_swap"))
+        compare(page.hotkey("swap"), "Win+Alt+J")
+        compare(page.draft.hotkeys, {})
+    }
+
+    // A key that is taken is refused, and the row keeps its key.
+    function test_taken_key_is_refused() {
+        var b = _keyboard()
+        b.busy = ["Ctrl+Alt+T"]
+        page.startRecording("swap")
+        b.keyRecorded(win | alt, 0x4B)                     // Win+Alt+K: the microphone
+        compare(page.hotkey("swap"), "Win+Alt+J")
+        compare(page.recording, "")
+        var w = _card("Swap a stash and the stage").warning
+        verify(w.indexOf("microphone") >= 0, w)
+        verify(w.indexOf("It stays Win+Alt+J") >= 0, w)
+        page.startRecording("swap")
+        compare(_card("Swap a stash and the stage").warning, "", "a new try starts clean")
+        b.keyRecorded(win | alt, 0x48)                     // Win+Alt+H: stashing left has it
+        compare(_card("Swap a stash and the stage").warning,
+                "Win+Alt+H is already used for stashing to the left. It stays Win+Alt+J")
+        page.startRecording("swap")
+        b.keyRecorded(2 | alt, 0x54)                       // another program has Ctrl+Alt+T
+        verify(_card("Swap a stash and the stage").warning.indexOf("taken by another program") >= 0)
+        compare(page.pending, 0, "nothing drafted")
+    }
+
+    // A key that can't be one keeps the recording going; Esc cancels,
+    // Backspace removes the key.
+    function test_record_keys_of_its_own() {
+        var b = _keyboard()
+        page.startRecording("leftArrow")
+        b.keyRecorded(0, 0x48)                             // H alone
+        compare(page.recording, "leftArrow", "still waiting")
+        verify(_card("Stash to the left").warning.indexOf("Hold Win, Ctrl or Alt") >= 0)
+        b.keyRecorded(0, 0x1B)                             // Esc
+        compare(page.recording, "")
+        compare(page.hotkey("leftArrow"), "Win+Alt+Left")
+        page.startRecording("leftArrow")
+        b.keyRecorded(0, 0x08)                             // Backspace
+        compare(page.hotkey("leftArrow"), "")
+        compare(_cards()[0].description, "Its other windows on the same stage go to the same side. Win+Alt+Right too")
+        var none = _all(findChild(page, "recorder_leftArrow"), function(c) { return c.text === "None" && c.visible })
+        compare(none.length, 1)
+        // Clicked again while recording, it stops.
+        page.startRecording("right")
+        page.startRecording("right")
+        compare(page.recording, "")
+        // Showing another page ends a recording too.
+        page.startRecording("right")
+        _show("General")
+        compare(page.recording, "")
+        compare(b.recordCalls[b.recordCalls.length - 1], false)
+    }
+
+    // A key moved off one row is free for another; Reset all puts every
+    // key back.
+    function test_swap_keys_and_reset_all() {
+        var b = _keyboard()
+        page.startRecording("left")
+        b.keyRecorded(win | alt, 0x59)                     // Win+Alt+Y
+        page.startRecording("swap")
+        b.keyRecorded(win | alt, 0x48)                     // Win+Alt+H, free now
+        compare(page.draft.hotkeys, { left: "Win+Alt+Y", swap: "Win+Alt+H" })
+        compare(_cards()[0].title, "Win+Alt+Y / L takes all the app's windows")
+        verify(findChild(page, "resetHotkeys").enabled)
+        mouseClick(findChild(page, "resetHotkeys"))
+        compare(page.pending, 0)
+        verify(!findChild(page, "resetHotkeys").enabled)
+    }
+
+    // A key Windows refused to register says so on its row, until the row
+    // gets another.
+    function test_taken_after_apply() {
+        var b = _keyboard()
+        b.hotkeysTaken = ["others"]
+        verify(_card("Stash all the others").warning.indexOf("Another program has Win+Alt+Space") >= 0)
+        compare(_card("Stash to the left").warning, "")
+        page.putHotkey("others", "Win+Alt+O")
+        compare(_card("Stash all the others").warning, "", "the new key isn't known to be taken")
     }
 
     // The keyboard goes through the pages too, and comes back to the top.

@@ -30,6 +30,7 @@ QtObject {
     readonly property color winTextSecond:   light ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.786)
     readonly property color winTextThird:    light ? Qt.rgba(0, 0, 0, 0.447) : Qt.rgba(1, 1, 1, 0.544)
     readonly property color textDisabled:    light ? Qt.rgba(0, 0, 0, 0.361) : Qt.rgba(1, 1, 1, 0.363)
+    readonly property color textCaution:     light ? "#9d5d00" : "#fce100"   // SystemFillColorCaution
 
     // ── Fills and strokes ────────────────────────────────────────────
     // SubtleFillColorSecondary / Tertiary: a list row or icon button under

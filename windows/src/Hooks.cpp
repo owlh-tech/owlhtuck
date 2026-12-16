@@ -21,29 +21,13 @@ enum : UINT {
     MsgOnTop,
     MsgParked,
     MsgJump,
+    MsgHotkeys,
+    MsgRecorded,
 };
 
-// Win+Alt plus a key, as in tuck's stash.lua; `swap` is new here. The
-// arrows are the side keys too, as on the Mac.
-struct Hotkey { int id; UINT vk; const char *name; };
-const Hotkey kHotkeys[] = {
-    { 1, 'H', "left" },
-    { 2, 'L', "right" },
-    { 7, VK_LEFT, "left" },
-    { 8, VK_RIGHT, "right" },
-    { 3, VK_RETURN, "unstash" },
-    { 4, VK_SPACE, "others" },
-    { 5, 'U', "restoreAll" },
-    { 6, 'J', "swap" },
-};
-// Win+Alt+Shift plus a key, only while the stage tiles: the focused tile
-// goes that way among the others.
-const Hotkey kTileHotkeys[] = {
-    { 11, 'H', "tileLeft" },
-    { 12, 'J', "tileDown" },
-    { 13, 'K', "tileUp" },
-    { 14, 'L', "tileRight" },
-};
+// The shortcuts come from the setting `hotkeys` (Settings.js has the
+// bindings and their defaults: Win+Alt plus a key, as in tuck's stash.lua,
+// and Win+Alt+Shift plus a key for the tiles).
 
 constexpr int PT_MS = 50, PT_TICKS = 3;
 constexpr int DRAG_MS = 16;
@@ -52,15 +36,26 @@ constexpr int TRAVEL = 80;   // how far a stash must have been dragged before th
 
 bool down(int vk) { return GetAsyncKeyState(vk) & 0x8000; }
 
-QString keyName(UINT vk)
+bool modifierKey(DWORD vk)
 {
     switch (vk) {
-    case VK_RETURN: return QStringLiteral("Return");
-    case VK_SPACE: return QStringLiteral("Space");
-    case VK_LEFT: return QStringLiteral("Left");
-    case VK_RIGHT: return QStringLiteral("Right");
-    default: return QString(QChar(vk));
+    case VK_LWIN: case VK_RWIN: case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT:
+    case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: case VK_MENU: case VK_LMENU: case VK_RMENU:
+        return true;
+    default:
+        return false;
     }
+}
+
+// The modifiers held now, as RegisterHotKey's flags.
+UINT heldMods()
+{
+    UINT m = 0;
+    if (down(VK_LWIN) || down(VK_RWIN)) m |= MOD_WIN;
+    if (down(VK_CONTROL)) m |= MOD_CONTROL;
+    if (down(VK_MENU)) m |= MOD_ALT;
+    if (down(VK_SHIFT)) m |= MOD_SHIFT;
+    return m;
 }
 bool switcher(HWND h);   // Picks, below
 
@@ -104,6 +99,21 @@ void Hooks::setTracking(const Tracking &t)
 }
 
 void Hooks::resetPointer() { PostThreadMessageW(m_tid, MsgReset, 0, 0); }
+
+void Hooks::setHotkeys(std::vector<Binding> b)
+{
+    {
+        std::lock_guard<std::mutex> g(m_mx);
+        m_bindings = std::move(b);
+    }
+    PostThreadMessageW(m_tid, MsgHotkeys, 0, 0);
+}
+
+void Hooks::record(bool on)
+{
+    if (m_recording.exchange(on) == on) return;
+    PostThreadMessageW(m_tid, MsgHotkeys, 0, 0);
+}
 
 // TUCK_OFF (a comma list, for finding which part of tuck causes a
 // misbehaviour): mousehook, keyhook, winevents leave that hook out.
@@ -287,11 +297,19 @@ void Hooks::noteForeground()
 void Hooks::onMessage(MSG &msg)
 {
     switch (msg.message) {
-    case WM_HOTKEY:
-        for (auto &k : kHotkeys)
-            if (int(msg.wParam) == k.id && m_ev.hotkey) m_ev.hotkey(QString::fromLatin1(k.name));
-        for (auto &k : kTileHotkeys)
-            if (int(msg.wParam) == k.id && m_ev.hotkey) m_ev.hotkey(QString::fromLatin1(k.name));
+    case WM_HOTKEY: {
+        const size_t i = size_t(msg.wParam) - 1;
+        if (!m_recording && i < m_registered.size() && m_ev.hotkey) m_ev.hotkey(m_registered[i].action);
+        break;
+    }
+    case MsgHotkeys:
+        syncHotkeys();
+        break;
+    case MsgRecorded:
+        // The key never got there, so the modifiers' release would be taken
+        // alone: Win's opens Start, Alt's puts the window in its menu.
+        if (msg.wParam & (MOD_WIN | MOD_ALT)) Windows::sendUnassignedKey();
+        if (m_ev.recorded) m_ev.recorded(UINT(msg.wParam), UINT(msg.lParam));
         break;
     case MsgReset:
         m_sent = {};
@@ -353,29 +371,33 @@ void Hooks::stopTimer(HANDLE t, bool &on)
     on = false;
 }
 
+// What should be registered: every binding with a key while the mode is on,
+// the tile ones only while the stage tiles, none while a shortcut is being
+// recorded. Registered afresh only when that changes, which a change of the
+// tracking alone (sent with every stash) never does.
 void Hooks::syncHotkeys()
 {
-    bool want = m_enabled;
-    if (want != m_hotkeys) {
-        m_hotkeys = want;
-        for (auto &k : kHotkeys) {
-            if (!want) { UnregisterHotKey(nullptr, k.id); continue; }
-            if (!RegisterHotKey(nullptr, k.id, MOD_WIN | MOD_ALT | MOD_NOREPEAT, k.vk) && m_ev.log)
-                m_ev.log(QStringLiteral("hotkey Win+Alt+%1 (%2) is taken by another app")
-                             .arg(keyName(k.vk), QString::fromLatin1(k.name)));
-        }
+    std::vector<Binding> want;
+    if (m_enabled && !m_recording) {
+        std::lock_guard<std::mutex> g(m_mx);
+        for (const auto &b : m_bindings)
+            if (b.vk && (!b.tile || m_tiling)) want.push_back(b);
     }
-    // The tile keys come and go with the setting, on their own: the others
-    // stay registered as they are.
-    want = m_enabled && m_tiling;
-    if (want == m_tileKeys) return;
-    m_tileKeys = want;
-    for (auto &k : kTileHotkeys) {
-        if (!want) { UnregisterHotKey(nullptr, k.id); continue; }
-        if (!RegisterHotKey(nullptr, k.id, MOD_WIN | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, k.vk) && m_ev.log)
-            m_ev.log(QStringLiteral("hotkey Win+Alt+Shift+%1 (%2) is taken by another app")
-                         .arg(QString(QChar(k.vk)), QString::fromLatin1(k.name)));
+    if (want == m_registered) return;
+    for (size_t i = 0; i < m_registered.size(); ++i) UnregisterHotKey(nullptr, int(i) + 1);
+    m_registered = std::move(want);
+    QStringList taken;
+    for (size_t i = 0; i < m_registered.size(); ++i) {
+        const Binding &b = m_registered[i];
+        if (RegisterHotKey(nullptr, int(i) + 1, b.mods | MOD_NOREPEAT, b.vk)) continue;
+        taken << b.id;
+        if (m_ev.log) m_ev.log(QStringLiteral("hotkey %1 (mods %2, key %3) is taken by another app")
+                                   .arg(b.id).arg(b.mods).arg(b.vk));
     }
+    // Recording lets go of them all; that says nothing about who has them.
+    if (m_recording || taken == m_taken) return;
+    m_taken = taken;
+    if (m_ev.hotkeysTaken) m_ev.hotkeysTaken(taken);
 }
 
 // ── The low-level mouse hook: keep it tiny ─────────────────────────────
@@ -402,6 +424,26 @@ LRESULT CALLBACK Hooks::mouseProc(int code, WPARAM wp, LPARAM lp)
 // hook again, a beat later so we land after theirs.
 LRESULT CALLBACK Hooks::keyProc(int code, WPARAM wp, LPARAM lp)
 {
+    // Recording a shortcut: the first key that is no modifier is the
+    // shortcut, whatever else would take it, and goes nowhere; nor does its
+    // release. Input tuck sends itself (sendUnassignedKey) is no key press.
+    if (code == HC_ACTION && s_self && s_self->m_recording) {
+        const auto *k = reinterpret_cast<KBDLLHOOKSTRUCT *>(lp);
+        if (!(k->flags & LLKHF_INJECTED) && !modifierKey(k->vkCode)) {
+            if (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN) {
+                if (s_self->m_recVk != k->vkCode)
+                    PostThreadMessageW(s_self->m_tid, MsgRecorded, WPARAM(heldMods()), LPARAM(k->vkCode));
+                s_self->m_recVk = k->vkCode;
+                return 1;
+            }
+            if (k->vkCode == s_self->m_recVk) { s_self->m_recVk = 0; return 1; }
+        }
+    } else if (code == HC_ACTION && s_self && s_self->m_recVk && (wp == WM_KEYUP || wp == WM_SYSKEYUP)
+               && reinterpret_cast<KBDLLHOOKSTRUCT *>(lp)->vkCode == s_self->m_recVk) {
+        // The key that ended a recording comes up after it: it never went down.
+        s_self->m_recVk = 0;
+        return 1;
+    }
     if (code == HC_ACTION && s_self && s_self->m_enabled && (wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN)) {
         DWORD vk = reinterpret_cast<KBDLLHOOKSTRUCT *>(lp)->vkCode;
         bool win = vk == VK_LWIN || vk == VK_RWIN, alt = vk == VK_LMENU || vk == VK_RMENU;

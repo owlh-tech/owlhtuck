@@ -4,6 +4,7 @@
 #include "ShakeDetector.h"
 
 #include <QString>
+#include <QStringList>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -53,6 +54,15 @@ public:
     struct Drop {
         HWND hwnd; int x, y, moved, cx, cy, maxd, ax, ay, w0, h0; bool armed, resized, maximized0;
     };
+    // A shortcut (the setting `hotkeys`, Settings.js): RegisterHotKey's
+    // modifiers and key, and the command it sends. A `tile` one is
+    // registered only while the stage tiles; vk 0 is none.
+    struct Binding {
+        QString id, action;
+        UINT mods = 0, vk = 0;
+        bool tile = false;
+        bool operator==(const Binding &) const = default;
+    };
     struct Events {
         std::function<void(HWND, const QString &)> pointer;      // hwnd or null; on | stage | edge
         std::function<void(HWND)> pressed;                        // a stash, or null: a press elsewhere
@@ -66,6 +76,12 @@ public:
         std::function<void(const Drop &)> dropped;
         std::function<void(HWND)> shaken;                         // shaken while dragged (ShakeDetector.h)
         std::function<void(const QString &)> hotkey;
+        // The bindings Windows refused to register (another program has the
+        // key), by id, whenever that changes.
+        std::function<void(const QStringList &)> hotkeysTaken;
+        // While recording: a key pressed, with the modifiers held
+        // (RegisterHotKey's flags). It went no further.
+        std::function<void(UINT, UINT)> recorded;
         std::function<void(HWND)> swap;                           // Win+Alt+click on a stash
         std::function<void(HWND, bool)> gone;                     // destroyed, or hidden
         std::function<void(HWND)> foreground, minimized, maximized;
@@ -98,6 +114,13 @@ public:
     void setTracking(const Tracking &t);
     // What is under the pointer changed without it moving: report afresh.
     void resetPointer();
+    // The shortcuts to register (while the mode is on).
+    void setHotkeys(std::vector<Binding> b);
+    // Recording a shortcut (the settings window): tuck's own shortcuts let
+    // go, and every key pressed with no other key down is reported
+    // (`recorded`) and kept from everything else, Windows' own shortcuts
+    // included. Modifiers alone pass.
+    void record(bool on);
 
 private:
     static LRESULT CALLBACK mouseProc(int code, WPARAM wp, LPARAM lp);
@@ -167,7 +190,11 @@ private:
     std::mutex m_mx;
     Tracking m_t;                     // guarded by m_mx
     std::atomic<bool> m_tiling{ false };
-    bool m_hotkeys = false, m_tileKeys = false;   // what is registered now
+    std::vector<Binding> m_bindings;  // guarded by m_mx: what the setting says
+    std::vector<Binding> m_registered; // hook thread: what is registered now, id = index + 1
+    QStringList m_taken;              // hook thread: the ones Windows refused, last told
+    std::atomic<bool> m_recording{ false };
+    DWORD m_recVk = 0;                // hook thread: the key a recording swallowed, until it comes up
     HHOOK m_mouse = nullptr;
     HANDLE m_topTimer = nullptr;      // one-shot: put the mouse hook back on top
 
