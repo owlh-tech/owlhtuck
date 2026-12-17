@@ -1,12 +1,15 @@
 #!/bin/zsh
 # Bygger och signerar .build/OwlhTuck.app. Används av make-app.sh (installera här) och package.sh (.dmg).
 #   scripts/build-app.sh VERSION [flaggor till swift build]
+# VERSION "dev" är ett lokalt bygge: appen visar dev-ÅÅÅÅ.MM.DD och uppdateringskollen jämför inte med den.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ID=com.owlhtuck.OwlhTuck
 VERSION=${1:?version saknas}
 shift
+BUILD=$(date +%Y.%m.%d)
+[[ $VERSION == dev ]] && VERSION=dev-$BUILD
 APP=.build/OwlhTuck.app
 
 swift build -c release "$@"
@@ -36,7 +39,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>CFBundleName</key><string>OwlhTuck</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$BUILD</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

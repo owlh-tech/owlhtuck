@@ -1,11 +1,11 @@
 #!/bin/zsh
 # Bygger dist/OwlhTuck-VERSION.dmg för både Apple silicon och Intel: öppna, dra appen till Program.
-#   scripts/package.sh [VERSION]
+#   scripts/package.sh VERSION      (som taggen utan v, t.ex. 0.2.0; uppdateringskollen jämför med den)
 # Inte notariserad än: den som laddar ner den måste välja "Öppna ändå" första gången (LÄS MIG i avbilden).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION=${1:-0.1.0}
+VERSION=${1:?version saknas, t.ex. 0.2.0}
 STAGE=.build/dmg
 DMG=dist/OwlhTuck-$VERSION.dmg
 

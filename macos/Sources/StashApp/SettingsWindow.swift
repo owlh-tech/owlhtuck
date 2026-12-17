@@ -92,6 +92,9 @@ final class SettingsStore: ObservableObject {
 
     func forgetSizes() { controller.forgetSizes() }
 
+    /// Uppdateringskollen. Lever med fönstret, så svaret står kvar tills nästa tryck.
+    let updates = Updates()
+
     init(_ c: StashController) {
         controller = c
         s = c.settings
@@ -216,6 +219,8 @@ struct GeneralPane: View {
 
     var body: some View {
         Pane(store: store) {
+            AboutSection(updates: store.updates)
+
             Section {
                 Toggle(isOn: $store.launchAtLogin) { Row("Starta vid inloggning", "power", .green) }
                     .disabled(!LoginItem.inApp)
@@ -256,6 +261,54 @@ struct GeneralPane: View {
                 Spacer()
                 Button("Återställ standard") { store.reset() }
             }
+        }
+    }
+}
+
+/// Om, överst i Allmänt: versionen, uppdateringskollen, releaserna och licensen. Som Om-kortet på
+/// Windows. GitHub tillfrågas bara när knappen trycks.
+private struct AboutSection: View {
+    @ObservedObject var updates: Updates
+
+    var body: some View {
+        Section("Om") {
+            LabeledContent {
+                HStack {
+                    if case .done(.newer(let r)) = updates.state { Link("Öppna releasesidan", destination: URL(string: r.url) ?? Updates.releasesPage).buttonStyle(.borderedProminent) }
+                    if case .done(.local(let r)) = updates.state { Link("Öppna releasesidan", destination: URL(string: r.url) ?? Updates.releasesPage).buttonStyle(.bordered) }
+                    Button("Leta efter uppdateringar") { updates.check() }
+                        .disabled(updates.state == .checking)
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("OwlhTuck \(Updates.version ?? "från repot")")
+                        Text(status).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            LabeledContent {
+                Link("Öppna releaser", destination: Updates.releasesPage).buttonStyle(.bordered)
+            } label: {
+                Row("Alla versioner, med vad som ändrats", "clock.arrow.circlepath", .gray)
+            }
+            LabeledContent {
+                Link("Öppna licensen", destination: Updates.licence).buttonStyle(.bordered)
+            } label: {
+                Row("MIT. Copyright (c) 2026 Lucas Halvarsson och Oliwer Weber", "doc.text", .gray)
+            }
+        }
+    }
+
+    private var status: String {
+        switch updates.state {
+        case .idle: return "Letar bara efter uppdateringar när du ber om det"
+        case .checking: return "Letar efter uppdateringar..."
+        case .done(.current): return "Senaste versionen"
+        case .done(.newer(let r)): return "OwlhTuck \(r.version) finns"
+        case .done(.local(let r)): return "Lokalt bygge, jämförs inte. Senaste releasen är \(r.version)"
+        case .done(.failed(let why)): return "Gick inte att leta efter uppdateringar. \(why)"
         }
     }
 }

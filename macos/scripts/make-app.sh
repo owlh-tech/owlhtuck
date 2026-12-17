@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 ID=com.owlhtuck.OwlhTuck
 APP=.build/OwlhTuck.app
-scripts/build-app.sh "$(date +%Y.%m.%d)"
+scripts/build-app.sh dev
 
 # Program om det går att skriva dit, annars ~/Program.
 DEST=/Applications
