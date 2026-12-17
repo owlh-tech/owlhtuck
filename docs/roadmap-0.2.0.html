@@ -251,7 +251,7 @@ const T = [
         "Turn sentences built from pieces (such as the monitor counts on the Gutters page) into whole sentences with placeholders.",
         "Key names stay as they are (Win, Alt, Enter)."],
   mac: ["Move every user-facing string to English in the code, marked for translation, and read the translations from the same <code>i18n/</code> files as Windows (<code>i18n/README.md</code> has the plan). Not a String Catalog: that would be a second set, for the Mac only.",
-        "Swedish becomes a translation: <code>i18n/sv.json</code>, which already holds the Mac app's own Swedish words.",
+        "Swedish becomes a translation in <code>i18n/sv.json</code>. Today that file holds the Windows texts, translated with the Mac app's words, not the Mac app's own texts. A Mac text worded in English exactly as on Windows is already translated; <code>python i18n/check.py --sync</code> adds the rest, empty, to be filled in from the Swedish the Mac app has now.",
         "The settings window, the welcome window and the menu follow the system language."],
   accept: ["Switching the language changes every visible string, on both apps.", "A string missing from a translation shows in English, not as a blank or a key."],
   note: "Every other ticket adds strings, so doing this late means touching those files twice." },
