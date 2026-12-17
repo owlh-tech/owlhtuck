@@ -393,15 +393,17 @@ const T = [
 // revision takes it over; notes, the order and added tickets are kept.
 // Keys: st "ticket.platform", tk "ticket.platform.task", ac "ticket.check".
 const BASE = {
-  rev: "2026-12-16i",
-  st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done", "7.win": "done", "8.win": "done", "9.win": "done", "10.win": "done" },
+  rev: "2026-12-17a",
+  st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done", "7.win": "done", "8.win": "done", "9.win": "done", "10.win": "done",
+        "5.mac": "done", "6.mac": "done" },
   tk: { "11.win.0": true,
+        "5.mac.0": true, "6.mac.0": true, "6.mac.1": true,
         "1.win.0": true, "1.win.1": true, "1.win.2": true, "1.win.3": true,
         "7.win.0": true, "7.win.1": true, "7.win.2": true, "7.win.3": true, "7.win.4": true,
         "8.win.0": true, "8.win.1": true, "8.win.2": true, "8.win.3": true, "8.win.4": true, "8.win.5": true, "8.win.6": true,
         "9.win.0": true, "9.win.1": true, "9.win.2": true, "9.win.3": true, "9.win.4": true,
         "10.win.0": true, "10.win.1": true, "10.win.2": true, "10.win.3": true },
-  ac: { "11.0": true, "1.0": true, "1.1": true, "1.2": true }, prio: {}, ms: {}
+  ac: { "11.0": true, "1.0": true, "1.1": true, "1.2": true, "5.1": true }, prio: {}, ms: {}
 };
 const KEY = "owlhtuck-plan-0.2.0";
 let S = { rev: "", st: {}, tk: {}, ac: {}, prio: {}, ms: {}, notes: {}, order: [], custom: [], extra: {} };
