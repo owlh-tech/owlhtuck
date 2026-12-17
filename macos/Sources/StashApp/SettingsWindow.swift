@@ -298,7 +298,7 @@ final class SettingsStore: ObservableObject {
                 ?? NSWorkspace.shared.runningApplications.first { $0.localizedName == r.app }
             iconColors[key] = .some(app?.icon.flatMap(SpineOverlay.iconColor))
         }
-        return iconColors[key]!! ?? RGB(r: 0.35, g: 0.37, b: 0.40)
+        return (iconColors[key] ?? nil) ?? RGB(r: 0.35, g: 0.37, b: 0.40)
     }
 
     // MARK: Appar
