@@ -357,15 +357,23 @@ const T = [
   accept: ["Every page of both apps in Portuguese, with no clipped text.", "A native speaker has approved the translation.", "The translator is credited in the release notes and the About card, if they want that."] },
 
 { id: 12, ms: "m4", prio: "must", size: "S", deps: [1, 5, 6, 7, 8, 10],
+  decided: "The beta goes out for both apps, Windows and the Mac, under one tag.", decidedOn: "2026-12-17",
   title: "Beta build for outside testing",
-  one: "0.2.0-beta, before the release, with the translation.",
-  today: ["The fixes and the translation both need outside eyes. Finding a problem after the release is the outcome to avoid."],
+  one: "0.2.0-beta for Windows and the Mac, under one tag, before the release.",
+  today: ["The fixes and the translation both need outside eyes. Finding a problem after the release is the outcome to avoid.",
+          "Windows has #1 and #5 to #10 on <code>windows-version-updates</code>, and its version is already <code>0.2.0-beta</code>.",
+          "The Mac has #5 and #6 on <code>macos-version-updates</code>, which is built on the Windows branch. #7, #8, #9 and #10 are not done on the Mac yet, so its beta has the old shortcuts and preview and is in Swedish only."],
   win: ["Set the version in <code>windows/CMakeLists.txt</code> to <code>0.2.0-beta</code> and tag it <code>v0.2.0-beta</code>: the update check (#6) never offers a tag with a suffix. GitHub's pre-release box is not what keeps it back; every release up to 0.1.5 has it ticked.",
         "A short note with the build: what changed; what to try (drag to the middle, both gutters on two monitors); the link to the translation PR.",
         "Ask for <code>status</code> output whether or not anything looks wrong.",
         "One round of fixes before the release."],
-  mac: null,
-  accept: ["The beta has been run outside the team and the results are in."] },
+  mac: ["Build the dmg from the same commit as the Windows installer: <code>scripts/package.sh 0.2.0-beta</code> in <code>macos/</code>. The settings then say 0.2.0-beta.",
+        "Add it to the <code>v0.2.0-beta</code> release as <code>OwlhTuck-mac.dmg</code>, the name earlier releases used.",
+        "In the note with the build: what is new on the Mac (the About section and the update check), and that changeable shortcuts, the new preview and the language setting are on Windows only in this beta.",
+        "One round of fixes before the release."],
+  accept: ["The beta has been run outside the team and the results are in.",
+           "The Mac beta shows 0.2.0-beta in the settings and has been run outside the team."],
+  note: "Tag a commit that has both apps' work: <code>macos-version-updates</code> holds <code>windows-version-updates</code>, or merge both to main first and tag there." },
 
 { id: 13, ms: "m4", prio: "must", size: "S", deps: [12],
   title: "Release 0.2.0, Windows and Mac together",
@@ -549,7 +557,7 @@ function drawTicket() {
         ${t.custom ? `<button class="ghost" id="dDel">Delete ticket</button>` : ""}
         ${t.deps.length ? `<span>Needs ${t.deps.map(x => "#" + x).join(", ")}${w.length ? " (waiting for " + w.map(x => "#" + x).join(", ") + ")" : " (all done)"}</span>` : ""}
       </div>
-      ${t.decided ? `<div class="note"><b>Decided 2026-12-16.</b> ${t.decided}</div>` : ""}
+      ${t.decided ? `<div class="note"><b>Decided ${t.decidedOn || "2026-12-16"}.</b> ${t.decided}</div>` : ""}
       ${t.spec ? `<h3>Behaviour, the same on both platforms</h3><ul>${t.spec.map(x => "<li>" + x + "</li>").join("")}</ul>` : ""}
       ${t.today.length ? `<h3>Today</h3><ul>${t.today.map(x => "<li>" + x + "</li>").join("")}</ul>` : ""}
       <h3>Work</h3>
