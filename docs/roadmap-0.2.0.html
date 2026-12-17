@@ -362,7 +362,7 @@ const T = [
   one: "0.2.0-beta for Windows and the Mac, under one tag, before the release.",
   today: ["The fixes and the translation both need outside eyes. Finding a problem after the release is the outcome to avoid.",
           "Windows has #1 and #5 to #10 on <code>windows-version-updates</code>, and its version is already <code>0.2.0-beta</code>.",
-          "The Mac has #5 and #6 on <code>macos-version-updates</code>, which is built on the Windows branch. #7, #8, #9 and #10 are still to do on the Mac; the beta waits for them, so both apps go out alike.",
+          "The Mac has #3 and #5 to #10 on <code>macos-version-updates</code>, which is built on the Windows branch, so both apps go out alike. Its <code>OwlhTuck-0.2.0-beta.dmg</code> is built from f6fb8d6 and waits for the release. The Portuguese for the Mac's own texts waits for the same review as Windows'.",
           "Open, for Oliwer to decide: which commit <code>v0.2.0-beta</code> is tagged from."],
   win: ["Set the version in <code>windows/CMakeLists.txt</code> to <code>0.2.0-beta</code> and tag it <code>v0.2.0-beta</code>: the update check (#6) never offers a tag with a suffix. GitHub's pre-release box is not what keeps it back; every release up to 0.1.5 has it ticked.",
         "A short note with the build: what changed; what to try (drag to the middle, both gutters on two monitors); the link to the translation PR.",
@@ -402,11 +402,13 @@ const T = [
 // revision takes it over; notes, the order and added tickets are kept.
 // Keys: st "ticket.platform", tk "ticket.platform.task", ac "ticket.check".
 const BASE = {
-  rev: "2026-12-17a",
+  rev: "2026-12-17b",
   st: { "11.win": "done", "5.win": "done", "6.win": "done", "1.win": "done", "7.win": "done", "8.win": "done", "9.win": "done", "10.win": "done",
-        "5.mac": "done", "6.mac": "done" },
+        "5.mac": "done", "6.mac": "done", "7.mac": "done", "8.mac": "done", "9.mac": "done", "3.mac": "done", "10.mac": "doing" },
   tk: { "11.win.0": true,
         "5.mac.0": true, "6.mac.0": true, "6.mac.1": true,
+        "7.mac.0": true, "7.mac.1": true, "8.mac.0": true, "8.mac.1": true, "8.mac.2": true, "8.mac.3": true, "8.mac.4": true,
+        "9.mac.0": true, "9.mac.1": true, "9.mac.2": true, "3.mac.0": true, "10.mac.0": true,
         "1.win.0": true, "1.win.1": true, "1.win.2": true, "1.win.3": true,
         "7.win.0": true, "7.win.1": true, "7.win.2": true, "7.win.3": true, "7.win.4": true,
         "8.win.0": true, "8.win.1": true, "8.win.2": true, "8.win.3": true, "8.win.4": true, "8.win.5": true, "8.win.6": true,
