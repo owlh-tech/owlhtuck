@@ -33,10 +33,10 @@ final class Updates: ObservableObject {
             let http = (response as? HTTPURLResponse)?.statusCode ?? 0
             if let error {
                 NSLog("[updates] could not check: \(error.localizedDescription)")
-                answer = .failed("Ingen kontakt med GitHub")
+                answer = .failed(.noConnection)
             } else if http != 200 {
                 NSLog("[updates] GitHub answered \(http)")
-                answer = .failed("GitHub svarade \(http)")
+                answer = .failed(.http(http))
             } else {
                 answer = UpdateCheck.answer(data ?? Data(), running: Self.version)
                 NSLog("[updates] running \(Self.version ?? "local") answer \(answer)")

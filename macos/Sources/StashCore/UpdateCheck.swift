@@ -73,14 +73,22 @@ public enum UpdateCheck {
         case current(Release)              // senaste versionen
         case newer(Release)                // en nyare finns
         case local(Release)                // lokalt bygge: inget att jämföra, men den nyaste finns
-        case failed(String)                // gick inte att kolla, och varför
+        case failed(Failure)               // gick inte att kolla, och varför
+    }
+
+    /// Varför. Texten sätts av appen, på språket som gäller.
+    public enum Failure: Equatable {
+        case noConnection                  // inget svar alls
+        case http(Int)                     // GitHub svarade med en annan status än 200
+        case unreadable                    // svaret var inte en lista med releaser
+        case noMacRelease                  // ingen release har en dmg
     }
 
     public static func answer(_ data: Data, running: String?) -> Answer {
         guard let list = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else {
-            return .failed("GitHubs svar gick inte att läsa")
+            return .failed(.unreadable)
         }
-        guard let newest = newestMac(list) else { return .failed("Ingen release har en Mac-version") }
+        guard let newest = newestMac(list) else { return .failed(.noMacRelease) }
         guard isRelease(running), let running else { return .local(newest) }
         return compare(newest.version, running) > 0 ? .newer(newest) : .current(newest)
     }

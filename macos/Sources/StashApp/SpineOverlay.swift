@@ -23,8 +23,11 @@ final class SpineOverlay {
         return c ?? Self.plain
     }
 
+    /// Appens färg ur ikonen, som taggen får den (mörkad för vit text). Nil: ikonen har ingen färg.
+    static func iconColor(_ image: NSImage) -> RGB? { pixels(of: image).flatMap(dominantColor(rgba:)).map { spineFill($0) } }
+
     /// Ikonen nerskalad till 32 x 32, som RGBA utan förmultiplicerad alfa (det `dominantColor` vill ha).
-    private static func pixels(of image: NSImage) -> [UInt8]? {
+    static func pixels(of image: NSImage) -> [UInt8]? {
         let n = 32
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8,
                                          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,

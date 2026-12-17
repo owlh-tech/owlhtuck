@@ -60,8 +60,8 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testAnswerFails() {
-        XCTAssertEqual(UpdateCheck.answer(Data("nej".utf8), running: "0.2.0"), .failed("GitHubs svar gick inte att läsa"))
+        XCTAssertEqual(UpdateCheck.answer(Data("nej".utf8), running: "0.2.0"), .failed(.unreadable))
         XCTAssertEqual(UpdateCheck.answer(json([release("v0.2.0", ["OwlhTuck-Setup.exe"])]), running: "0.2.0"),
-                       .failed("Ingen release har en Mac-version"))
+                       .failed(.noMacRelease))
     }
 }

@@ -112,7 +112,9 @@ def main():
         wrong = [t for t in found if have.get(t) and placeholders(have[t]) != placeholders(t.split(" @")[0])]
         if sync:
             out = {t: have.get(t, "") for t in found}
-            path.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+            # open() and not write_text(..., newline=): the Python that comes with macOS is 3.9
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
             print(f"{code}: written, {len(missing)} added, {len(unused)} dropped, "
                   f"{len([t for t in out if not out[t]])} without a translation")
         else:

@@ -99,11 +99,15 @@ Rules for the code, on any platform:
 - Not translated: key names, product names, log lines, the output of `tuck-win
   status` (it goes into bug reports), names the system gives (apps, monitors).
 
-**macOS** (not built yet). The plan, so the set stays one: mark each text as
-`L("English text")` in Swift, where `L` looks the text up in the same JSON file for
-the language in effect and falls back to the English, and have
-`scripts/build-app.sh` copy this folder into the bundle's resources. `check.py`
-already reads `macos/Sources` for `L("...")`, so both apps' texts land in the same
-files. A text that both apps word the same is translated once. `%1` placeholders
-are filled by `L`'s arguments. Apple's String Catalog is left out for the same
-reason as Qt's `.ts` files.
+**macOS** (`macos/Sources/StashApp/I18n.swift`). Texts are marked `L("English text")` in
+Swift; `L` looks the text up in the JSON file for the language in effect and falls back
+to the English. A text with a changing part is one text with a placeholder,
+`L("Open %1").arg(name)`, as on Windows; a second string literal right after the text is
+its note (`L("Left", "key")` is looked up as `"Left @key"`), so a placeholder's value is
+never written as a literal there. `scripts/build-app.sh` copies the language files into
+the app's Resources; run from the repository, the app reads them from this folder. To
+try a file without building: copy it to `~/Library/Application Support/OwlhTuck/i18n/`
+under the same name, then pick the language under Settings > General > Language and
+press Apply. A text both apps word the same is translated once, so the Mac's English
+follows Windows' wherever the meaning is the same. Apple's String Catalog is left out
+for the same reason as Qt's `.ts` files.

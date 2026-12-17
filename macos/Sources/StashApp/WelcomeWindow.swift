@@ -50,18 +50,18 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 72, height: 72)
-            Text("Välkommen till OwlhTuck").font(.title2.bold())
-            Text("OwlhTuck flyttar dina fönster, och det kräver behörigheten Hjälpmedel. Slå på OwlhTuck i listan så sätter den igång: fönstret du använder stannar på scenen och de andra läggs längs kanterna.")
+            Text(L("Welcome to OwlhTuck")).font(.title2.bold())
+            Text(L("OwlhTuck moves your windows, and that needs the Accessibility permission. Turn OwlhTuck on in the list and it starts: the window you use stays on the stage and the others are kept along the edges."))
                 .multilineTextAlignment(.center).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Öppna Hjälpmedel…") {
+            Button(L("Open Accessibility…")) {
                 AX.requestTrust()        // lägger appen i listan
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
-            Button("Jag har slagit på den") { missing = !check() }.buttonStyle(.link)
+            Button(L("I have turned it on")) { missing = !check() }.buttonStyle(.link)
             if missing {
-                Text("Den är inte på än. Står den redan på: ta bort OwlhTuck ur listan med minus och lägg till den igen.")
+                Text(L("It is not on yet. If it already is: remove OwlhTuck from the list with minus and add it again."))
                     .font(.caption).foregroundStyle(.orange).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }

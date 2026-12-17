@@ -19,6 +19,9 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/OwlhTuck" "$APP/Contents/MacOS/OwlhTuck"
 cp Sources/StashApp/Resources/*.png "$APP/Contents/Resources/"
+# Översättningarna, samma filer som Windows (i18n/README.md). Bara språkfilerna, inte verktygen.
+mkdir -p "$APP/Contents/Resources/i18n"
+cp ../i18n/*.json "$APP/Contents/Resources/i18n/"
 
 # Appikonen: alla storlekar macOS vill ha, ur assets/AppIcon.png (1024 px).
 ICONSET=.build/AppIcon.iconset

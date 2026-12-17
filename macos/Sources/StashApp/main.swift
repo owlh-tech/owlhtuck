@@ -7,7 +7,6 @@ import StashCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var status: NSStatusItem!
     private var controller: StashController?     // nil tills Hjälpmedel är påslaget
-    private var hotkeys: Hotkeys!
     private var mouseTap: MouseTap!
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -23,7 +22,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func start() {
         guard controller == nil else { return }
         controller = StashController()
-        hotkeys = Hotkeys()
         mouseTap = MouseTap(onSwapClick: { [weak self] in self?.controller?.swapAtPointer() ?? false },
                             onClick: { [weak self] p in self?.controller?.clicked(at: p) },
                             onDoubleClick: { [weak self] p in self?.controller?.doubleClicked(at: p) ?? false })
@@ -32,20 +30,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mouseTap.onUp = { [weak self] p in self?.controller?.mouseUp(at: p) }
         mouseTap.onCancel = { [weak self] in self?.controller?.cancelDrag() }
 
-        let cmdAlt = cmdKey | optionKey
-        hotkeys.bind(key: kVK_ANSI_H, mods: cmdAlt)        { [weak self] in self?.controller?.stashFocused(side: .left) }
-        hotkeys.bind(key: kVK_LeftArrow, mods: cmdAlt)     { [weak self] in self?.controller?.stashFocused(side: .left) }
-        hotkeys.bind(key: kVK_ANSI_L, mods: cmdAlt)        { [weak self] in self?.controller?.stashFocused(side: .right) }
-        hotkeys.bind(key: kVK_RightArrow, mods: cmdAlt)    { [weak self] in self?.controller?.stashFocused(side: .right) }
-        hotkeys.bind(key: kVK_Return, mods: cmdAlt)        { [weak self] in self?.controller?.toggleFocused() }
-        hotkeys.bind(key: kVK_ANSI_M, mods: cmdAlt)        { [weak self] in if let w = AX.focusedWindow() { self?.controller?.stashOthers(keep: w) } }
-        hotkeys.bind(key: kVK_ANSI_J, mods: cmdAlt)        { [weak self] in self?.controller?.swapFocused() }
-        hotkeys.bind(key: kVK_ANSI_U, mods: cmdAlt)        { [weak self] in self?.controller?.unstashAll() }
-        // Tiling: byt ruta med grannen (vim-riktningar, som ⌘⌥H/L)
-        hotkeys.bind(key: kVK_ANSI_H, mods: cmdAlt | shiftKey) { [weak self] in self?.controller?.moveFocusedTile(.left) }
-        hotkeys.bind(key: kVK_ANSI_J, mods: cmdAlt | shiftKey) { [weak self] in self?.controller?.moveFocusedTile(.down) }
-        hotkeys.bind(key: kVK_ANSI_K, mods: cmdAlt | shiftKey) { [weak self] in self?.controller?.moveFocusedTile(.up) }
-        hotkeys.bind(key: kVK_ANSI_L, mods: cmdAlt | shiftKey) { [weak self] in self?.controller?.moveFocusedTile(.right) }
+        // Tangenterna är inställningen `hotkeys`; id som på Windows (Shortcuts i StashCore).
+        let c = { [weak self] in self?.controller }
+        Hotkeys.shared.start([
+            "left": { c()?.stashFocused(side: .left) }, "leftArrow": { c()?.stashFocused(side: .left) },
+            "right": { c()?.stashFocused(side: .right) }, "rightArrow": { c()?.stashFocused(side: .right) },
+            "unstash": { c()?.toggleFocused() },
+            "others": { if let w = AX.focusedWindow() { c()?.stashOthers(keep: w) } },
+            "swap": { c()?.swapFocused() },
+            "restoreAll": { c()?.unstashAll() },
+            // Tiling: byt ruta med grannen (vim-riktningar, som ⌘⌥H/L)
+            "tileLeft": { c()?.moveFocusedTile(.left) }, "tileDown": { c()?.moveFocusedTile(.down) },
+            "tileUp": { c()?.moveFocusedTile(.up) }, "tileRight": { c()?.moveFocusedTile(.right) },
+        ])
 
         LoginItem.enableOnFirstLaunch()
     }
@@ -55,9 +52,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Startad direkt ur avbilden: behörigheten och inloggningsobjektet hade pekat på en plats som försvinner.
     private func askToMove() {
         let a = NSAlert()
-        a.messageText = "Dra OwlhTuck till Program först"
-        a.informativeText = "Öppna den sedan därifrån. Den kan inte köras direkt ur den nedladdade filen."
-        a.addButton(withTitle: "Avsluta")
+        a.messageText = L("Drag OwlhTuck to Applications first")
+        a.informativeText = L("Then open it from there. It can't run straight from the downloaded file.")
+        a.addButton(withTitle: L("Quit"))
         NSApp.activate(ignoringOtherApps: true)
         a.runModal()
         NSApp.terminate(nil)
@@ -75,21 +72,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             status.button?.title = "⫶"
         }
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Stasha vänster  ⌘⌥H", action: #selector(stashLeft), keyEquivalent: "")
-        menu.addItem(withTitle: "Stasha höger  ⌘⌥L", action: #selector(stashRight), keyEquivalent: "")
-        menu.addItem(withTitle: "Stasha alla andra  ⌘⌥M", action: #selector(stashOthers), keyEquivalent: "")
-        menu.addItem(withTitle: "Avstasha allt  ⌘⌥U", action: #selector(unstashAll), keyEquivalent: "")
+        status.menu = NSMenu()
+        fillMenu()
+        // Språket eller tangenterna ändrades: menyn skrivs om.
+        for n in [Notification.Name.languageChanged, .hotkeysChanged] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.fillMenu() }
+        }
+    }
+
+    /// Menyns rader, på språket som gäller och med kortkommandona som de är inställda.
+    private func fillMenu() {
+        guard let menu = status.menu else { return }
+        menu.removeAllItems()
+        func item(_ title: String, _ action: Selector, hotkey: String? = nil) {
+            let i = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            i.target = self
+            if let id = hotkey, let c = Hotkeys.shared.combo(id), let k = Self.keyEquivalent(c) {
+                i.keyEquivalent = k
+                i.keyEquivalentModifierMask = Self.modifierMask(c)
+            }
+        }
+        item(L("Stash left"), #selector(stashLeft), hotkey: "left")
+        item(L("Stash right"), #selector(stashRight), hotkey: "right")
+        item(L("Stash all the others"), #selector(stashOthers), hotkey: "others")
+        item(L("Restore all"), #selector(unstashAll), hotkey: "restoreAll")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Stäng av läget", action: #selector(modeOff), keyEquivalent: "")
-        menu.addItem(withTitle: "Inställningar…", action: #selector(openSettings), keyEquivalent: ",")
+        item(L("Turn the mode off"), #selector(modeOff))
+        item(L("Settings…"), #selector(openSettings))
+        menu.items.last?.keyEquivalent = ","
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Hjälpmedel-behörighet…", action: #selector(trust), keyEquivalent: "")
+        item(L("Accessibility permission…"), #selector(trust))
         menu.addItem(.separator())
-        let quit = menu.addItem(withTitle: "Avsluta", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.items.forEach { $0.target = self }
+        let quit = menu.addItem(withTitle: L("Quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp     // terminate(_:) finns på NSApplication, inte här: med self som mål blev raden död
-        status.menu = menu
+    }
+
+    /// Tangenten som menyn visar för kombinationen (bara visning: kortkommandot är registrerat globalt).
+    private static func keyEquivalent(_ c: Combo) -> String? {
+        let special: [String: Int] = ["Left": NSLeftArrowFunctionKey, "Right": NSRightArrowFunctionKey, "Up": NSUpArrowFunctionKey,
+                                      "Down": NSDownArrowFunctionKey, "Home": NSHomeFunctionKey, "End": NSEndFunctionKey,
+                                      "PageUp": NSPageUpFunctionKey, "PageDown": NSPageDownFunctionKey, "ForwardDelete": NSDeleteFunctionKey]
+        if let u = special[c.key] { return String(Character(UnicodeScalar(UInt16(u))!)) }
+        if c.key.hasPrefix("F"), let n = Int(c.key.dropFirst()) { return String(Character(UnicodeScalar(UInt16(NSF1FunctionKey + n - 1))!)) }
+        switch c.key {
+        case "Return": return "\r"
+        case "Space": return " "
+        case "Delete": return String(Character(UnicodeScalar(8)))
+        default: return (Hotkeys.layoutName(c) ?? c.key).lowercased()
+        }
+    }
+
+    private static func modifierMask(_ c: Combo) -> NSEvent.ModifierFlags {
+        var m: NSEvent.ModifierFlags = []
+        if c.mods.contains(.cmd) { m.insert(.command) }
+        if c.mods.contains(.opt) { m.insert(.option) }
+        if c.mods.contains(.ctrl) { m.insert(.control) }
+        if c.mods.contains(.shift) { m.insert(.shift) }
+        return m
     }
 
     /// Appen öppnas igen (Program, Spotlight) medan den redan kör. Utan Dock-ikon syns annars ingenting.
