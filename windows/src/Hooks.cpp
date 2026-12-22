@@ -406,6 +406,7 @@ LRESULT CALLBACK Hooks::mouseProc(int code, WPARAM wp, LPARAM lp)
 {
     if (code == HC_ACTION && s_self && s_self->m_enabled) {
         auto *m = reinterpret_cast<MSLLHOOKSTRUCT *>(lp);
+        if (wp != WM_MOUSEMOVE && wp != WM_MOUSEWHEEL && wp != WM_MOUSEHWHEEL) s_self->m_inputAt = GetTickCount64();
         switch (wp) {
         case WM_MOUSEMOVE:
             if (s_self->m_debug) s_self->noteMove(m->pt, m->flags);
@@ -424,6 +425,7 @@ LRESULT CALLBACK Hooks::mouseProc(int code, WPARAM wp, LPARAM lp)
 // hook again, a beat later so we land after theirs.
 LRESULT CALLBACK Hooks::keyProc(int code, WPARAM wp, LPARAM lp)
 {
+    if (code == HC_ACTION && s_self) s_self->m_inputAt = GetTickCount64();
     // Recording a shortcut: the first key that is no modifier is the
     // shortcut, whatever else would take it, and goes nowhere; nor does its
     // release. Input tuck sends itself (sendUnassignedKey) is no key press.
@@ -522,7 +524,10 @@ void Hooks::onPress(POINT p)
     // as when the switcher takes the keyboard (onForeground). A click on a
     // secondary monitor's taskbar never does (measured), so the press is
     // what says it there.
-    if (HWND root = Windows::rootAt(p); root && switcher(root) && !Windows::ownProcess(root) && !m_fgShell) {
+    const HWND root = Windows::rootAt(p);
+    m_pressAt = GetTickCount64();
+    m_pressOnShell = root && switcher(root) && !Windows::ownProcess(root);
+    if (m_pressOnShell && !m_fgShell) {
         m_pressShell = GetTickCount64();
         m_trailing = false;
         m_before = m_fgApp;
@@ -992,6 +997,8 @@ bool switcher(HWND h)
 
 constexpr ULONGLONG PICK_MS = 1000;   // a pick and its restore belong together within this
 constexpr ULONGLONG TRAIL_MS = 300;   // a switcher back this soon after a pick is the same one, closing
+constexpr ULONGLONG INPUT_MS = 150;   // a key or click this long before a switcher took the keyboard is its own
+constexpr ULONGLONG CLICK_MS = 500;   // a window to the front this soon after a click on a switcher was picked there
 
 } // namespace
 
@@ -1009,13 +1016,15 @@ void Hooks::onForeground(HWND h)
         GetClassNameW(h, cls, 64);
         POINT p{};
         GetCursorPos(&p);
-        debug(QStringLiteral("foreground %1 %2%3, pointer at %4 %5").arg(Windows::hex(h), QString::fromWCharArray(cls),
-                                                    m_fgShell ? QStringLiteral(" (switcher)") : QString())
-                  .arg(p.x).arg(p.y));
+        const ULONGLONG t = GetTickCount64();
+        debug(QStringLiteral("foreground %1 %2%3, pointer at %4 %5, input %6 ms ago, switcher since %7 ms")
+                  .arg(Windows::hex(h), QString::fromWCharArray(cls), m_fgShell ? QStringLiteral(" (switcher)") : QString())
+                  .arg(p.x).arg(p.y).arg(qint64(t - m_inputAt)).arg(qint64(t - m_shellAt)));
     }
     const ULONGLONG now = GetTickCount64();
     if (m_fgShell) {
         if (!was) {
+            m_shellAt = now;
             m_trailing = m_pick.h && now - m_pick.at < TRAIL_MS;
             if (!m_trailing) { m_before = m_fgApp; m_went = nullptr; }
         } else if (m_trailing && now - m_pick.at >= TRAIL_MS) {
@@ -1025,6 +1034,7 @@ void Hooks::onForeground(HWND h)
             // one, opened over the window picked, though none other was
             // seen in between.
             m_trailing = false;
+            m_shellAt = now;
             m_before = m_fgApp;
             m_went = nullptr;
         }
@@ -1035,7 +1045,20 @@ void Hooks::onForeground(HWND h)
     // the change that press made, and the next one is none of its doing.
     const bool pressed = !was && switcherPressed();
     m_pressShell = 0;
-    if (!(was || pressed) || m_trailing || h == m_before || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
+    const bool clicked = m_pressOnShell && now - m_pressAt < CLICK_MS;
+    if (!(was || pressed) || m_trailing || (h == m_before && !clicked) || !m_enabled || !m_ev.picked || GetAncestor(h, GA_ROOT) != h) return;
+    // Windows' "activate a window by hovering over it": the pointer resting
+    // on the taskbar (a button, its thumbnail) gave the switcher the
+    // keyboard, and resting on this window took it back. A pick is a click
+    // or a key (Alt+Tab's release, Enter in Task View), there or just
+    // before it (the press the switcher took the keyboard on).
+    // Without the mouse hook there is no telling: as before.
+    BOOL tracking = FALSE;
+    if (was && m_mouse && SystemParametersInfoW(SPI_GETACTIVEWINDOWTRACKING, 0, &tracking, 0) && tracking
+            && m_inputAt + INPUT_MS < m_shellAt) {
+        debug(QStringLiteral("no pick: %1 took the keyboard on hover").arg(Windows::hex(h)));
+        return;
+    }
     // The window that had the keyboard went away in this very interaction
     // (minimized or closed from its taskbar button or thumbnail): Windows
     // hands the keyboard to the next window down, and nobody picked that.

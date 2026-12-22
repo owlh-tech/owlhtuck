@@ -262,6 +262,18 @@ private:
     // the keyboard, so the press stands in for it.
     ULONGLONG m_pressShell = 0;
     bool switcherPressed() const;
+    // When a switcher last took the keyboard, and when a key or a mouse
+    // button last went down or up (both hook thread). With Windows' "activate
+    // a window by hovering over it" on, hovering the taskbar hands it the
+    // keyboard and hovering a window then takes it back: no pick unless a
+    // key or button was used in between (onForeground).
+    ULONGLONG m_shellAt = 0, m_inputAt = 0;
+    // The last press, and whether it landed on a switcher (onPress): a click
+    // on a thumbnail picks its window even when that one already had the
+    // keyboard (a stash that got it on hover), which a switcher closed
+    // without a choice would only hand back.
+    ULONGLONG m_pressAt = 0;
+    bool m_pressOnShell = false;
     struct Stamp { HWND h = nullptr; ULONGLONG at = 0; bool restored = false; };
     Stamp m_pick, m_restore;
     // When each top-level window last went from hidden to shown: one an app
